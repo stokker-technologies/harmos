@@ -229,6 +229,7 @@ class WorkflowTaskTests(unittest.TestCase):
         selections = [
             (["--dry"], [("release:publish:dry",)], []),
             (["--stage", "assets"], [("release:publish:assets",)], [("release.checks",), ("release.run", "identity")]),
+            (["--stage", "rehearse"], [("release:publish:rehearse",)], [("release.checks",), ("release.run", "identity")]),
             (["--stage", "rust"], [("release:publish:rust",)], []),
             (["--stage", "finalize"], [("release:publish:finalize",)], []),
             ([], [("release:publish:assets",), ("release:publish:finalize",)], [("release.checks",), ("release.run", "identity")]),

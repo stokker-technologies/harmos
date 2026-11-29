@@ -115,7 +115,7 @@ def parse(arguments: list[str] | None = None) -> tuple[argparse.ArgumentParser, 
         if name == "publish":
             publication = release.add_mutually_exclusive_group()
             publication.add_argument("--dry", action="store_true")
-            publication.add_argument("--stage", choices=("assets", "rust", "finalize"))
+            publication.add_argument("--stage", choices=("assets", "rust", "finalize", "rehearse"))
             release.add_argument("--registry", choices=("pypi",))
         if name == "prepare":
             release.add_argument("--review", action="store_true")
