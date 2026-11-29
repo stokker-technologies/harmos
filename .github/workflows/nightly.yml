@@ -230,6 +230,28 @@ jobs:
       channel: nightly
       selection: release_dry
       profile: release
+  preflight:
+    # Advisory: Nightly Publication Never Needs This Job.
+    name: Release / Preflight
+    needs: [freshness]
+    if: needs.freshness.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - name: Run Project Task
+      run: mise run release:preflight --
+    env:
+      MISE_ENABLE_TOOLS: git-cliff,python,rust,uv
+      GH_TOKEN: ${{ github.token }}
+    permissions:
+      contents: read
   publish:
     needs: [package]
     if: always() && github.ref == 'refs/heads/dev' && needs.package.result == 'success'
