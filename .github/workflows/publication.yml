@@ -23,6 +23,12 @@ name: Publication
       results:
         type: string
         default: '{}'
+      rehearse:
+        type: boolean
+        default: false
+      ref:
+        type: string
+        default: ''
 permissions:
   contents: read
 env:
@@ -37,13 +43,18 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   publish:
-    name: ${{ inputs.report && 'Release / Report / Nightly' || 'Release / Publish / GitHub' }}
+    name: ${{ inputs.report && 'Release / Report / Nightly' || inputs.rehearse && 'Release / Stage / GitHub' || 'Release / Publish / GitHub' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         fetch-depth: 0
+        ref: ${{ inputs.ref }}
+    # Publication Runs The Tag's Workflows, So A Rehearsal Proves Them Only When Dev's Match The Release Commit.
+    - name: Require the Release Commit's Workflows
+      if: inputs.rehearse
+      run: git diff --quiet "$GITHUB_SHA" HEAD -- .github || { echo "::error::dev changed .github after the release commit; prepare the release again"; exit 1; }
     - id: setup
       uses: ./.github/actions/setup
       with:
@@ -102,13 +113,13 @@ jobs:
     - name: Run Project Task
       if: '!inputs.report'
       # PyPI Is Published Only By The Direct Job In release.yml.
-      run: mise run release:publish -- --channel ${{ inputs.channel }}
+      run: mise run release:publish -- --channel ${{ inputs.channel }}${{ inputs.rehearse && ' --stage rehearse' || '' }}
       env:
         GH_TOKEN: ${{ github.token }}
-        RELEASE_TARGET_SHA: ${{ github.sha }}
+        RELEASE_TARGET_SHA: ${{ inputs.ref || github.sha }}
         CI_INPUT_ARCHIVES: '["target/ci/package-${{ inputs.profile }}-rust-unix.tar.zst","target/ci/package-${{ inputs.profile }}-rust-windows.tar.zst"]'
     - name: Share Release Manifest
-      if: '!inputs.report || steps.report.outputs.published == ''true'''
+      if: '!inputs.rehearse && (!inputs.report || steps.report.outputs.published == ''true'')'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: release-manifest
@@ -117,7 +128,7 @@ jobs:
         retention-days: 7
         overwrite: true
     - name: Attest Release Downloads
-      if: inputs.channel == 'stable' && !inputs.report
+      if: inputs.channel == 'stable' && !inputs.report && !inputs.rehearse
       uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
       with:
         subject-checksums: target/release-assets/any/SHA256SUMS
