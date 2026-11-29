@@ -46,8 +46,6 @@ jobs:
       prepare_test_fixtures: ${{ steps.impact.outputs.prepare_test_fixtures }}
       test_unit: ${{ steps.impact.outputs.test_unit }}
       test: ${{ steps.impact.outputs.test }}
-      release_dry: ${{ steps.impact.outputs.release_dry }}
-      release_rehearsal: ${{ steps.impact.outputs.release_rehearsal }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -77,28 +75,6 @@ jobs:
       channel: stable
       selection: ${{ github.event_name == 'push' && 'check_quick' || 'check' }}
       check-matrix: ${{ needs.impact.outputs.check_matrix }}
-      profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
-  release_dry:
-    needs:
-    - impact
-    - package_rust
-    - docs
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.release_dry == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    uses: ./.github/workflows/validation.yml
-    with:
-      channel: stable
-      selection: release_dry
-      profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
-  release_rehearsal:
-    needs:
-    - impact
-    - package_rust
-    - docs
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.release_rehearsal == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    uses: ./.github/workflows/validation.yml
-    with:
-      channel: stable
-      selection: release_rehearsal
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   build_product:
     needs: [impact]
@@ -174,8 +150,6 @@ jobs:
     - impact
     - docs
     - check
-    - release_dry
-    - release_rehearsal
     - build_product
     - build_tests
     - package_rust

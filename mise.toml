@@ -122,7 +122,7 @@ description = "Tag the Merged Release Review"
 run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.ci.tasks release:tag"
 
 [tasks."release:rehearse"]
-description = "Rehearse Existing Release Packages"
+description = "Stage the Release Downloads and Dry-Run Every Registry Without Credentials"
 run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.ci.tasks release:rehearse"
 
 [tasks."release:publish"]
@@ -132,6 +132,11 @@ run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.c
 [tasks."release:verify"]
 description = "Verify Published Release Assets"
 run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.ci.tasks release:verify"
+
+[tasks."release:preflight"]
+description = "Rehearse Release Preparation and Its Checks, or the Tag Gate of a Merged Release Review"
+usage = 'flag "--review <number>" help="Emulate the Tag Gate for This Merged Release Review"'
+run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.preflight{% if usage.review %} --review {{usage.review}}{% endif %}"
 
 # === Internal Steps === #
 
@@ -315,6 +320,7 @@ run = [
   "uv run --locked --no-sync --project tools/python python -m harmos_tools.source.protocol",
   { task = "format:toml --check" },
   "uv run --locked --no-sync --project tools/python python -m harmos_tools.ci.mise",
+  "uv run --locked --no-sync --project tools/python python -m harmos_tools.ci.tokens",
   "shellcheck --version",
   "actionlint",
 ]
@@ -464,25 +470,10 @@ hide = true
 description = "Draft the Release with Its Assets"
 run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run publish"
 
-[tasks."release:publish:dry"]
-hide = true
-description = "Dry-Run Every Publication"
-run = [
-  "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.version check",
-  "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run dry",
-  "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run crates-dry",
-  "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run python-dry",
-]
-
 [tasks."release:publish:finalize"]
 hide = true
 description = "Publish the Drafted Release"
 run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run finalize"
-
-[tasks."release:publish:rehearse"]
-hide = true
-description = "Stage the Release Downloads Before the Tag Without Uploading"
-run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run stage"
 
 [tasks."release:publish:rust"]
 hide = true

@@ -39,7 +39,7 @@ from . import pins, policy, registry
 
 
 def run(directory: Path, settings: dict) -> None:
-    """Tag An Exactly Rehearsed Merged Release Review, Then Fast-Forward main."""
+    """Tag An Exactly Validated Merged Release Review, Then Fast-Forward main."""
     sha = harmos_tools.release.source.revision(directory)
     event = resolve_event(directory, settings, sha)
     pins.check(directory)
@@ -61,12 +61,7 @@ def run(directory: Path, settings: dict) -> None:
             f"{name} already identifies another revision; never move a release tag; "
             "Verify the merged release review, protected event and existing remote tags before tagging"
         )
-    # Only products that render the rehearsal can have rehearsed their review; for them no tag exists without it.
-    if harmos_tools.release.source.task_defined(directory, "release:rehearse"):
-        registry.rehearsed(directory, settings, review, sha)
-    else:
-        registry._same_tree(directory, review["head"], sha)
-        print("note: this product renders no rehearsal; Release / Dry verified the review")
+    registry.validated(directory, settings, review, sha)
     token = os.environ.get("RELEASE_TOKEN", "")
     if not token:
         raise policy.ToolError(

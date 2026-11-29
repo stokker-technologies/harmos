@@ -227,9 +227,7 @@ class WorkflowTaskTests(unittest.TestCase):
 
     def test_publication_selectors_preserve_guards_and_default_order(self) -> None:
         selections = [
-            (["--dry"], [("release:publish:dry",)], []),
             (["--stage", "assets"], [("release:publish:assets",)], [("release.checks",), ("release.run", "identity")]),
-            (["--stage", "rehearse"], [("release:publish:rehearse",)], [("release.checks",), ("release.run", "identity")]),
             (["--stage", "rust"], [("release:publish:rust",)], []),
             (["--stage", "finalize"], [("release:publish:finalize",)], []),
             ([], [("release:publish:assets",), ("release:publish:finalize",)], [("release.checks",), ("release.run", "identity")]),
@@ -254,7 +252,8 @@ class WorkflowTaskTests(unittest.TestCase):
             ["prepare", "--fixtures"],
             ["prepare", "--profile", "release"],
             ["release:publish", "--step", "dry"],
-            ["release:publish", "--dry", "--stage", "assets"],
+            ["release:publish", "--dry"],
+            ["release:publish", "--stage", "rehearse"],
             ["release:publish", "--stage", "dry"],
             ["build", "--artifact", "fixtures", "--package", "example"],
             ["build", "--artifact", "fixtures", "--extended"],

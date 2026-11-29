@@ -222,18 +222,48 @@ jobs:
       channel: nightly
       selection: package_rust
       profile: release
-  release_dry:
+  rehearsal:
+    # Advisory: Nightly Publication Never Needs This Job.
+    name: Release / Rehearsal
     needs:
     - package
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/publish.yml
     with:
       channel: nightly
-      selection: release_dry
       profile: release
+      rehearse: true
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      id-token: write
+      attestations: write
+  preflight:
+    # Advisory: Nightly Publication Never Needs This Job.
+    name: Release / Preflight
+    needs: [freshness]
+    if: needs.freshness.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - name: Run Project Task
+      run: mise run release:preflight --
+    env:
+      MISE_ENABLE_TOOLS: git-cliff,python,rust,uv
+      GH_TOKEN: ${{ github.token }}
+    permissions:
+      contents: read
   publish:
     needs: [package]
     if: always() && github.ref == 'refs/heads/dev' && needs.package.result == 'success'
-    uses: ./.github/workflows/publication.yml
+    uses: ./.github/workflows/publish.yml
     with:
       channel: nightly
       profile: release
@@ -248,7 +278,7 @@ jobs:
     - impact
     - docs
     - check
-    - release_dry
+    - rehearsal
     - coverage
     - build_bench
     - build_product
@@ -263,7 +293,7 @@ jobs:
     - bench
     - bench_storage
     if: always() && needs.publish.result == 'success'
-    uses: ./.github/workflows/publication.yml
+    uses: ./.github/workflows/publish.yml
     with:
       channel: nightly
       profile: release
@@ -278,7 +308,7 @@ jobs:
   verify:
     needs: [publish]
     if: always() && needs.publish.result == 'success'
-    uses: ./.github/workflows/verification.yml
+    uses: ./.github/workflows/verify.yml
     with:
       channel: nightly
       profile: release

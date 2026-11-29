@@ -110,12 +110,10 @@ def parse(arguments: list[str] | None = None) -> tuple[argparse.ArgumentParser, 
     package.add_argument("--profile", choices=("dev", "release"), default="dev")
     for name in ("prepare", "tag", "rehearse", "publish", "verify"):
         release = commands.add_parser(f"release:{name}")
-        if name in ("publish", "verify"):
+        if name in ("rehearse", "publish", "verify"):
             release.add_argument("--channel", choices=("stable", "nightly"), default="stable")
         if name == "publish":
-            publication = release.add_mutually_exclusive_group()
-            publication.add_argument("--dry", action="store_true")
-            publication.add_argument("--stage", choices=("assets", "rust", "finalize", "rehearse"))
+            release.add_argument("--stage", choices=("assets", "rust", "finalize"))
             release.add_argument("--registry", choices=("pypi",))
         if name == "prepare":
             release.add_argument("--review", action="store_true")

@@ -14,9 +14,11 @@
 # Standard Library Imports
 import runpy
 import unittest
+from pathlib import Path
 
 # Third Party Imports
 # Local Imports
+from harmos_tools.ci import tokens
 
 # Type Checking Imports
 
@@ -75,6 +77,12 @@ class ReleaseChecksTests(unittest.TestCase):
         self.ci_run["head_sha"] = self.sha
         self.gate["check_suite"]["id"] += 1
         self.assertFalse(self.guard["green"](self.sha, self.pages))
+        self.gate["check_suite"]["id"] -= 1
+        # Reusable-Workflow Callers Prefix Their Jobs; Only A Whole Name Segment Matches.
+        self.gate["name"] = "required / Check / CI / Required"
+        self.assertTrue(self.guard["green"](self.sha, self.pages))
+        self.gate["name"] = "Pre-Check / CI / Required"
+        self.assertFalse(self.guard["green"](self.sha, self.pages))
 
     def test_latest_failure(self) -> None:
         self.runs.append({**self.ci_run, "id": self.ci_run["id"] + 1, "conclusion": "failure"})
@@ -112,6 +120,18 @@ class ReleaseChecksTests(unittest.TestCase):
         times = iter([0, 100000])
         with self.assertRaises(ValueError):
             self.guard["wait"](self.sha, self.pages, sleep=lambda _: None, clock=lambda: next(times))
+
+
+class WorkflowTokenTests(unittest.TestCase):
+    def test_release_task_jobs_require_a_github_token(self) -> None:
+        root = Path(__file__).resolve().parents[4]
+        self.assertEqual(tokens.check(root), [])
+        release = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        review = release.index("\n  validated:\n")
+        stripped = release[:review] + release[review:].replace("        GH_TOKEN: ${{ github.token }}\n", "", 1)
+        self.assertEqual(
+            tokens.findings(stripped), ["job validated runs ci:review without GH_TOKEN; Add GH_TOKEN: ${{ github.token }} to its env"]
+        )
 
 
 # === Public Functions === #
