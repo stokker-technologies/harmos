@@ -112,7 +112,7 @@ def run(directory: Path, verb: str, *, target: str | None = None, profile: str |
             inventory = assets.inventory(directory, settings, source.native_target(settings), source.release_tag(directory))
             print(json.dumps(inventory, indent=2))
         case "stage":
-            assets.stage(directory, settings, source.release_tag(directory), settings["targets"])
+            publish.stage(directory, settings, tagged=False)
         case _:
             raise policy.ToolError(f"Select a supported release operation: {verb}")
 

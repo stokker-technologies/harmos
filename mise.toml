@@ -479,6 +479,11 @@ hide = true
 description = "Publish the Drafted Release"
 run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run finalize"
 
+[tasks."release:publish:rehearse"]
+hide = true
+description = "Stage the Release Downloads Before the Tag Without Uploading"
+run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run stage"
+
 [tasks."release:publish:rust"]
 hide = true
 description = "Publish Rust Crates"

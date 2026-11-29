@@ -63,7 +63,7 @@ def run(options: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             nightly.publish(root)
         return 0
     if operation == "publish":
-        if not options.dry and options.stage in (None, "assets") and os.environ.get("GITHUB_ACTIONS"):
+        if not options.dry and options.stage in (None, "assets", "rehearse") and os.environ.get("GITHUB_ACTIONS"):
             execute.module("release.checks")
             execute.module("release.run", "identity")
         if options.dry:

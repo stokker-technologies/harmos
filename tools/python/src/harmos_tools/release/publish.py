@@ -40,20 +40,9 @@ from . import layout, pins, policy, registry, version
 
 def run(directory: Path, settings: dict) -> None:
     """Stage And Publish Exactly The Manifest's Downloads From The Protected Release Tag."""
-    tag = harmos_tools.release.source.release_tag(directory)
+    tag = stage(directory, settings, tagged=True)
     sha = harmos_tools.release.source.revision(directory)
-    version.run(directory, "check")
-    registry.require_tag(directory, tag)
-    pins.check(directory)
-    harmos_tools.release.requirements.refuse_overrides(directory)
-    targets = list(settings.get("targets", []))
-    if not targets:
-        raise policy.ToolError(
-            "release.targets must declare the required OS/architecture targets; "
-            "Inspect the protected release revision and staged inventory before publishing"
-        )
     root = harmos_tools.release.assets.staging_root(directory)
-    harmos_tools.release.assets.stage(directory, settings, tag, targets)
     files = layout.uploads(directory, staged=True)
     state = {"sha": sha, "tag": tag, "name": tag, "files": {}}
     if settings["provider"] == "github":
@@ -76,6 +65,24 @@ def run(directory: Path, settings: dict) -> None:
             }
             policy.write_json(root / harmos_tools.release.assets.SHARED / harmos_tools.release.assets.STATE, state)
     policy.write_json(root / harmos_tools.release.assets.SHARED / harmos_tools.release.assets.STATE, state)
+
+
+def stage(directory: Path, settings: dict, *, tagged: bool) -> str:
+    """Check And Stage The Downloads Publication Uploads; Before The Tag This Rehearses Publication."""
+    tag = harmos_tools.release.source.release_tag(directory)
+    version.run(directory, "check")
+    if tagged:
+        registry.require_tag(directory, tag)
+    pins.check(directory)
+    harmos_tools.release.requirements.refuse_overrides(directory)
+    targets = list(settings.get("targets", []))
+    if not targets:
+        raise policy.ToolError(
+            "release.targets must declare the required OS/architecture targets; "
+            "Inspect the protected release revision and staged inventory before publishing"
+        )
+    harmos_tools.release.assets.stage(directory, settings, tag, targets)
+    return tag
 
 
 # === Private Functions === #
