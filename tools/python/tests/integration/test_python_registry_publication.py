@@ -28,6 +28,7 @@ from unittest.mock import patch
 
 # Third Party Imports
 # Local Imports
+import harmos_tools.release.crates
 import harmos_tools.release.python_registry
 import harmos_tools.release.rehearse
 import harmos_tools.release.requirements
@@ -148,29 +149,33 @@ class PythonPublicationTests(unittest.TestCase):
         self.assertNotIn("UV_PUBLISH_TOKEN", observed[0])
         self.assertNotIn("ACTIONS_ID_TOKEN_REQUEST_URL", observed[0])
 
-    def test_rehearsal_includes_python_without_a_task_presence_guard(self) -> None:
-        with (
-            patch.object(harmos_tools.release.source, "continuous_integration", return_value=False),
-            patch.object(harmos_tools.release.requirements, "refuse_overrides"),
-            patch.object(harmos_tools.release.rehearse, "dry"),
-            patch.object(harmos_tools.release.source, "task_defined", return_value=False),
-            patch.object(harmos_tools.release.python_registry, "publish") as python,
-        ):
-            settings = {"targets": ["fixture"]}
-            harmos_tools.release.rehearse.run(self.root, settings, target="fixture")
-        python.assert_called_once_with(self.root, settings, dry_run=True)
+    def test_rehearsal_dry_runs_every_registry_on_both_channels(self) -> None:
+        for channel in ("stable", "nightly"):
+            with (
+                self.subTest(channel=channel),
+                patch.object(harmos_tools.release.source, "continuous_integration", return_value=False),
+                patch.object(harmos_tools.release.requirements, "refuse_overrides"),
+                patch.object(harmos_tools.release.rehearse, "stage") as stage,
+                patch.object(harmos_tools.release.crates, "rehearse") as crates,
+                patch.object(harmos_tools.release.python_registry, "publish") as python,
+            ):
+                settings = {"targets": ["fixture"]}
+                harmos_tools.release.rehearse.run(self.root, settings, target="fixture", channel=channel)
+            stage.assert_called_once_with(
+                self.root, settings, profile="release", targets=["fixture"], channel=channel, source_revision=None
+            )
+            crates.assert_called_once_with(self.root, skip_published=False, channel=channel)
+            python.assert_called_once_with(self.root, settings, dry_run=True)
 
     def test_dispatch_keeps_pypi_separate_from_assets(self) -> None:
-        for dry in (False, True):
-            with (
-                patch.dict(os.environ, {}, clear=True),
-                patch.object(harmos_tools.task.execute, "module", return_value=0) as module,
-                patch.object(harmos_tools.task.execute, "task", return_value=0) as task,
-            ):
-                arguments = ["release:publish", "--channel", "stable", "--registry", "pypi"]
-                self.assertEqual(tasks.dispatch([*arguments, *(["--dry"] if dry else [])]), 0)
-                module.assert_called_once_with("release.run", "python-dry" if dry else "python")
-                task.assert_not_called()
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(harmos_tools.task.execute, "module", return_value=0) as module,
+            patch.object(harmos_tools.task.execute, "task", return_value=0) as task,
+        ):
+            self.assertEqual(tasks.dispatch(["release:publish", "--channel", "stable", "--registry", "pypi"]), 0)
+            module.assert_called_once_with("release.run", "python")
+            task.assert_not_called()
         with (
             patch.dict(os.environ, {}, clear=True),
             patch.object(harmos_tools.task.execute, "task", return_value=0) as task,

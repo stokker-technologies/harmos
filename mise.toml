@@ -122,7 +122,7 @@ description = "Tag the Merged Release Review"
 run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.ci.tasks release:tag"
 
 [tasks."release:rehearse"]
-description = "Rehearse Existing Release Packages"
+description = "Stage the Release Downloads and Dry-Run Every Registry Without Credentials"
 run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.ci.tasks release:rehearse"
 
 [tasks."release:publish"]
@@ -470,25 +470,10 @@ hide = true
 description = "Draft the Release with Its Assets"
 run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run publish"
 
-[tasks."release:publish:dry"]
-hide = true
-description = "Dry-Run Every Publication"
-run = [
-  "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.version check",
-  "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run dry",
-  "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run crates-dry",
-  "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run python-dry",
-]
-
 [tasks."release:publish:finalize"]
 hide = true
 description = "Publish the Drafted Release"
 run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run finalize"
-
-[tasks."release:publish:rehearse"]
-hide = true
-description = "Stage the Release Downloads Before the Tag Without Uploading"
-run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.run stage"
 
 [tasks."release:publish:rust"]
 hide = true

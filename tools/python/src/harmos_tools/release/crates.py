@@ -14,7 +14,6 @@
 # Standard Library Imports
 import email.utils
 import json
-import os
 import re
 import subprocess
 import time
@@ -102,11 +101,9 @@ def publish(directory: Path, *, sleep: Callable[[float], None] = time.sleep, clo
         staged_notes.close()
 
 
-def rehearse(directory: Path, *, skip_published: bool = True) -> None:
-    """Dry-Run Crates In Publication Order Without Publishing Credentials."""
-    nightly = os.environ.get("GITHUB_WORKFLOW_REF", "").split("/workflows/")[-1].startswith("nightly.yml@")
-    nightly = nightly or os.environ.get("CI_SIMULATE") == "1" and os.environ.get("CI_PIPELINE_KIND") == "nightly"
-    if not pins.check(directory, warn=nightly):
+def rehearse(directory: Path, *, skip_published: bool = True, channel: str = "stable") -> None:
+    """Dry-Run Crates In Publication Order Without Publishing Credentials; Nightly Reports Git Pins As Pending."""
+    if not pins.check(directory, warn=channel == "nightly"):
         return
     credentials = policy.CredentialScope(policy.policy(directory, "release"))
     try:

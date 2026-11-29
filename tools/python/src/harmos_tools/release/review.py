@@ -40,7 +40,6 @@ from . import policy
 
 OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 REQUIRED = "Check / CI / Required"
-REHEARSAL = "Release / Rehearsal"
 VALIDATION = "CI / Validation"
 
 # === Types === #
@@ -129,15 +128,6 @@ def job_named(job: dict, name: str) -> bool:
     """Whether A Provider Job Or Check Carries This Name, Also Behind Reusable-Workflow Caller Prefixes."""
     title = job.get("name", "")
     return title == name or title.endswith(" / " + name)
-
-
-def rehearsal_passed(jobs: list[dict], field: str = "conclusion") -> bool:
-    """Whether The Review CI Ran A Green Release / Rehearsal: The One Rehearsal Requirement Of Review And Tag Evidence.
-
-    Every reusable-workflow call lists the callee's other jobs as skipped, so only the jobs that ran must be green.
-    """
-    rehearsals = [job for job in jobs if job_named(job, REHEARSAL) and job.get(field) != "skipped"]
-    return bool(rehearsals) and all(job.get(field) == "success" for job in rehearsals)
 
 
 def same_tree(head: object, tree: str) -> bool:
@@ -291,7 +281,7 @@ def lookup(sha: str = "HEAD") -> dict:
     if github:
         runs = pages(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}", "workflow_runs")
         runs = [run for run in runs if github_review_run(run, review)]
-        run, jobs = github_validation_run(runs, lambda identifier: pages(f"actions/runs/{identifier}/jobs?filter=latest", "jobs"))
+        run, _ = github_validation_run(runs, lambda identifier: pages(f"actions/runs/{identifier}/jobs?filter=latest", "jobs"))
         artifacts = pages(f"actions/runs/{run['id']}/artifacts", "artifacts")
         for name in required:
             matches = [artifact for artifact in artifacts if artifact.get("name") == name.replace("PROFILE", profile)]
@@ -328,11 +318,6 @@ def lookup(sha: str = "HEAD") -> dict:
                 raise ValueError("review package expired")
     if not isinstance(run["id"], int) or run["id"] <= 0:
         raise ValueError("invalid review run ID; Inspect the review revision and restore its complete successful validation evidence")
-    if tag and not rehearsal_passed(jobs, "conclusion" if github else "status"):
-        raise ValueError(
-            "release review has no successful rehearsal; "
-            "Inspect the review revision and restore its complete successful validation evidence"
-        )
     protected = os.environ.get("GITHUB_REF_PROTECTED") == "true" or os.environ.get("CI_COMMIT_REF_PROTECTED") == "true"
     if tag and not protected:
         raise ValueError(

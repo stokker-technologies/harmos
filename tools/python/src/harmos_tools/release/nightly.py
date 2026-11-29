@@ -76,7 +76,9 @@ def publish(directory: Path) -> None:
     try:
         requirements.refuse_overrides(directory)
         content = _notes(directory, settings, sha, source_run, previous_notes)
-        rehearse.dry(directory, settings, profile=PROFILE, require_all=True, release_notes=content, channel="nightly")
+        rehearse.stage(
+            directory, settings, profile=PROFILE, targets=list(settings.get("targets", [])), channel="nightly", release_notes=content
+        )
     finally:
         credentials.close()
 

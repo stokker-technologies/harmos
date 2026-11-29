@@ -222,14 +222,22 @@ jobs:
       channel: nightly
       selection: package_rust
       profile: release
-  release_dry:
+  rehearsal:
+    # Advisory: Nightly Publication Never Needs This Job.
+    name: Release / Rehearsal
     needs:
     - package
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/publish.yml
     with:
       channel: nightly
-      selection: release_dry
       profile: release
+      rehearse: true
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      id-token: write
+      attestations: write
   preflight:
     # Advisory: Nightly Publication Never Needs This Job.
     name: Release / Preflight
@@ -270,7 +278,7 @@ jobs:
     - impact
     - docs
     - check
-    - release_dry
+    - rehearsal
     - coverage
     - build_bench
     - build_product

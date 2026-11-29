@@ -78,11 +78,8 @@ class PinTests(unittest.TestCase):
                 self.assertEqual(harmos_tools.release.crates.audit(ROOT), expected)
 
     def test_nightly_skips(self) -> None:
-        with (
-            patch.object(pins, "check", return_value=False) as check,
-            patch.dict(os.environ, {"GITHUB_WORKFLOW_REF": "owner/repo/.github/workflows/nightly.yml@refs/heads/dev"}, clear=True),
-        ):
-            harmos_tools.release.crates.rehearse(ROOT)
+        with patch.object(pins, "check", return_value=False) as check:
+            harmos_tools.release.crates.rehearse(ROOT, channel="nightly")
             self.assertTrue(check.call_args.kwargs["warn"])
 
 

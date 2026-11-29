@@ -505,8 +505,8 @@ def release_review(settings: dict, sha: str, branch: str) -> dict | None:
     return {"head": matches[0]["sha"], "number": matches[0]["iid"]} if matches else None
 
 
-def rehearsed(directory: Path, settings: dict, review: dict, sha: str) -> None:
-    """The Release Review Head Passed Its Rehearsal And Its Tree Is Exactly The Merged Tree."""
+def validated(directory: Path, settings: dict, review: dict, sha: str) -> None:
+    """The Release Review Head Passed Its Validation And Its Tree Is Exactly The Merged Tree."""
     head = review["head"]
     if settings["provider"] == "github":
         pull = document(settings, f"pulls/{review['number']}")
@@ -515,7 +515,7 @@ def rehearsed(directory: Path, settings: dict, review: dict, sha: str) -> None:
             if not isinstance(pull, dict) or pull.get("number") != review["number"] or pull.get("head", {}).get("sha") != head:
                 raise ValueError("review identity or head differs")
             candidates = [run for run in runs if harmos_tools.release.review.github_review_run(run, pull)]
-            _, jobs = harmos_tools.release.review.github_validation_run(
+            harmos_tools.release.review.github_validation_run(
                 candidates, lambda identifier: pages(settings, f"actions/runs/{identifier}/jobs?filter=latest", "jobs")
             )
         except (KeyError, TypeError, ValueError) as error:
@@ -523,49 +523,14 @@ def rehearsed(directory: Path, settings: dict, review: dict, sha: str) -> None:
                 f"release PR #{review['number']} head {head} has no green validation: {error}; "
                 "Inspect the release provider response and correct its revision, workflow evidence or credentials"
             ) from error
-        if not harmos_tools.release.review.rehearsal_passed(jobs):
-            raise policy.ToolError(
-                f"release PR #{review['number']} head {head} has no successful {harmos_tools.release.review.REHEARSAL} check; "
-                "Inspect the release provider response and correct its revision, workflow evidence or credentials"
-            )
         _same_tree(directory, head, sha)
         return
-    # The merge request's latest pipeline ran on its head; its rehearsal job must have succeeded there.
+    # The merge request's latest pipeline ran on its head and must have succeeded there.
     merged_review = document(settings, f"merge_requests/{review['number']}")
     pipeline = merged_review.get("head_pipeline") if isinstance(merged_review, dict) else None
-    if not isinstance(pipeline, dict) or pipeline.get("sha") != head or not isinstance(pipeline.get("id"), int):
+    if not isinstance(pipeline, dict) or pipeline.get("sha") != head or pipeline.get("status") != "success":
         raise policy.ToolError(
-            f"release MR !{review['number']} has no pipeline for its head {head}; "
-            "Inspect the release provider response and correct its revision, workflow evidence or credentials"
-        )
-    pipeline_jobs = pages(settings, f"pipelines/{pipeline['id']}/jobs?include_retried=false")
-    if any(job.get("name") == "Check / CI / Impact" for job in pipeline_jobs):
-        bridges = [
-            bridge
-            for bridge in pages(settings, f"pipelines/{pipeline['id']}/bridges")
-            if harmos_tools.release.review.job_named(bridge, harmos_tools.release.review.REQUIRED)
-        ]
-        if len(bridges) != 1 or bridges[0].get("status") != "success":
-            raise policy.ToolError(
-                "release review child gate is not green; "
-                "Inspect the release provider response and correct its revision, workflow evidence or credentials"
-            )
-        child = bridges[0].get("downstream_pipeline")
-        if (
-            not isinstance(child, dict)
-            or child.get("sha") != head
-            or child.get("status") != "success"
-            or not isinstance(child.get("id"), int)
-        ):
-            raise policy.ToolError(
-                "release review child pipeline is not green for its head; "
-                "Inspect the release provider response and correct its revision, workflow evidence or credentials"
-            )
-        pipeline = child
-        pipeline_jobs = pages(settings, f"pipelines/{pipeline['id']}/jobs?include_retried=false")
-    if not harmos_tools.release.review.rehearsal_passed(pipeline_jobs, "status"):
-        raise policy.ToolError(
-            f"release MR !{review['number']} pipeline {pipeline['id']} has no successful {harmos_tools.release.review.REHEARSAL} job; "
+            f"release MR !{review['number']} has no green pipeline for its head {head}; "
             "Inspect the release provider response and correct its revision, workflow evidence or credentials"
         )
     _same_tree(directory, head, sha)
@@ -637,8 +602,7 @@ def _same_tree(directory: Path, head: str, merged: str) -> None:
     revisions = (head, merged)
     if any(not isinstance(revision, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision) for revision in revisions):
         raise policy.ToolError(
-            "rehearsal tree verification requires full commit object IDs; "
-            "Pass complete hexadecimal commit IDs for the rehearsed and merged revisions"
+            "tree verification requires full commit object IDs; Pass complete hexadecimal commit IDs for the reviewed and merged revisions"
         )
     commands = [["git", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", *revisions]]
     commands.extend(["git", "rev-parse", "--verify", revision + "^{tree}"] for revision in revisions)
@@ -657,23 +621,22 @@ def _same_tree(directory: Path, head: str, merged: str) -> None:
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             raise policy.ToolError(
-                "could not fetch and resolve the rehearsed and merged Git trees; "
-                "Verify remote access to the rehearsed and merged commit objects"
+                "could not fetch and resolve the reviewed and merged Git trees; "
+                "Verify remote access to the reviewed and merged commit objects"
             ) from error
         if output.returncode:
             raise policy.ToolError(
-                "could not fetch and resolve the rehearsed and merged Git trees; "
-                "Verify remote access to the rehearsed and merged commit objects"
+                "could not fetch and resolve the reviewed and merged Git trees; "
+                "Verify remote access to the reviewed and merged commit objects"
             )
         outputs.append(output.stdout.strip())
     trees = outputs[1:]
     if any(not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", tree) for tree in trees):
         raise policy.ToolError(
-            "rehearsal tree verification returned no valid tree object IDs; "
-            "Verify that the rehearsed and merged revisions resolve to Git tree objects"
+            "tree verification returned no valid tree object IDs; Verify that the reviewed and merged revisions resolve to Git tree objects"
         )
     if trees[0] != trees[1]:
-        raise policy.ToolError("the merged tree differs from the rehearsed release review head; update the review and merge again")
+        raise policy.ToolError("the merged tree differs from the validated release review head; update the review and merge again")
 
 
 # === Entry Point === #
