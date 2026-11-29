@@ -230,18 +230,24 @@ def github_release_mode() -> dict[str, str]:
     if target_version != version:
         return fallback
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
-        stream = open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8")
-        try:
-            completed = json.load(stream)["workflow_run"]
-        finally:
-            stream.close()
-        if (
-            completed.get("head_sha") != review["head"]["sha"]
-            or completed.get("event") != "pull_request"
-            or completed.get("conclusion") != "success"
-        ):
-            return fallback
-    return {"mode": "tag", "sha": target}
+        # The Closed Review Run On The Same Head Completes Too; Only The Validation Run Carries Evidence.
+        runs = [json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))["workflow_run"]]
+    else:
+        runs = pages(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={review['head']['sha']}", "workflow_runs")
+    runs = [run for run in runs if validation(run, review)]
+    if any(run.get("status") == "completed" and run.get("conclusion") == "success" for run in runs):
+        return {"mode": "tag", "sha": target}
+    if any(run.get("status") != "completed" for run in runs):
+        # Its Completion Starts Release Again, So Preparing Now Would Open A Second Release Commit.
+        print(f"{tag} review validation is still running; wait for it", flush=True)
+        return {"mode": "skip", "sha": ""}
+    # A Dispatch Prepares The Untagged Version Again From dev, Without Reverting The Unvalidated Release Commit.
+    return fallback
+
+
+def validation(run: dict, review: dict) -> bool:
+    """Whether A CI Run Is This Review's Validation Run, Never Its Closed Or Draft Review Run."""
+    return github_review_run(run, review) and run.get("event") == "pull_request" and run.get("display_title") == VALIDATION
 
 
 def lookup() -> dict:

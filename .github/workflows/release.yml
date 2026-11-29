@@ -48,6 +48,7 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: python,uv
     permissions:
+      actions: read
       contents: read
       pull-requests: read
   prepare:
