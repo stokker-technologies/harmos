@@ -255,7 +255,7 @@ jobs:
   publish:
     needs: [package]
     if: always() && github.ref == 'refs/heads/dev' && needs.package.result == 'success'
-    uses: ./.github/workflows/publication.yml
+    uses: ./.github/workflows/publish.yml
     with:
       channel: nightly
       profile: release
@@ -285,7 +285,7 @@ jobs:
     - bench
     - bench_storage
     if: always() && needs.publish.result == 'success'
-    uses: ./.github/workflows/publication.yml
+    uses: ./.github/workflows/publish.yml
     with:
       channel: nightly
       profile: release
@@ -300,7 +300,7 @@ jobs:
   verify:
     needs: [publish]
     if: always() && needs.publish.result == 'success'
-    uses: ./.github/workflows/verification.yml
+    uses: ./.github/workflows/verify.yml
     with:
       channel: nightly
       profile: release

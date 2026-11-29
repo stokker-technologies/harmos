@@ -163,7 +163,7 @@ jobs:
     name: Release / Pre-Tag
     needs: [mode, validated]
     if: needs.mode.outputs.mode == 'tag'
-    uses: ./.github/workflows/publication.yml
+    uses: ./.github/workflows/publish.yml
     with:
       channel: stable
       profile: release
@@ -181,7 +181,7 @@ jobs:
   publish:
     needs: [validated]
     if: always() && needs.validated.result == 'success' && startsWith(github.ref, 'refs/tags/v')
-    uses: ./.github/workflows/publication.yml
+    uses: ./.github/workflows/publish.yml
     with:
       channel: stable
       profile: release
@@ -292,7 +292,7 @@ jobs:
   verify:
     needs: [publish, publish_pypi, validated]
     if: always() && needs.publish.result == 'success' && needs.publish_pypi.result == 'success'
-    uses: ./.github/workflows/verification.yml
+    uses: ./.github/workflows/verify.yml
     with:
       channel: stable
       profile: release
