@@ -75,6 +75,12 @@ class ReleaseChecksTests(unittest.TestCase):
         self.ci_run["head_sha"] = self.sha
         self.gate["check_suite"]["id"] += 1
         self.assertFalse(self.guard["green"](self.sha, self.pages))
+        self.gate["check_suite"]["id"] -= 1
+        # Reusable-Workflow Callers Prefix Their Jobs; Only A Whole Name Segment Matches.
+        self.gate["name"] = "required / Check / CI / Required"
+        self.assertTrue(self.guard["green"](self.sha, self.pages))
+        self.gate["name"] = "Pre-Check / CI / Required"
+        self.assertFalse(self.guard["green"](self.sha, self.pages))
 
     def test_latest_failure(self) -> None:
         self.runs.append({**self.ci_run, "id": self.ci_run["id"] + 1, "conclusion": "failure"})

@@ -39,6 +39,9 @@ from . import policy
 
 
 OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+REQUIRED = "Check / CI / Required"
+REHEARSAL = "Release / Rehearsal"
+VALIDATION = "CI / Validation"
 
 # === Types === #
 
@@ -122,6 +125,20 @@ def pages(endpoint: str, key: str | None = None) -> list[dict]:
     raise ValueError("provider pagination limit; Narrow the provider evidence query to the intended release review")
 
 
+def job_named(job: dict, name: str) -> bool:
+    """Whether A Provider Job Or Check Carries This Name, Also Behind Reusable-Workflow Caller Prefixes."""
+    title = job.get("name", "")
+    return title == name or title.endswith(" / " + name)
+
+
+def rehearsal_passed(jobs: list[dict], field: str = "conclusion") -> bool:
+    """Whether The Review CI Ran A Green Release / Rehearsal: The One Rehearsal Requirement Of Review And Tag Evidence.
+
+    Every reusable-workflow call lists the callee's other jobs as skipped, so one green job is the evidence.
+    """
+    return any(job_named(job, REHEARSAL) and job.get(field) == "success" for job in jobs)
+
+
 def same_tree(head: object, tree: str) -> bool:
     if not isinstance(head, str) or OID.fullmatch(head) is None:
         return False
@@ -153,10 +170,10 @@ def github_validation_run(runs: list[dict], jobs_for: Callable[[int], list[dict]
     for run in sorted(runs, key=lambda item: item["id"], reverse=True):
         if run.get("display_title") in ("CI / Closed Review", "CI / Draft Review"):
             continue
-        if run.get("display_title") != "CI / Validation" or run.get("status") != "completed" or run.get("conclusion") != "success":
+        if run.get("display_title") != VALIDATION or run.get("status") != "completed" or run.get("conclusion") != "success":
             raise ValueError("review run is not green validation")
         jobs = jobs_for(run["id"])
-        gates = [job for job in jobs if job.get("name") == "Check / CI / Required"]
+        gates = [job for job in jobs if job_named(job, REQUIRED)]
         if len(gates) != 1 or gates[0].get("conclusion") != "success":
             raise ValueError("review required gate is not green")
         if not jobs or any(job.get("conclusion") not in ("success", "skipped") for job in jobs):
@@ -280,7 +297,7 @@ def lookup() -> dict:
             raise ValueError("review pipeline is not green")
         jobs = pages(f"pipelines/{run['id']}/jobs?include_retried=false")
         if any(job.get("name") == "Check / CI / Impact" for job in jobs):
-            bridges = [bridge for bridge in pages(f"pipelines/{run['id']}/bridges") if bridge.get("name") == "Check / CI / Required"]
+            bridges = [bridge for bridge in pages(f"pipelines/{run['id']}/bridges") if job_named(bridge, REQUIRED)]
             if len(bridges) != 1 or bridges[0].get("status") != "success":
                 raise ValueError("review child gate is not green")
             child = bridges[0].get("downstream_pipeline")
@@ -304,9 +321,7 @@ def lookup() -> dict:
                 raise ValueError("review package expired")
     if not isinstance(run["id"], int) or run["id"] <= 0:
         raise ValueError("invalid review run ID; Inspect the review revision and restore its complete successful validation evidence")
-    if tag and not any(
-        job.get("name", "").endswith("Release / Rehearsal") and job.get("conclusion" if github else "status") == "success" for job in jobs
-    ):
+    if tag and not rehearsal_passed(jobs, "conclusion" if github else "status"):
         raise ValueError(
             "release review has no successful rehearsal; "
             "Inspect the review revision and restore its complete successful validation evidence"

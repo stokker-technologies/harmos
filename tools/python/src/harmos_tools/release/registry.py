@@ -38,10 +38,7 @@ from . import policy
 
 # === Constants === #
 
-# crates.io admits a short burst of new crates, then one per ten minutes.
-REHEARSAL_CHECK = "Release / Rehearsal"
 RELEASE_BRANCH = "release/"
-GITLAB_REHEARSAL_JOB = "Release / Rehearsal"
 # Transient Provider Failures Retry With Doubling Pauses; Only Idempotent Methods Retry Server Errors.
 RETRY_ATTEMPTS = 4
 RETRY_PAUSE_SECONDS = 2
@@ -526,9 +523,9 @@ def rehearsed(directory: Path, settings: dict, review: dict, sha: str) -> None:
                 f"release PR #{review['number']} head {head} has no green validation: {error}; "
                 "Inspect the release provider response and correct its revision, workflow evidence or credentials"
             ) from error
-        if not any(job.get("name", "").endswith(REHEARSAL_CHECK) and job.get("conclusion") == "success" for job in jobs):
+        if not harmos_tools.release.review.rehearsal_passed(jobs):
             raise policy.ToolError(
-                f"release PR #{review['number']} head {head} has no successful {REHEARSAL_CHECK} check; "
+                f"release PR #{review['number']} head {head} has no successful {harmos_tools.release.review.REHEARSAL} check; "
                 "Inspect the release provider response and correct its revision, workflow evidence or credentials"
             )
         _same_tree(directory, head, sha)
@@ -544,7 +541,9 @@ def rehearsed(directory: Path, settings: dict, review: dict, sha: str) -> None:
     pipeline_jobs = pages(settings, f"pipelines/{pipeline['id']}/jobs?include_retried=false")
     if any(job.get("name") == "Check / CI / Impact" for job in pipeline_jobs):
         bridges = [
-            bridge for bridge in pages(settings, f"pipelines/{pipeline['id']}/bridges") if bridge.get("name") == "Check / CI / Required"
+            bridge
+            for bridge in pages(settings, f"pipelines/{pipeline['id']}/bridges")
+            if harmos_tools.release.review.job_named(bridge, harmos_tools.release.review.REQUIRED)
         ]
         if len(bridges) != 1 or bridges[0].get("status") != "success":
             raise policy.ToolError(
@@ -564,10 +563,9 @@ def rehearsed(directory: Path, settings: dict, review: dict, sha: str) -> None:
             )
         pipeline = child
         pipeline_jobs = pages(settings, f"pipelines/{pipeline['id']}/jobs?include_retried=false")
-    jobs = [job for job in pipeline_jobs if job.get("name") == GITLAB_REHEARSAL_JOB]
-    if not jobs or any(job.get("status") != "success" for job in jobs):
+    if not harmos_tools.release.review.rehearsal_passed(pipeline_jobs, "status"):
         raise policy.ToolError(
-            f"release MR !{review['number']} pipeline {pipeline['id']} has no successful {GITLAB_REHEARSAL_JOB} job; "
+            f"release MR !{review['number']} pipeline {pipeline['id']} has no successful {harmos_tools.release.review.REHEARSAL} job; "
             "Inspect the release provider response and correct its revision, workflow evidence or credentials"
         )
     _same_tree(directory, head, sha)
