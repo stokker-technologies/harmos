@@ -152,6 +152,28 @@ def publishable(directory: Path) -> dict:
     return policy.publishable(directory, metadata)
 
 
+def audit(directory: Path) -> list[str]:
+    """One Actionable Line Per Published Manifest That Would Require An Unpublished Workspace Crate From The Registry."""
+    metadata = json.loads(policy.execute(directory, ["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"], capture=True))
+    packages = policy.publishable(directory, metadata)
+    members = {package["name"] for package in metadata["packages"] if package["id"] in metadata["workspace_members"]}
+    findings = []
+    for name, package in sorted(packages.items()):
+        for dependency in package["dependencies"]:
+            sibling = dependency["name"]
+            if sibling not in members or sibling in packages:
+                continue
+            # Packaging strips a path-only dev-dependency; a versioned one stays and must resolve from the registry.
+            if dependency.get("kind") == "dev" and dependency.get("req", "*") == "*":
+                continue
+            findings.append(
+                f"{name}: its {dependency.get('kind') or 'normal'} dependency {sibling} is unpublished; "
+                f"Publish {sibling} or declare it as a path-only dev-dependency"
+            )
+    publication_order(packages)
+    return findings
+
+
 def published(name: str, version: str | None = None) -> bool:
     """Whether The Sparse Index Lists This Crate, Or This Exact Crate Version."""
     lower = name.lower()

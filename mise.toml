@@ -133,6 +133,11 @@ run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.c
 description = "Verify Published Release Assets"
 run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.ci.tasks release:verify"
 
+[tasks."release:preflight"]
+description = "Rehearse Release Preparation and Its Checks, or the Tag Gate of a Merged Release Review"
+usage = 'flag "--review <number>" help="Emulate the Tag Gate for This Merged Release Review"'
+run = "uv run --locked --no-sync --project tools/python python -m harmos_tools.release.preflight{% if usage.review %} --review {{usage.review}}{% endif %}"
+
 # === Internal Steps === #
 
 [tasks."ci:impact"]

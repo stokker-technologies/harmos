@@ -28,7 +28,7 @@ import harmos_tools.release.policy
 import harmos_tools.release.registry
 import harmos_tools.release.source
 import harmos_tools.release.tag
-from harmos_tools.release import policy, review
+from harmos_tools.release import policy, prepare, review
 
 # Type Checking Imports
 
@@ -133,6 +133,14 @@ class ReleaseTagTests(unittest.TestCase):
                 self.assertEqual(self.mode("workflow_dispatch", runs=(failed, running)), {"mode": "skip", "sha": ""})
                 self.assertEqual(printed.getvalue(), f"{self.tag} review validation is still running; wait for it\n")
                 self.assertEqual(self.mode("workflow_dispatch", runs=(validation, running)), tagged)
+
+    def test_untagged_version_is_prepared_again_until_nothing_warrants_one(self) -> None:
+        with patch.object(prepare.policy, "execute", return_value="") as execute:
+            self.assertEqual(prepare.planned_version(ROOT, "1.2.3"), "1.2.3")
+        execute.assert_called_once_with(ROOT, ["git", "tag", "--list", "v1.2.3"], capture=True)
+        # A Released Version Without A Warranting Commit Is The One Refusal The Preflight Skips.
+        with patch.object(prepare.policy, "execute", side_effect=["v1.2.3", "v1.2.3", ""]), self.assertRaises(prepare.Unwarranted):
+            prepare.planned_version(ROOT, "1.2.3")
 
     def test_dispatch_without_prepared_release_prepares(self) -> None:
         with (

@@ -250,9 +250,9 @@ def validation(run: dict, review: dict) -> bool:
     return github_review_run(run, review) and run.get("event") == "pull_request" and run.get("display_title") == VALIDATION
 
 
-def lookup() -> dict:
-    sha = command("git", "rev-parse", "HEAD")
-    tree = command("git", "rev-parse", "HEAD^{tree}")
+def lookup(sha: str = "HEAD") -> dict:
+    tree = command("git", "rev-parse", sha + "^{tree}")
+    sha = command("git", "rev-parse", sha)
     if OID.fullmatch(tree) is None:
         raise ValueError("invalid checkout tree; Inspect the review revision and restore its complete successful validation evidence")
     github = bool(os.environ.get("GITHUB_ACTIONS"))
