@@ -42,11 +42,8 @@ JOBS = (
     "prepare_test_fixtures",
     "test_unit",
     "test",
-    "release_dry",
-    "release_rehearsal",
 )
 DEVELOPMENT = {"docs", "check", "build_product"}
-RELEASE = {"release_dry", "release_rehearsal"}
 CLASSES = {"docs", "rust", "rust_tests", "python", "csharp", "cpp", "package", "all"}
 PRODUCERS = {
     "check_product": {"build_product"},
@@ -54,8 +51,6 @@ PRODUCERS = {
     "prepare_test_fixtures": {"build_product", "build_tests"},
     "test_unit": {"build_tests"},
     "test": {"prepare_test_fixtures"},
-    "release_dry": {"package_rust"},
-    "release_rehearsal": {"package_rust"},
 }
 
 # === Types === #
@@ -123,7 +118,7 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         selected.add("docs")
     if "rust" in classes:
         languages.update({"rust", "python", "csharp", "cpp"})
-        selected.update(set(JOBS) - RELEASE)
+        selected.update(JOBS)
     if "rust_tests" in classes:
         languages.add("rust")
         selected.update({"check", "test", "test_unit"})
@@ -147,8 +142,6 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         selected = expanded
     if event == "push":
         selected &= DEVELOPMENT
-    elif event not in {"release", "nightly", "full"}:
-        selected -= RELEASE
     if event in {"draft", "closed"}:
         selected.clear()
     return {

@@ -39,6 +39,8 @@ from . import policy
 
 
 OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+REQUIRED = "Check / CI / Required"
+VALIDATION = "CI / Validation"
 
 # === Types === #
 
@@ -122,6 +124,12 @@ def pages(endpoint: str, key: str | None = None) -> list[dict]:
     raise ValueError("provider pagination limit; Narrow the provider evidence query to the intended release review")
 
 
+def job_named(job: dict, name: str) -> bool:
+    """Whether A Provider Job Or Check Carries This Name, Also Behind Reusable-Workflow Caller Prefixes."""
+    title = job.get("name", "")
+    return title == name or title.endswith(" / " + name)
+
+
 def same_tree(head: object, tree: str) -> bool:
     if not isinstance(head, str) or OID.fullmatch(head) is None:
         return False
@@ -153,10 +161,10 @@ def github_validation_run(runs: list[dict], jobs_for: Callable[[int], list[dict]
     for run in sorted(runs, key=lambda item: item["id"], reverse=True):
         if run.get("display_title") in ("CI / Closed Review", "CI / Draft Review"):
             continue
-        if run.get("display_title") != "CI / Validation" or run.get("status") != "completed" or run.get("conclusion") != "success":
+        if run.get("display_title") != VALIDATION or run.get("status") != "completed" or run.get("conclusion") != "success":
             raise ValueError("review run is not green validation")
         jobs = jobs_for(run["id"])
-        gates = [job for job in jobs if job.get("name") == "Check / CI / Required"]
+        gates = [job for job in jobs if job_named(job, REQUIRED)]
         if len(gates) != 1 or gates[0].get("conclusion") != "success":
             raise ValueError("review required gate is not green")
         if not jobs or any(job.get("conclusion") not in ("success", "skipped") for job in jobs):
@@ -213,23 +221,29 @@ def github_release_mode() -> dict[str, str]:
     if target_version != version:
         return fallback
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
-        stream = open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8")
-        try:
-            completed = json.load(stream)["workflow_run"]
-        finally:
-            stream.close()
-        if (
-            completed.get("head_sha") != review["head"]["sha"]
-            or completed.get("event") != "pull_request"
-            or completed.get("conclusion") != "success"
-        ):
-            return fallback
-    return {"mode": "tag", "sha": target}
+        # The Closed Review Run On The Same Head Completes Too; Only The Validation Run Carries Evidence.
+        runs = [json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))["workflow_run"]]
+    else:
+        runs = pages(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={review['head']['sha']}", "workflow_runs")
+    runs = [run for run in runs if validation(run, review)]
+    if any(run.get("status") == "completed" and run.get("conclusion") == "success" for run in runs):
+        return {"mode": "tag", "sha": target}
+    if any(run.get("status") != "completed" for run in runs):
+        # Its Completion Starts Release Again, So Preparing Now Would Open A Second Release Commit.
+        print(f"{tag} review validation is still running; wait for it", flush=True)
+        return {"mode": "skip", "sha": ""}
+    # A Dispatch Prepares The Untagged Version Again From dev, Without Reverting The Unvalidated Release Commit.
+    return fallback
 
 
-def lookup() -> dict:
-    sha = command("git", "rev-parse", "HEAD")
-    tree = command("git", "rev-parse", "HEAD^{tree}")
+def validation(run: dict, review: dict) -> bool:
+    """Whether A CI Run Is This Review's Validation Run, Never Its Closed Or Draft Review Run."""
+    return github_review_run(run, review) and run.get("event") == "pull_request" and run.get("display_title") == VALIDATION
+
+
+def lookup(sha: str = "HEAD") -> dict:
+    tree = command("git", "rev-parse", sha + "^{tree}")
+    sha = command("git", "rev-parse", sha)
     if OID.fullmatch(tree) is None:
         raise ValueError("invalid checkout tree; Inspect the review revision and restore its complete successful validation evidence")
     github = bool(os.environ.get("GITHUB_ACTIONS"))
@@ -267,7 +281,7 @@ def lookup() -> dict:
     if github:
         runs = pages(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}", "workflow_runs")
         runs = [run for run in runs if github_review_run(run, review)]
-        run, jobs = github_validation_run(runs, lambda identifier: pages(f"actions/runs/{identifier}/jobs?filter=latest", "jobs"))
+        run, _ = github_validation_run(runs, lambda identifier: pages(f"actions/runs/{identifier}/jobs?filter=latest", "jobs"))
         artifacts = pages(f"actions/runs/{run['id']}/artifacts", "artifacts")
         for name in required:
             matches = [artifact for artifact in artifacts if artifact.get("name") == name.replace("PROFILE", profile)]
@@ -280,7 +294,7 @@ def lookup() -> dict:
             raise ValueError("review pipeline is not green")
         jobs = pages(f"pipelines/{run['id']}/jobs?include_retried=false")
         if any(job.get("name") == "Check / CI / Impact" for job in jobs):
-            bridges = [bridge for bridge in pages(f"pipelines/{run['id']}/bridges") if bridge.get("name") == "Check / CI / Required"]
+            bridges = [bridge for bridge in pages(f"pipelines/{run['id']}/bridges") if job_named(bridge, REQUIRED)]
             if len(bridges) != 1 or bridges[0].get("status") != "success":
                 raise ValueError("review child gate is not green")
             child = bridges[0].get("downstream_pipeline")
@@ -304,13 +318,6 @@ def lookup() -> dict:
                 raise ValueError("review package expired")
     if not isinstance(run["id"], int) or run["id"] <= 0:
         raise ValueError("invalid review run ID; Inspect the review revision and restore its complete successful validation evidence")
-    if tag and not any(
-        job.get("name", "").endswith("Release / Rehearsal") and job.get("conclusion" if github else "status") == "success" for job in jobs
-    ):
-        raise ValueError(
-            "release review has no successful rehearsal; "
-            "Inspect the review revision and restore its complete successful validation evidence"
-        )
     protected = os.environ.get("GITHUB_REF_PROTECTED") == "true" or os.environ.get("CI_COMMIT_REF_PROTECTED") == "true"
     if tag and not protected:
         raise ValueError(

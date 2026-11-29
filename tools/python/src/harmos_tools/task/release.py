@@ -40,34 +40,24 @@ def run(options: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if operation == "publish" and options.registry:
         if options.channel != "stable" or options.stage:
             parser.error("--registry pypi requires stable publication without --stage")
-        if not options.dry and os.environ.get("GITHUB_ACTIONS"):
+        if os.environ.get("GITHUB_ACTIONS"):
             execute.module("release.checks")
             execute.module("release.run", "identity")
-        return execute.module("release.run", "python-dry" if options.dry else "python")
+        return execute.module("release.run", "python")
     if operation in ("publish", "verify") and options.channel == "nightly":
-        import harmos_tools.release.policy
-
         from ..release import nightly
 
         if operation == "verify":
             nightly.verify(root)
-        elif options.dry:
-            import harmos_tools.release.rehearse
-
-            harmos_tools.release.rehearse.dry(
-                root, harmos_tools.release.policy.policy(root, "release"), profile="release", require_all=True, channel="nightly"
-            )
         elif options.stage:
             parser.error("nightly publication has one complete publish entry point")
         else:
             nightly.publish(root)
         return 0
     if operation == "publish":
-        if not options.dry and options.stage in (None, "assets", "rehearse") and os.environ.get("GITHUB_ACTIONS"):
+        if options.stage in (None, "assets") and os.environ.get("GITHUB_ACTIONS"):
             execute.module("release.checks")
             execute.module("release.run", "identity")
-        if options.dry:
-            return execute.task("release:publish:dry", *options.arguments)
         if options.stage:
             return execute.task(f"release:publish:{options.stage}", *options.arguments)
         execute.task("release:publish:assets")
@@ -96,6 +86,7 @@ def run(options: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             extra += ["--profile", options.profile]
         if options.stage_only:
             extra += ["--stage-only"]
+        extra += ["--channel", options.channel]
     return execute.module("release.run", operation, *extra)
 
 

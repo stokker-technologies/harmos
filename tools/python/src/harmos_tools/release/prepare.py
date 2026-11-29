@@ -33,6 +33,11 @@ from . import policy, screenshots, version
 
 # === Classes === #
 
+
+class Unwarranted(policy.ToolError):
+    """The Version Is Released And No Commit Since Warrants Another, So There Is Nothing To Release."""
+
+
 # === Public Functions === #
 
 
@@ -46,7 +51,7 @@ def planned_version(directory: Path, current: str) -> str:
     if planned == current:
         since = policy.execute(directory, ["git", "log", "--format=%h %s", f"v{current}..HEAD"], capture=True).strip()
         listing = "\n".join("  " + line for line in since.splitlines()) or "  (no commits)"
-        raise policy.ToolError(
+        raise Unwarranted(
             f"v{current} is released and no Conventional Commit since warrants a new version; commits since:\n{listing}; "
             "Correct the release version and commit the intended source before preparing the release"
         )
@@ -65,6 +70,14 @@ def run(directory: Path, settings: dict) -> None:
             f"the next version is not a stable version: {planned}; "
             "Correct the release version and commit the intended source before preparing the release"
         )
+    refresh(directory, settings, planned)
+    if policy.policy(directory, "screenshots").get("scenes"):
+        screenshots.capture(directory)
+    print(f"Prepared v{planned}; review the changes, or let Release / Prepare open the release review")
+
+
+def refresh(directory: Path, settings: dict, planned: str) -> None:
+    """Prepare's Local Step: Move Every Version Carrier To The Planned Version And Refresh Every Lock."""
     version.run(directory, "sync", value=planned)
     sync_policy_version(directory, planned)
     commands = settings.get("lock_commands")
@@ -78,12 +91,10 @@ def run(directory: Path, settings: dict) -> None:
         for lock in harmos_tools.release.source.tracked(directory, "*pnpm-lock.yaml"):
             commands.append(["pnpm", "install", "--lockfile-only", "--ignore-scripts", "--dir", str(directory / Path(lock).parent)])
         for lock in harmos_tools.release.source.tracked(directory, "*uv.lock"):
-            commands.append(["uv", "lock", "--offline", "--project", str(directory / Path(lock).parent)])
+            # A cold uv cache resolves only online.
+            commands.append(["uv", "lock", "--project", str(directory / Path(lock).parent)])
     for command in commands:
         policy.execute(directory, policy.command(command, "release.lock_commands"))
-    if policy.policy(directory, "screenshots").get("scenes"):
-        screenshots.capture(directory)
-    print(f"Prepared v{planned}; review the changes, or let Release / Prepare open the release review")
 
 
 def sync_policy_version(directory: Path, value: str) -> None:

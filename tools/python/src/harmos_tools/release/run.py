@@ -33,20 +33,16 @@ from . import assets, finalize, identity, open_review, policy, prepare, publish,
 VERBS = [
     "prepare",
     "review",
-    "dry",
-    "crates-dry",
     "rehearse",
     "identity",
     "tag",
     "crates",
     "publish",
     "python",
-    "python-dry",
     "finalize",
     "verify",
     "guard",
     "assets",
-    "stage",
 ]
 
 
@@ -63,19 +59,35 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--target", help="Rehearse native, one declared release target, or all targets; hosted runs require all.")
     parser.add_argument("--profile", choices=("dev", "release"), help="Local rehearsal package profile; defaults to release.")
     parser.add_argument("--stage-only", action="store_true", help="Local rehearsal staging without registry dry-runs.")
+    parser.add_argument("--channel", choices=("stable", "nightly"), default="stable", help="Rehearsal release channel.")
     options = parser.parse_args(arguments)
     try:
-        run(policy.root(), options.verb, target=options.target, profile=options.profile, stage_only=options.stage_only)
+        run(
+            policy.root(),
+            options.verb,
+            target=options.target,
+            profile=options.profile,
+            stage_only=options.stage_only,
+            channel=options.channel,
+        )
     except (policy.ToolError, OSError, ValueError, KeyError, TypeError) as error:
         print(f"release: {error}", file=sys.stderr)
         return 1
     return 0
 
 
-def run(directory: Path, verb: str, *, target: str | None = None, profile: str | None = None, stage_only: bool = False) -> None:
-    if verb != "rehearse" and (target is not None or profile is not None or stage_only):
+def run(
+    directory: Path,
+    verb: str,
+    *,
+    target: str | None = None,
+    profile: str | None = None,
+    stage_only: bool = False,
+    channel: str = "stable",
+) -> None:
+    if verb != "rehearse" and (target is not None or profile is not None or stage_only or channel != "stable"):
         raise policy.ToolError(
-            "--target, --profile and --stage-only are supported only by rehearsal; "
+            "--target, --profile, --stage-only and --channel are supported only by rehearsal; "
             "Select the supported release operation and pass only its declared arguments"
         )
     settings = policy.policy(directory, "release")
@@ -84,14 +96,10 @@ def run(directory: Path, verb: str, *, target: str | None = None, profile: str |
             prepare.run(directory, settings)
         case "review":
             open_review.run(directory, settings)
-        case "dry":
-            rehearse.dry(directory, settings)
         case "rehearse":
-            rehearse.run(directory, settings, target=target, profile=profile or "release", stage_only=stage_only)
+            rehearse.run(directory, settings, target=target, profile=profile or "release", stage_only=stage_only, channel=channel)
         case "identity":
             identity.run(directory, settings)
-        case "crates-dry":
-            harmos_tools.release.crates.rehearse(directory, skip_published=False)
         case "tag":
             tag.run(directory, settings)
         case "crates":
@@ -100,8 +108,6 @@ def run(directory: Path, verb: str, *, target: str | None = None, profile: str |
             publish.run(directory, settings)
         case "python":
             harmos_tools.release.python_registry.publish(directory, settings, dry_run=False)
-        case "python-dry":
-            harmos_tools.release.python_registry.publish(directory, settings, dry_run=True)
         case "finalize":
             finalize.run(directory, settings)
         case "verify":
@@ -111,8 +117,6 @@ def run(directory: Path, verb: str, *, target: str | None = None, profile: str |
         case "assets":
             inventory = assets.inventory(directory, settings, source.native_target(settings), source.release_tag(directory))
             print(json.dumps(inventory, indent=2))
-        case "stage":
-            publish.stage(directory, settings, tagged=False)
         case _:
             raise policy.ToolError(f"Select a supported release operation: {verb}")
 

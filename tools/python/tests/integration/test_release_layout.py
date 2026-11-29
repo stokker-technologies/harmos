@@ -103,7 +103,9 @@ class ReleaseLayout(unittest.TestCase):
                             archive.close()
                     else:
                         documentation.unlink()
-                    rehearse.dry(directory, settings, profile="release", require_all=True, release_notes="Fixture Notes", channel=channel)
+                    rehearse.stage(
+                        directory, settings, profile="release", targets=list(targets), release_notes="Fixture Notes", channel=channel
+                    )
                     uploads = layout.uploads(directory, staged=True)
                     expected = core | (
                         {"harmos-reports-1.2.3.zip", "benchmarks.json"} if channel == "nightly" else {"harmos-docs-1.2.3.zip"}

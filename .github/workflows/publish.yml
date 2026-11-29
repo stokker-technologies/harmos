@@ -43,7 +43,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   publish:
-    name: ${{ inputs.report && 'Release / Report / Nightly' || inputs.rehearse && 'Release / Stage / GitHub' || 'Release / Publish / GitHub' }}
+    name: ${{ inputs.report && 'Release / Report / Nightly' || inputs.rehearse && 'Release / Rehearsal' || 'Release / Publish / GitHub' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -74,6 +74,14 @@ jobs:
       with:
         name: package-${{ inputs.profile }}-rust-windows
         path: target/ci
+        run-id: ${{ inputs.build-run || github.run_id }}
+        github-token: ${{ github.token }}
+    - name: Download Python SDK
+      if: inputs.rehearse
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: build-python-${{ inputs.profile }}
+        path: target/build/${{ inputs.profile }}/any/python
         run-id: ${{ inputs.build-run || github.run_id }}
         github-token: ${{ github.token }}
     - name: Download Publication Inventory
@@ -111,12 +119,19 @@ jobs:
         NEEDS: ${{ inputs.results }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     - name: Run Project Task
-      if: '!inputs.report'
+      if: '!inputs.report && !inputs.rehearse'
       # PyPI Is Published Only By The Direct Job In release.yml.
-      run: mise run release:publish -- --channel ${{ inputs.channel }}${{ inputs.rehearse && ' --stage rehearse' || '' }}
+      run: mise run release:publish -- --channel ${{ inputs.channel }}
       env:
         GH_TOKEN: ${{ github.token }}
-        RELEASE_TARGET_SHA: ${{ inputs.ref || github.sha }}
+        RELEASE_TARGET_SHA: ${{ github.sha }}
+        CI_INPUT_ARCHIVES: '["target/ci/package-${{ inputs.profile }}-rust-unix.tar.zst","target/ci/package-${{ inputs.profile }}-rust-windows.tar.zst"]'
+    # Credential-Free: Stage Every Target, Run The Native Download And Dry-Run crates.io And PyPI.
+    - name: Rehearse Publication
+      if: inputs.rehearse
+      run: mise run release:rehearse -- --channel ${{ inputs.channel }} --profile release --target all
+      env:
+        GH_TOKEN: ${{ github.token }}
         CI_INPUT_ARCHIVES: '["target/ci/package-${{ inputs.profile }}-rust-unix.tar.zst","target/ci/package-${{ inputs.profile }}-rust-windows.tar.zst"]'
     - name: Share Release Manifest
       if: '!inputs.rehearse && (!inputs.report || steps.report.outputs.published == ''true'')'
@@ -164,7 +179,8 @@ jobs:
       RELEASE_BUILD_RUN_ID: ${{ inputs.build-run }}
       RELEASE_BUILD_SHA: ${{ inputs.build-sha }}
       RELEASE_BUILD_VERSION: ${{ inputs.build-version }}
-    environment: ${{ inputs.channel == 'stable' && 'release' || 'nightly' }}
+    # The Rehearsal Holds No Publishing Credentials, So It Never Waits For The Release Environment's Approval.
+    environment: ${{ inputs.channel == 'stable' && !inputs.rehearse && 'release' || 'nightly' }}
     permissions:
       checks: read
       contents: write
@@ -172,5 +188,5 @@ jobs:
       id-token: write
       attestations: write
     concurrency:
-      group: ${{ inputs.channel == 'nightly' && 'nightly-publication' || 'release-publication' }}
+      group: ${{ inputs.channel }}-${{ inputs.rehearse && 'rehearse' || 'publish' }}
       cancel-in-progress: false
