@@ -204,6 +204,7 @@ jobs:
         path: ${{ steps.setup.outputs.sccache-path }}
     env:
       MISE_ENABLE_TOOLS: git-cliff,python,rust,sccache,uv
+      GH_TOKEN: ${{ github.token }}
       COMPILER_CACHE_BACKEND: disk
       SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
       SCCACHE_CACHE_SIZE: 8G
@@ -268,6 +269,7 @@ jobs:
         path: ${{ steps.setup.outputs.uv-path }}
     env:
       MISE_ENABLE_TOOLS: git-cliff,python,rust,uv
+      GH_TOKEN: ${{ github.token }}
     permissions:
       contents: read
   build_product:
