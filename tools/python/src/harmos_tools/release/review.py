@@ -134,9 +134,10 @@ def job_named(job: dict, name: str) -> bool:
 def rehearsal_passed(jobs: list[dict], field: str = "conclusion") -> bool:
     """Whether The Review CI Ran A Green Release / Rehearsal: The One Rehearsal Requirement Of Review And Tag Evidence.
 
-    Every reusable-workflow call lists the callee's other jobs as skipped, so one green job is the evidence.
+    Every reusable-workflow call lists the callee's other jobs as skipped, so only the jobs that ran must be green.
     """
-    return any(job_named(job, REHEARSAL) and job.get(field) == "success" for job in jobs)
+    rehearsals = [job for job in jobs if job_named(job, REHEARSAL) and job.get(field) != "skipped"]
+    return bool(rehearsals) and all(job.get(field) == "success" for job in rehearsals)
 
 
 def same_tree(head: object, tree: str) -> bool:
