@@ -168,9 +168,24 @@ runs:
       path: ${{ steps.native.outputs.uv-path }}
       key: ${{ steps.native.outputs.uv-key }}
       restore-keys: ${{ steps.native.outputs.uv-restore-keys }}
-  - uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
+  - id: install
+    name: Install Tools
+    continue-on-error: true
+    uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
     env:
       RUSTC_WRAPPER: ''
+    with:
+      install: true
+      install_args: ${{ inputs.tools }}
+      cache: false
+      mise_dir: ${{ env.MISE_DATA_DIR }}
+  # Tool Downloads Intermittently Return Bad Bytes and the Lock Stays Authoritative; the Second Run Reinstalls Only the Missing Tools and Exports the Environment the First Run Skipped.
+  - name: Retry Tool Installation
+    if: steps.install.outcome == 'failure'
+    uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
+    env:
+      RUSTC_WRAPPER: ''
+      MISE_LOG_LEVEL: debug
     with:
       install: true
       install_args: ${{ inputs.tools }}
