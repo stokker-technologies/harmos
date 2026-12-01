@@ -179,7 +179,11 @@ runs:
       install_args: ${{ inputs.tools }}
       cache: false
       mise_dir: ${{ env.MISE_DATA_DIR }}
-  # Tool Downloads Intermittently Return Bad Bytes and the Lock Stays Authoritative; the Second Run Reinstalls Only the Missing Tools and Exports the Environment the First Run Skipped.
+  # GitHub's Release CDN Intermittently Answers 618 jwt:expired, Which mise Before 2026.12.0 Saves as the Download; Wait, Then Reinstall Only the Missing Tools and Export the Environment the First Run Skipped.
+  - name: Wait Before Retrying
+    if: steps.install.outcome == 'failure'
+    shell: bash
+    run: sleep 60
   - name: Retry Tool Installation
     if: steps.install.outcome == 'failure'
     uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
