@@ -13,9 +13,12 @@
 # Standard Library Imports
 import re
 import sys
+from collections.abc import Callable
 from enum import Enum
+from functools import partial
+from operator import attrgetter
 from types import NoneType, UnionType
-from typing import ClassVar, ForwardRef, TypeVar, Union, Unpack, get_args, get_origin
+from typing import Any, ClassVar, ForwardRef, NamedTuple, TypeVar, Union, Unpack, get_args, get_origin
 
 # Third Party Imports
 from google.protobuf.descriptor_pb2 import DescriptorProto, FieldDescriptorProto, FileDescriptorProto
@@ -46,6 +49,8 @@ SUPPORTED = "float, int, bool, str, bytes, an Int Enum, a Model, T | None, list[
 # Code-First Types Share One Pool Apart From Generated Protocol Types.
 POOL = DescriptorPool()
 MESSAGES: dict[type, type[Message]] = {}
+# Each Model's Field Plan Is Built With Its Message and Drives encode and decode.
+PLANS: dict[type, tuple["FieldPlan", ...]] = {}
 NAMES: dict[str, type] = {}
 BUILDING: list[type] = []
 
@@ -68,6 +73,15 @@ class Model(BaseModel):
 
 class Request[R: Model | None](Model):
     """An Operation Request Answered by `R`; `Request[None]` Replies With google.protobuf.Empty."""
+
+
+class FieldPlan(NamedTuple):
+    """How One Model Field Crosses Its Message Field; a None Converter Passes the Value Through."""
+
+    name: str
+    optional: bool
+    encode: Callable[[Any], object] | None
+    decode: Callable[[Any], object] | None
 
 
 # === Public Functions === #
@@ -109,12 +123,15 @@ def message_class(model: type[Model]) -> type[Message]:
     message = file.message_type.add(name=model.__name__)
     BUILDING.append(model)
     try:
-        for number, (field, info) in enumerate(model.model_fields.items(), start=1):
+        plan = tuple(
             _field(file, message, model, field, info.annotation, number)
+            for number, (field, info) in enumerate(model.model_fields.items(), start=1)
+        )
     finally:
         BUILDING.pop()
     POOL.Add(file)
     result = GetMessageClass(POOL.FindMessageTypeByName(f"{package}.{model.__name__}"))
+    PLANS[model] = plan
     MESSAGES[model] = result
     return result
 
@@ -125,27 +142,20 @@ def encode(value: Model | None) -> Message:
         return Empty()
     if not isinstance(value, Model):
         raise TypeError(f"Encode Payload: Pass a Model, Not {type(value).__name__}")
-    message = message_class(type(value))()
-    _fill(message, value)
-    return message
+    kind = message_class(type(value))
+    return kind(**_fields(type(value), value))
 
 
 def decode[M: Model](model: type[M], message: Message) -> M:
     """Decode a Message Into Its Model; Absent Optional Fields Decode as None."""
+    message_class(model)
     values: dict[str, object] = {}
-    for field in message.DESCRIPTOR.fields:
-        annotation = model.model_fields[field.name].annotation
-        item = getattr(message, field.name)
-        kind = field.message_type
-        if kind is not None and kind.GetOptions().map_entry:
-            nested = kind.fields_by_name["value"].message_type is not None
-            values[field.name] = {key: decode(_model(annotation), value) if nested else value for key, value in item.items()}
-        elif field.is_repeated:
-            values[field.name] = [decode(_model(annotation), value) if kind is not None else value for value in item]
-        elif field.has_presence and not message.HasField(field.name) and (kind is None or NoneType in get_args(annotation)):
-            values[field.name] = None
+    for name, optional, _, convert in PLANS[model]:
+        if optional and not message.HasField(name):
+            values[name] = None
         else:
-            values[field.name] = decode(_model(annotation), item) if kind is not None else item
+            item = getattr(message, name)
+            values[name] = item if convert is None else convert(item)
     return model.model_validate(values)
 
 
@@ -161,26 +171,31 @@ def _claim(name: str, kind: type) -> None:
         )
 
 
-def _field(file: FileDescriptorProto, message: DescriptorProto, owner: type[Model], field: str, annotation: object, number: int) -> None:
+def _field(
+    file: FileDescriptorProto, message: DescriptorProto, owner: type[Model], field: str, annotation: object, number: int
+) -> FieldPlan:
     entry = message.field.add(name=field, number=number, label=FieldDescriptorProto.LABEL_OPTIONAL)
     origin, arguments = get_origin(annotation), get_args(annotation)
-    type_name = ""
+    type_name, element, shape, optional = "", annotation, None, False
     if origin in (Union, UnionType) and len(arguments) == 2 and NoneType in arguments:
-        entry.type, type_name = _element(file, owner, field, arguments[0] if arguments[1] is NoneType else arguments[1])
+        element, optional = arguments[0] if arguments[1] is NoneType else arguments[1], True
+        entry.type, type_name = _element(file, owner, field, element)
         # Messages Carry Presence Already, So Only Scalars and Enums Gain a Synthetic Oneof.
         if entry.type != FieldDescriptorProto.TYPE_MESSAGE:
             entry.proto3_optional = True
             entry.oneof_index = len(message.oneof_decl)
             message.oneof_decl.add(name=f"_{field}")
     elif origin is list:
+        element, shape = arguments[0], list
         entry.label = FieldDescriptorProto.LABEL_REPEATED
-        entry.type, type_name = _element(file, owner, field, arguments[0])
+        entry.type, type_name = _element(file, owner, field, element)
     elif origin is dict and arguments[0] is str:
+        element, shape = arguments[1], dict
         pair = message.nested_type.add(name="".join(part[:1].upper() + part[1:] for part in field.split("_")) + "Entry")
         pair.options.map_entry = True
         pair.field.add(name="key", number=1, label=FieldDescriptorProto.LABEL_OPTIONAL, type=FieldDescriptorProto.TYPE_STRING)
         value = pair.field.add(name="value", number=2, label=FieldDescriptorProto.LABEL_OPTIONAL)
-        value.type, value_name = _element(file, owner, field, arguments[1])
+        value.type, value_name = _element(file, owner, field, element)
         if value_name:
             value.type_name = value_name
         entry.label = FieldDescriptorProto.LABEL_REPEATED
@@ -189,6 +204,12 @@ def _field(file: FileDescriptorProto, message: DescriptorProto, owner: type[Mode
         entry.type, type_name = _element(file, owner, field, annotation)
     if type_name:
         entry.type_name = type_name
+    # Nested Models Encode as Keyword Dicts the Message Constructor Builds in Place; Enums Cross as Their Int Values.
+    if isinstance(element, type) and issubclass(element, Model):
+        return FieldPlan(field, optional, _each(shape, partial(_fields, element)), _each(shape, partial(decode, element)))
+    if isinstance(element, type) and issubclass(element, Enum):
+        return FieldPlan(field, optional, _each(shape, attrgetter("value")), shape)
+    return FieldPlan(field, optional, None, shape)
 
 
 def _element(
@@ -237,43 +258,21 @@ def _depend(file: FileDescriptorProto, dependency: str) -> None:
         file.dependency.append(dependency)
 
 
-def _fill(message: Message, value: Model) -> None:
-    for field in message.DESCRIPTOR.fields:
-        item = getattr(value, field.name)
-        kind = field.message_type
-        if item is None:
-            continue
-        if kind is not None and kind.GetOptions().map_entry:
-            target = getattr(message, field.name)
-            for key, nested in item.items():
-                if isinstance(nested, Model):
-                    _fill(target[key], nested)
-                else:
-                    target[key] = _scalar(nested)
-        elif field.is_repeated:
-            target = getattr(message, field.name)
-            for nested in item:
-                if isinstance(nested, Model):
-                    _fill(target.add(), nested)
-                else:
-                    target.append(_scalar(nested))
-        elif isinstance(item, Model):
-            getattr(message, field.name).SetInParent()
-            _fill(getattr(message, field.name), item)
-        else:
-            setattr(message, field.name, _scalar(item))
+def _fields(model: type[Model], value: Model) -> dict[str, object]:
+    fields: dict[str, object] = {}
+    for name, _, convert, _ in PLANS[model]:
+        item = getattr(value, name)
+        if item is not None:
+            fields[name] = item if convert is None else convert(item)
+    return fields
 
 
-def _scalar(value: object) -> object:
-    return value.value if isinstance(value, Enum) else value
-
-
-def _model(annotation: object) -> type[Model]:
-    # The Model Inside Point, Point | None, list[Point] or dict[str, Point].
-    for item in (annotation, *get_args(annotation)):
-        if isinstance(item, type) and issubclass(item, Model):
-            return item
-    raise TypeError(f"Decode Payload: {annotation} Holds No Model")
+def _each(shape: type[list] | type[dict] | None, convert: Callable[[Any], object]) -> Callable[[Any], object]:
+    if shape is list:
+        return lambda items: [convert(item) for item in items]
+    if shape is dict:
+        return lambda items: {key: convert(item) for key, item in items.items()}
+    return convert
 
 
 # === Entry Point === #
