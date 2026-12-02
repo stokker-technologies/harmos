@@ -122,7 +122,7 @@ class TypedOwnOperation(IsolatedAsyncioTestCase):
         self.assertEqual(surveyor.loaded, LoadProjectReply(status=LoadStatus.LOADED, points=[Point(name="j", east=1.5)]))
 
         # A Misspelled Field Is Refused Statically and Before Any Call
-        self.assertRaises(ValidationError, lambda: LoadProject(project_name="p", jobname="j"))  # ty: ignore[unknown-argument, missing-argument]
+        self.assertRaises(ValidationError, lambda: LoadProject(project_name="p", job_name="j", jobname="j"))  # ty: ignore[unknown-argument]
 
         # Another Plugin's Typed Call Is Refused Before Reaching the Host
         office = await Plugin(id="office", version="1.0.0", register=lambda ctx: ctx.register(Catalog(Office()))).start("127.0.0.1:0")
