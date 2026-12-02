@@ -11,7 +11,7 @@
 # === Imports === #
 
 # Local Imports
-from .. import _authoring, _contracts, _invocation, _subscription
+from .. import _authoring, _contracts, _invocation, _payloads, _subscription
 from .._generated import host
 from .._generated.proto.host.v1 import invocations_pb2, operations_pb2, time_pb2
 from .._generated.proto.host.v1.plugins import settings_pb2, state_pb2
@@ -33,6 +33,8 @@ publisher = _contracts.publisher
 window_observer = _contracts.window_observer
 Context = _invocation.Context
 Publisher = _invocation.Publisher
+Model = _payloads.Model
+Request = _payloads.Request
 Gap = _subscription.Gap
 StreamRow = _subscription.StreamRow
 Subscription = _subscription.Subscription

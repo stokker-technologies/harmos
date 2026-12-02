@@ -57,6 +57,7 @@ from ._contracts import Lane, Operation, Stream, Window, message_types
 from ._generated.host import HostOperation, host_requirement
 from ._generated.proto.model.v1.transfer_pb2 import StorageTransferSettings
 from ._invocation import Context, Handler, OperationError, ProtocolError, Publisher, validate_timestamp
+from ._payloads import Model, decode, encode
 from ._transfer import message_bytes
 
 # Type Checking Imports
@@ -173,9 +174,18 @@ class Plugin:
         register(registrar)
         self._operations = list(registrar.operations)
         self._streams = list(registrar.streams)
+        self._served: dict[type, Operation] = {}
         for definition, _ in self._operations:
             if definition.id in (f"{id}.initialize", f"{id}.finalize"):
                 raise ValueError(f"Register {definition.id}: Lifecycle Operation Names Are Reserved; Define an Async Hook Instead")
+            if definition.models is None:
+                continue
+            request = definition.models[0]
+            if request in self._served:
+                raise ValueError(
+                    f"Register {definition.id}: {self._served[request].id} Already Serves {request.__name__}; Declare Another Request"
+                )
+            self._served[request] = definition
         for name, hooks in registrar.hooks.items():
             definition = Operation(f"{id}.{name}", Empty, Empty, VISIBILITY_PROTECTED)
             self._operations.append((cast(Operation[Message, Message], definition), _lifecycle(hooks)))
@@ -370,12 +380,14 @@ class _SamplesScope:
         scope: str,
         plugin: str,
         requires: dict[str, bytes],
+        served: dict[type, Operation],
         instance: object | None,
     ) -> None:
         self.stream = stream
         self.scope = scope
         self.plugin = plugin
         self.requires = requires
+        self.served = served
         self.instance = instance
         self.context: Context | None = None
         self.next = [0]
@@ -405,7 +417,7 @@ class _Sampling:
                 if self.active == 0:
                     hook = self.definition.on_stop
             if hook is not None:
-                context = Context(Request(operation=scope.stream, scope=scope.scope), scope.plugin, scope.requires)
+                context = Context(Request(operation=scope.stream, scope=scope.scope), scope.plugin, scope.requires, served=scope.served)
                 context._instance = scope.instance
                 running = asyncio.ensure_future(hook(context))
                 try:
@@ -440,6 +452,7 @@ class _Service:
         self.streams = {definition.id: (definition, handler, observing) for definition, handler, observing in streams}
         self.sampling = {definition.id: _Sampling(definition) for definition, _, observing in streams if observing}
         self.requires = {requirement.id: requirement.fingerprint for requirement in declarations.requires}
+        self.served = plugin._served
 
     async def get(self, request: InstanceGetRequest, context: ServicerContext) -> InstanceGetResponse:
         if request.revision == 0:
@@ -470,9 +483,9 @@ class _Service:
 
         await context.send_initial_metadata(())
         output = Queue(maxsize=1)
-        execution = Context(request, self.description.id, self.requires, output)
+        execution = Context(request, self.description.id, self.requires, output, served=self.served)
         execution._instance = getattr(handler, "__self__", None)
-        running = asyncio.create_task(_execute(handler, execution, value, definition.response, output, self.failure_mapper))
+        running = asyncio.create_task(_execute(handler, execution, value, definition, output, self.failure_mapper))
         reading = asyncio.create_task(_read_invoke(request_iterator, execution, output))
         try:
             while True:
@@ -498,7 +511,9 @@ class _Service:
         await context.send_initial_metadata(())
         output: Queue[Sample | InstanceSamplesResponse | _FaultError | None] = Queue(maxsize=1)
         windows: Queue[tuple[Window, Context]] = Queue(maxsize=1)
-        scope = _SamplesScope(first.open.stream, first.open.scope, self.description.id, self.requires, getattr(handler, "__self__", None))
+        scope = _SamplesScope(
+            first.open.stream, first.open.scope, self.description.id, self.requires, self.served, getattr(handler, "__self__", None)
+        )
         sampling = self.sampling.get(definition.id)
         reading = asyncio.create_task(_read_publish(request_iterator, observing, scope, windows, output, sampling))
         running = asyncio.create_task(_produce(handler, scope, definition, observing, windows, output, self.description.message_bytes))
@@ -551,7 +566,7 @@ async def _announce(endpoint: str, token: str, address: str) -> None:
 
 
 def _lifecycle(hooks: Sequence[Hook]) -> Handler:
-    async def invoke(context: Context, request: Message) -> Message:
+    async def invoke(context: Context, request: Message | Model) -> Message:
         for hook in hooks:
             context._instance = getattr(hook, "__self__", None)
             await hook(context)
@@ -595,13 +610,16 @@ async def _execute(
     handler: Handler,
     execution: Context,
     request: Message,
-    response: type[Message],
+    definition: Operation,
     output: Queue[InstanceInvokeResponse | _FaultError],
     failure_mapper: Callable[[Exception], OperationError | None] | None,
 ) -> None:
     try:
-        value = await handler(execution, request)
-        if not isinstance(value, response):
+        models = definition.models
+        value = await handler(execution, request if models is None else decode(models[0], request))
+        if models is not None and not isinstance(value, Message):
+            value = encode(value)
+        if not isinstance(value, definition.response):
             raise TypeError("Handler Returned the Wrong Protobuf Type")
         result = Response(payload=value.SerializeToString())
     except OperationError as failure:
@@ -680,7 +698,13 @@ async def _read_publish(
             if scope.context is not None:
                 raise ProtocolError("Read Samples: Previous Window Is Unanswered")
             window = _window(frame.window)
-            execution = Context(Request(operation=scope.stream, scope=scope.scope), scope.plugin, scope.requires, _SamplesOutput(output))
+            execution = Context(
+                Request(operation=scope.stream, scope=scope.scope),
+                scope.plugin,
+                scope.requires,
+                _SamplesOutput(output),
+                served=scope.served,
+            )
             execution.capturing_executions = tuple(frame.window.capturing_executions)
             execution.sequence = window.sequence
             execution._wind_down = scope.wind_down
@@ -729,7 +753,7 @@ async def _produce(
 ) -> None:
     try:
         if not observing:
-            execution = Context(Request(operation=scope.stream, scope=scope.scope), scope.plugin, scope.requires)
+            execution = Context(Request(operation=scope.stream, scope=scope.scope), scope.plugin, scope.requires, served=scope.served)
             execution._wind_down = scope.wind_down
             execution._instance = scope.instance
             scope.context = execution
