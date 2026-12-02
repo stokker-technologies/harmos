@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class StreamRow[R: Message]:
+class StreamRow[R]:
     value: R
     source: Timestamp
     received: Timestamp
