@@ -15,7 +15,7 @@ import asyncio
 import json
 from asyncio import CancelledError, Event, Future, Queue
 from collections.abc import AsyncGenerator, Callable, Coroutine
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, overload
 
 # Third Party Imports
 from google.protobuf.duration_pb2 import Duration
@@ -38,6 +38,8 @@ from harmos._generated.proto.plugin.v1.stream_pb2 import Sample
 from ._contracts import Operation, message_types
 from ._generated.host import _SUBSCRIPTIONS_SUBSCRIBE, HostPluginsStateResource, HostRoot
 from ._generated.proto.plugin.v1.subscriptions_pb2 import SubscriptionsSubscribeRequest
+from ._payloads import Model, decode, encode
+from ._payloads import Request as Payload
 from ._subscription import Subscription
 
 # Type Checking Imports
@@ -52,7 +54,7 @@ if TYPE_CHECKING:
 
 # === Types === #
 
-type Handler = Callable[[Context, Message], Coroutine[object, object, Message]]
+type Handler = Callable[[Context, Message | Model], Coroutine[object, object, Message | Model | None]]
 
 # === Classes === #
 
@@ -206,6 +208,8 @@ class Context:
         plugin: str,
         requires: dict[str, bytes],
         output: "_Output | None" = None,
+        *,
+        served: dict[type, Operation] | None = None,
     ) -> None:
         self.invocation = request.invocation
         self.capturing_executions = tuple(request.capturing_executions)
@@ -216,6 +220,7 @@ class Context:
         self._operation = request.operation
         self._plugin = plugin
         self._requires = requires
+        self._served = served or {}
         self._output = output
         self._pending: dict[int, Future[ChildResponse]] = {}
         self._next = [0]
@@ -284,10 +289,24 @@ class Context:
         reply = await self._send(child)
         return operation.response.FromString(reply)
 
+    @overload
+    async def operation[R: Model | None](self, request: Payload[R], /, *, policy: OperationPolicy | None = None) -> R: ...
+
+    @overload
     async def operation(
         self, operation: str, payload: dict[str, object] | None = None, *, policy: OperationPolicy | None = None
-    ) -> dict[str, object]:
-        """Call a Served Operation by Identifier; the Host Converts Its JSON Payload."""
+    ) -> dict[str, object]: ...
+
+    async def operation(
+        self, operation: str | Payload, payload: dict[str, object] | None = None, *, policy: OperationPolicy | None = None
+    ) -> dict[str, object] | Model | None:
+        """Call This Plugin's Own Operation With Its Request, or Any Served Operation by Identifier With a JSON Dict."""
+        if isinstance(operation, Payload):
+            definition = self._served.get(type(operation))
+            if definition is None or definition.models is None:
+                raise ValueError("Call Operation: Pass the Operation Id and a Dict for Operations Another Plugin Serves")
+            reply = await self._call(definition, encode(operation), policy=policy)
+            return None if definition.models[1] is None else decode(definition.models[1], reply)
         child = ChildRequest(operation=operation, json=json.dumps({} if payload is None else payload, allow_nan=False), policy=policy)
         reply = await self._send(child)
         value = json.loads(reply)
