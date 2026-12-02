@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, cast
 from google.protobuf.descriptor import Descriptor, EnumDescriptor
 from google.protobuf.descriptor_pb2 import DescriptorProto, FileDescriptorProto, FileDescriptorSet
 from google.protobuf.duration_pb2 import Duration
+from google.protobuf.empty_pb2 import Empty
 from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 
@@ -30,6 +31,7 @@ from harmos._generated.proto.model.v1.stream_pb2 import StreamDeclaration
 
 # Local Imports
 from ._columns import check_columns, columns_type
+from ._payloads import Model, Request, message_class, reply_type
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -80,6 +82,8 @@ class Operation[Q: Message, R: Message]:
     replay_safe: bool = False
     watch: bool = False
     lane: Lane | None = None
+    # The Code-First Request and Reply Behind the Message Types.
+    models: tuple[type[Request], type[Model] | None] | None = None
 
     @property
     def fingerprint(self) -> bytes:
@@ -141,18 +145,30 @@ class Window:
 # === Public Functions === #
 
 
-def operation[Q: Message, R: Message, F: Callable](
+def operation[F: Callable](
     id: str,
     *,
-    request: type[Q],
-    response: type[R],
+    request: type[Message] | type[Request],
+    response: type[Message] | type[Model] | None = None,
     visibility: Visibility,
     policy: OperationPolicy | None = None,
     description: str = "",
     replay_safe: bool = False,
     lane: Lane | None = None,
 ) -> Callable[[F], F]:
-    definition = Operation(id, request, response, visibility, policy, description, replay_safe, lane=lane)
+    """Declare an Operation; a `Request[R]` Request Replies With `R`, and `Request[None]` With google.protobuf.Empty."""
+    if issubclass(request, Request):
+        reply = reply_type(request)
+        answer = Empty if reply is None else message_class(reply)
+        if response not in (None, reply, answer):
+            raise ValueError(f"Declare Operation {id}: Remove response; {request.__name__} Replies With {answer.DESCRIPTOR.full_name}")
+        definition = Operation(
+            id, message_class(request), answer, visibility, policy, description, replay_safe, lane=lane, models=(request, reply)
+        )
+    elif response is None or not issubclass(response, Message):
+        raise ValueError(f"Declare Operation {id}: Pass the Protobuf response Type")
+    else:
+        definition = Operation(id, request, response, visibility, policy, description, replay_safe, lane=lane)
 
     def decorate(handler: F) -> F:
         handler.__dict__["__harmos_operation__"] = definition

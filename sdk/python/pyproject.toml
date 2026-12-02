@@ -12,7 +12,7 @@ version = "0.1.15"
 description = "Harmos plugin carrier helpers and protocol contracts"
 requires-python = ">=3.13"
 license = "Apache-2.0"
-dependencies = ["grpcio>=1.85.1", "protobuf>=7.35.1,<8"]
+dependencies = ["grpcio>=1.85.1", "protobuf>=7.35.1,<8", "pydantic>=2.14,<3"]
 
 [dependency-groups]
 dev = ["harmos-tools", "types-protobuf==7.35.1.20260906"]
@@ -44,6 +44,8 @@ known-first-party = ["harmos", "tests", "examples"]
 
 [tool.ty.environment]
 python-version = "3.13"
+# Resolve Runtime Dependencies From the SDK Environment, Not the Tooling One.
+python = ".venv"
 
 [tool.ty.src]
 exclude = ["src/harmos/**/v1/*_pb2*", "src/harmos/v1/*_pb2*", "tests/fixtures/**/*_pb2*"]
