@@ -68,7 +68,7 @@ class Source:
 
     @classmethod
     def ssh(cls, host: str, path: str, *globs: str, secret: str | None = None) -> Self:
-        """`user@host` or `user@host:port` and an Absolute Path; the Product Resolves the Secret."""
+        """`user@host` or `user@host:port` and an Absolute Path; the Product Resolves the Secret; Hosts Read It When Built With `ssh`."""
         return cls(SourceMessage(ssh=SshLocation(host=host, path=path), globs=globs, secret=secret or ""))
 
     def newest(self) -> Self:

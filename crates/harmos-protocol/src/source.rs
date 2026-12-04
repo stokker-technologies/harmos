@@ -62,7 +62,7 @@ impl Source {
         Self::at(Location::Ftp(url.into()))
     }
 
-    /// A Root on an SSH Server: `user@host` or `user@host:port`, and an Absolute Path.
+    /// A Root on an SSH Server: `user@host` or `user@host:port`, and an Absolute Path; Read by a Host Built With `ssh`.
     pub fn ssh(host: impl Into<String>, path: impl Into<String>) -> Self {
         Self::at(Location::Ssh(SshLocation { host: host.into(), path: path.into() }))
     }

@@ -48,6 +48,8 @@ const FINGERPRINT_BYTES: u64 = 256;
 /* === Structs === */
 
 /// Lists and Reads Sources for the Calling Plugin; Built Once per Runtime With Credentials and Plugin Access.
+///
+/// SSH Sources Need a Host Built With the Opt-In `ssh` Feature; Without It They Are Refused.
 pub struct Sources {
     storage: StorageManager,
     #[cfg_attr(not(any(feature = "ftp", feature = "ssh")), expect(dead_code, reason = "only remote transports resolve secrets"))]
@@ -106,10 +108,11 @@ enum Session<'a> {
         chunk: u64,
     },
     Host(&'a StorageManager),
+    // Remote Sessions Are Boxed: Each Is Far Larger Than the Local Variants.
     #[cfg(feature = "ftp")]
-    Ftp(ftp::Session),
+    Ftp(Box<ftp::Session>),
     #[cfg(feature = "ssh")]
-    Ssh(ssh::Session),
+    Ssh(Box<ssh::Session>),
 }
 
 /* === Traits === */
@@ -195,12 +198,12 @@ impl Sources {
             #[cfg(feature = "ftp")]
             Location::Ftp(url) => {
                 let (session, root) = ftp::Session::connect(url, self.credential(plugin, source).await?, &self.trust).await?;
-                Ok((Session::Ftp(session), root))
+                Ok((Session::Ftp(Box::new(session)), root))
             }
             #[cfg(feature = "ssh")]
             Location::Ssh(location) => {
                 let session = ssh::Session::connect(&location.host, self.credential(plugin, source).await?, &self.trust).await?;
-                Ok((Session::Ssh(session), location.path.clone()))
+                Ok((Session::Ssh(Box::new(session)), location.path.clone()))
             }
             #[cfg(not(feature = "fs"))]
             Location::Host(_) => Err(unsupported("Host", "fs")),
@@ -226,9 +229,9 @@ impl Session<'_> {
             Self::Plugin { files, plugin, .. } => files.list(plugin, root, globs).await?,
             Self::Host(storage) => host::list(storage, root, globs).await?,
             #[cfg(feature = "ftp")]
-            Self::Ftp(session) => remote::select(session, root, globs).await?,
+            Self::Ftp(session) => remote::select(session.as_mut(), root, globs).await?,
             #[cfg(feature = "ssh")]
-            Self::Ssh(session) => remote::select(session, root, globs).await?,
+            Self::Ssh(session) => remote::select(session.as_mut(), root, globs).await?,
         };
         files.sort_by(|left, right| left.path.cmp(&right.path));
         Ok(files)
@@ -325,7 +328,7 @@ fn unreachable(action: impl Into<String>) -> Error {
 
 #[cfg(not(all(feature = "fs", feature = "ftp", feature = "ssh")))]
 fn unsupported(kind: &str, feature: &str) -> Error {
-    let action = format!("Read {kind} Sources: Enable the `{feature}` Feature of harmos-storage");
+    let action = format!("Read {kind} Sources: Build the Host With the `{feature}` Feature");
     Error::backend("source", BackendFailure::Unsupported, Failure(action))
 }
 

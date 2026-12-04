@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 
 // Third Party Imports
 use russh::client::{self, Handle};
-use russh::keys::{PrivateKeyWithHashAlg, PublicKey};
+use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh_sftp::client::SftpSession;
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::protocol::{FileAttributes, FileType, StatusCode};
@@ -84,7 +84,8 @@ impl Session {
                 let key = russh::keys::decode_secret_key(&text, None).map_err(|error| {
                     refuse(format!("Read the SSH Private Key for {server}: {error}; Store an Unencrypted Ed25519 or ECDSA OpenSSH Key"))
                 })?;
-                connection.authenticate_publickey(user.as_str(), PrivateKeyWithHashAlg::new(Arc::new(key), None)).await
+                let hash = connection.best_supported_rsa_hash().await.ok().flatten().flatten();
+                connection.authenticate_publickey(user.as_str(), PrivateKeyWithHashAlg::new(Arc::new(key), hash)).await
             }
         };
         let authenticated = authenticated.map_err(|error| unreachable(format!("Log In to SSH Server {server}: {error}")))?;
@@ -136,7 +137,12 @@ impl Remote for Session {
 impl client::Handler for Verifier {
     type Error = russh::Error;
 
-    async fn check_server_key(&mut self, key: &PublicKey) -> std::result::Result<bool, Self::Error> {
+    async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> std::result::Result<bool, Self::Error> {
+        let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
+            *self.refusal.lock().expect("host key refusal lock is healthy") =
+                Some(format!("Trust SSH Server {}: Record Its Plain Host Key in known_hosts; Certificates Are Not Trusted", self.host));
+            return Ok(false);
+        };
         let checked = match &self.known_hosts {
             Some(path) => russh::keys::check_known_hosts_path(&self.host, self.port, key, path),
             None => russh::keys::check_known_hosts(&self.host, self.port, key),

@@ -17,8 +17,8 @@ version = { workspace = true }
 # === Features === #
 
 [features]
-default = ["fs", "ftp", "ssh"]
-# Source Transports; a Build Without One Refuses Its Sources.
+default = ["fs", "ftp"]
+# Source Transports; a Build Without One Refuses Its Sources. SSH Is Opt-In: Build the Host With `ssh` to Read SSH Sources.
 fs = []
 ftp = ["dep:suppaftp", "tokio/net", "tokio/io-util"]
 ssh = ["dep:russh", "dep:russh-sftp", "tokio/net", "tokio/io-util"]

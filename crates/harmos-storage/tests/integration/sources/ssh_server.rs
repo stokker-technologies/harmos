@@ -26,7 +26,7 @@ use std::sync::Arc;
 // Third Party Imports
 use russh::keys::PrivateKey;
 use russh::keys::ssh_key::private::Ed25519Keypair;
-use russh::server::{Auth, Config, Msg, Session};
+use russh::server::{Auth, ChannelOpenHandle, Config, Msg, Session};
 use russh::{Channel, ChannelId};
 use russh_sftp::protocol::{Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, SftpHandle, SftpString, Status, StatusCode};
 use tokio::net::TcpListener;
@@ -77,9 +77,10 @@ impl russh::server::Handler for Connection {
         Ok(if (user, password) == ("reader", "secret") { Auth::Accept } else { Auth::reject() })
     }
 
-    async fn channel_open_session(&mut self, channel: Channel<Msg>, _: &mut Session) -> Result<bool, Self::Error> {
+    async fn channel_open_session(&mut self, channel: Channel<Msg>, reply: ChannelOpenHandle, _: &mut Session) -> Result<(), Self::Error> {
         self.channels.insert(channel.id(), channel);
-        Ok(true)
+        reply.accept().await;
+        Ok(())
     }
 
     async fn subsystem_request(&mut self, id: ChannelId, name: &str, session: &mut Session) -> Result<(), Self::Error> {
