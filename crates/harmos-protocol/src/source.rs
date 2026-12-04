@@ -21,6 +21,8 @@ use std::io;
 
 // Third Party Imports
 use globset::{GlobBuilder, GlobMatcher};
+use prost::Message;
+use prost_types::FileDescriptorSet;
 
 // Local Imports
 use crate::model::{Source, SshLocation, source::Location};
@@ -98,6 +100,12 @@ pub fn glob(pattern: &str) -> Result<GlobMatcher, globset::Error> {
     Ok(GlobBuilder::new(pattern).literal_separator(true).backslash_escape(false).build()?.compile_matcher())
 }
 
+/// The Descriptor Types of One Generated Message, Such as the File Service Requests.
+pub fn types(name: &str) -> FileDescriptorSet {
+    let descriptors = FileDescriptorSet::decode(include_bytes!("descriptors.bin").as_slice()).expect("generated protocol descriptors");
+    crate::schema::message_types(&descriptors, name).expect("generated protocol message")
+}
+
 /// Whether Any Glob Can Select a File Below the Root's Top Level.
 pub fn recursive(globs: &[String]) -> bool {
     globs.iter().any(|glob| glob.contains('/') || glob.contains("**"))
@@ -143,6 +151,9 @@ mod tests {
         );
         assert_eq!((source.globs, source.newest, source.secret.as_str()), (vec!["**/*.log".to_owned()], true, "lab"));
         assert_eq!(Source::plugin("/data").location, Some(Location::Plugin("/data".into())));
+        let types = types("harmos.plugin.v1.FilesListResponse");
+        let files = types.file.iter().map(|file| file.name()).collect::<Vec<_>>();
+        assert!(files.contains(&"harmos/model/v1/source.proto") && files.contains(&"google/protobuf/timestamp.proto"));
     }
 
     #[test]
