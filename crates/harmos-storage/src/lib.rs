@@ -51,6 +51,7 @@ mod record_view;
 mod schema_sets;
 mod selection;
 mod snapshot;
+pub mod sources;
 mod staging;
 pub mod state;
 

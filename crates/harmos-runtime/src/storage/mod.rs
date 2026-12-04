@@ -13,6 +13,7 @@ pub(crate) mod attachments;
 pub(crate) mod capture;
 pub(crate) mod consumer;
 mod manager;
+mod plugin_files;
 pub mod state;
 
 /* === Re-Exports === */

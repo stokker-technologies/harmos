@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Sources
+//
+// Where bytes come from: a root on the plugin's machine, the host's machine, an FTP server or an SSH server.
+
+syntax = "proto3";
+
+package harmos.model.v1;
+
+// === Imports === //
+
+import "google/protobuf/timestamp.proto";
+
+// === Options === //
+
+// === Services === //
+
+// === Requests and Responses === //
+
+// === Resources === //
+
+// Source Value: Where Bytes Come From, a Root and the Files Selected Under It.
+message Source {
+  oneof location {
+    // Absolute path on the calling plugin's machine.
+    string plugin = 1;
+    // Absolute path on the host's machine.
+    string host = 2;
+    // ftp:// or ftps:// URL; the user name goes in the URL.
+    string ftp = 3;
+    SshLocation ssh = 4;
+  }
+  // Include globs relative to the root ("*.log" top level, "**/*.log" recursive); none: the root is one file.
+  repeated string globs = 5;
+  // Keep only the newest selected file by modification time, chosen again on every listing.
+  bool newest = 6;
+  // Credential identifier the product resolves; empty: none.
+  string secret = 7;
+}
+
+// A Root on an SSH Server, Read Over SFTP.
+message SshLocation {
+  // user@host or user@host:port.
+  string host = 1;
+  // Absolute remote path.
+  string path = 2;
+}
+
+// One Selected File Under a Source Root.
+message SourceFile {
+  // Relative to the root; empty when the root is the file.
+  string path = 1;
+  uint64 size = 2;
+  optional google.protobuf.Timestamp modified = 3;
+  // Opaque; changes when the file is replaced. Empty where the transport has no file identity (FTP, SSH).
+  bytes identity = 4;
+}
+
+// === Enums === //

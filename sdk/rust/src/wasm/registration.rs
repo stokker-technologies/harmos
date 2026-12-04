@@ -63,7 +63,9 @@ pub(crate) trait Shutdown: Send + Sync {
 /* === Implementations === */
 
 impl Registration {
-    pub fn new(plugin: Plugin) -> Self {
+    pub fn new(mut plugin: Plugin) -> Self {
+        // A Guest Runs Inside the Host, Which Reads Its Own Files; Native Builds of a Guest Declare the Same.
+        plugin.files.clear();
         Self {
             plugin,
             capacity: 1,

@@ -119,6 +119,10 @@ impl Binding {
         super::lifecycle_operation(&self.caller.description.id, &self.contract.id)
     }
 
+    pub(crate) fn is_file_service(&self) -> bool {
+        super::file_service_operation(&self.caller.description.id, &self.contract.id)
+    }
+
     pub(crate) fn new(activation: &Activation, contract: model::OperationContract) -> Self {
         Self {
             contract,

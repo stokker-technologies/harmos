@@ -760,6 +760,24 @@ impl ReflectMessage for crate::model::Upload {
     }
 }
 
+impl ReflectMessage for crate::model::Source {
+    fn descriptor(&self) -> MessageDescriptor {
+        pool().get_message_by_name("harmos.model.v1.Source").expect("generated message")
+    }
+}
+
+impl ReflectMessage for crate::model::SshLocation {
+    fn descriptor(&self) -> MessageDescriptor {
+        pool().get_message_by_name("harmos.model.v1.SshLocation").expect("generated message")
+    }
+}
+
+impl ReflectMessage for crate::model::SourceFile {
+    fn descriptor(&self) -> MessageDescriptor {
+        pool().get_message_by_name("harmos.model.v1.SourceFile").expect("generated message")
+    }
+}
+
 impl ReflectMessage for crate::model::StorageTransferSettings {
     fn descriptor(&self) -> MessageDescriptor {
         pool().get_message_by_name("harmos.model.v1.StorageTransferSettings").expect("generated message")
@@ -769,6 +787,30 @@ impl ReflectMessage for crate::model::StorageTransferSettings {
 impl ReflectMessage for crate::model::MessageSettings {
     fn descriptor(&self) -> MessageDescriptor {
         pool().get_message_by_name("harmos.model.v1.MessageSettings").expect("generated message")
+    }
+}
+
+impl ReflectMessage for crate::plugin::FilesListRequest {
+    fn descriptor(&self) -> MessageDescriptor {
+        pool().get_message_by_name("harmos.plugin.v1.FilesListRequest").expect("generated message")
+    }
+}
+
+impl ReflectMessage for crate::plugin::FilesListResponse {
+    fn descriptor(&self) -> MessageDescriptor {
+        pool().get_message_by_name("harmos.plugin.v1.FilesListResponse").expect("generated message")
+    }
+}
+
+impl ReflectMessage for crate::plugin::FilesReadRequest {
+    fn descriptor(&self) -> MessageDescriptor {
+        pool().get_message_by_name("harmos.plugin.v1.FilesReadRequest").expect("generated message")
+    }
+}
+
+impl ReflectMessage for crate::plugin::FilesReadResponse {
+    fn descriptor(&self) -> MessageDescriptor {
+        pool().get_message_by_name("harmos.plugin.v1.FilesReadResponse").expect("generated message")
     }
 }
 

@@ -17,7 +17,7 @@
 
 // Standard Library Imports
 // Third Party Imports
-use globset::{GlobBuilder, GlobMatcher};
+use globset::GlobMatcher;
 // Local Imports
 use crate::{Error, Result};
 use harmos_domain::model::storage::DirectoryRule;
@@ -43,12 +43,11 @@ impl Rules {
         rules
             .iter()
             .map(|rule| {
-                let glob = GlobBuilder::new(&rule.pattern).literal_separator(true).backslash_escape(false).build();
-                let glob = glob.map_err(|_| Error::InvalidInput {
+                let glob = harmos_protocol::source::glob(&rule.pattern).map_err(|_| Error::InvalidInput {
                     field: "directory rule",
                     reason: "pattern is not a valid glob",
                 })?;
-                Ok((glob.compile_matcher(), rule.include))
+                Ok((glob, rule.include))
             })
             .collect::<Result<_>>()
             .map(Self)

@@ -143,7 +143,8 @@ class Lifecycle(IsolatedAsyncioTestCase):
         self.addAsyncCleanup(channel.close)
         client = InstanceStub(channel)
         description = await client.Get(InstanceGetRequest(revision=1))
-        hooks = [operation for operation in description.declarations.operations if operation.id != "lifecycle.state"]
+        served = ("lifecycle.state", "lifecycle.files.list", "lifecycle.files.read")
+        hooks = [operation for operation in description.declarations.operations if operation.id not in served]
         self.assertEqual({hook.id for hook in hooks}, {"lifecycle.initialize", "lifecycle.finalize"})
         self.assertTrue(all(hook.request == "google.protobuf.Empty" and hook.response == "google.protobuf.Empty" for hook in hooks))
         initialized = await calls.invoke(client, "lifecycle.initialize", Empty())
@@ -208,7 +209,7 @@ class Lifecycle(IsolatedAsyncioTestCase):
 
     async def test_plugin_without_hooks_has_no_lifecycle_operations(self) -> None:
         declarations = Plugin(id="plain", version="1.0.0", register=lambda ctx: ctx.register(Catalog(object()))).declarations()
-        self.assertEqual(list(declarations.operations), [])
+        self.assertEqual([operation.id for operation in declarations.operations], ["plain.files.list", "plain.files.read"])
 
 
 # === Public Functions === #

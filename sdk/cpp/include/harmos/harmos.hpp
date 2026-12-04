@@ -350,6 +350,8 @@ public:
 private:
   friend class Registrar;
   Listener start(std::string address, bool remote) const;
+  // The Built-In File Service Every Plugin Serves to Its Host, Declared After Its Own Operations.
+  std::vector<detail::OperationDefinition> files() const;
   google::protobuf::FileDescriptorSet messages_;
   ::harmos::StorageTransferSettings transfer_;
   SettingsDeclarations settings_;

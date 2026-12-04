@@ -38,7 +38,7 @@ public sealed class UnaryPluginCalls
     Assert.Throws<ArgumentException>(() => plugin.Register(ctx => ctx.Register(watch, (_, _) => Task.FromResult(new TimeGetResponse()))));
     var unary = new Operation<TimeGetRequest, TimeGetResponse>("unary.read", Visibility.Public);
     plugin.Register(ctx => ctx.Register(unary, (_, _) => Task.FromResult(new TimeGetResponse())));
-    Assert.Equal("unary.read", Assert.Single(plugin.Declarations().Operations).Id);
+    Assert.Equal("unary.read", plugin.Declarations().Operations[0].Id);
   }
 
   [Fact]
@@ -53,7 +53,7 @@ public sealed class UnaryPluginCalls
           return Task.FromResult(new TimeGetResponse());
         });
     var plugin = new Harmos.Plugins.Plugin("catalog", "1.0.0").Register(ctx => ctx.Register(catalog));
-    Assert.Equal("catalog.read", Assert.Single(plugin.Declarations().Operations).Id);
+    Assert.Equal("catalog.read", plugin.Declarations().Operations[0].Id);
     Assert.False(entered);
   }
 
@@ -67,7 +67,7 @@ public sealed class UnaryPluginCalls
     var plugin = new Harmos.Plugins.Plugin("example", "1.0.0").Lane(instrument).Lane(parallel).Lane(open)
         .Register(ctx => ctx.Register(operation, (_, _) => Task.FromResult(new TimeGetResponse())));
     var declarations = plugin.Declarations();
-    Assert.Equal("instrument", Assert.Single(declarations.Operations).Lane);
+    Assert.Equal("instrument", declarations.Operations[0].Lane);
     Assert.Throws<ArgumentException>(() => Lane.Serial(""));
     Assert.Throws<ArgumentException>(() => Lane.Concurrent("instrument", 0));
     Assert.Throws<ArgumentException>(() => plugin.Lane(instrument));

@@ -1,0 +1,122 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// Host, FTP and SSH Sources Select Files, Read Ranges and Follow Appends, Truncation and Replacement.
+
+/* === Modules === */
+
+#[cfg(feature = "ftp")]
+mod ftp_server;
+#[cfg(feature = "ssh")]
+mod ssh_server;
+#[path = "../support/sources.rs"]
+mod story;
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::fs;
+use std::sync::Arc;
+
+// Third Party Imports
+
+// Local Imports
+use super::manager::fixture::{Fixture, config};
+use harmos_storage::StorageFuture;
+use harmos_storage::sources::{Credential, Credentials, PluginFiles, Source, SourceFile, Sources};
+use story::story;
+
+/* === Constants === */
+
+const PLUGIN: &str = "reader";
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+struct Secrets;
+
+struct NoPlugins;
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+impl Credentials for Secrets {
+    fn resolve<'a>(&'a self, plugin: &'a str, secret: &'a str) -> StorageFuture<'a, Credential> {
+        Box::pin(async move {
+            assert_eq!((plugin, secret), (PLUGIN, "lab"));
+            Ok(Credential::Password("secret".into()))
+        })
+    }
+}
+
+impl PluginFiles for NoPlugins {
+    fn list<'a>(&'a self, _: &'a str, _: &'a str, _: &'a [String]) -> StorageFuture<'a, Vec<SourceFile>> {
+        unreachable!("transport stories never reach a plugin")
+    }
+
+    fn read<'a>(&'a self, _: &'a str, _: &'a str, _: u64, _: u64) -> StorageFuture<'a, Vec<u8>> {
+        unreachable!("transport stories never reach a plugin")
+    }
+}
+
+/* === Public Functions === */
+
+/* === Private Functions === */
+
+async fn sources() -> (Fixture, Sources) {
+    let fixture = Fixture::new(config()).await;
+    let sources = Sources::new(fixture.storage.clone(), Arc::new(Secrets), Arc::new(NoPlugins));
+    (fixture, sources)
+}
+
+/* === Tests === */
+
+#[tokio::test]
+async fn host_sources_select_read_and_follow_local_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let (_fixture, sources) = sources().await;
+    story(&sources, PLUGIN, Source::host(directory.path().to_str().unwrap()), directory.path()).await;
+}
+
+#[cfg(feature = "ftp")]
+#[tokio::test]
+async fn ftp_sources_select_read_and_follow_served_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let logs = directory.path().join("logs");
+    fs::create_dir(&logs).unwrap();
+    let address = ftp_server::start(directory.path()).await;
+    let (_fixture, sources) = sources().await;
+    story(&sources, PLUGIN, Source::ftp(format!("ftp://reader@{address}/logs")).secret("lab"), &logs).await;
+}
+
+#[cfg(feature = "ssh")]
+#[tokio::test]
+async fn ssh_sources_select_read_and_follow_served_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let logs = directory.path().join("logs");
+    fs::create_dir(&logs).unwrap();
+    let server = ssh_server::start(directory.path()).await;
+    let (_fixture, sources) = sources().await;
+    let sources = sources.known_hosts(&server.known_hosts);
+    story(&sources, PLUGIN, Source::ssh(format!("reader@{}", server.address), "/logs").secret("lab"), &logs).await;
+
+    // An Unrecorded Host Key Is Refused With the Action That Trusts It
+    let (_fixture, untrusted) = self::sources().await;
+    let untrusted = untrusted.known_hosts(directory.path().join("absent_known_hosts"));
+    let error = untrusted.list(PLUGIN, &Source::ssh(format!("reader@{}", server.address), "/logs").glob("*.log")).await.unwrap_err();
+    assert!(format!("{error:?}").contains("ssh-keyscan"), "{error:?}");
+}

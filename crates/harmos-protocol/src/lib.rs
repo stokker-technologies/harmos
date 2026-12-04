@@ -17,6 +17,7 @@ pub mod columns;
 pub mod guest;
 pub mod policy;
 pub mod service;
+pub mod source;
 pub mod transfer;
 #[rustfmt::skip]
 pub mod host;

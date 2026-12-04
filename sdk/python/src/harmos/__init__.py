@@ -11,7 +11,7 @@
 # === Imports === #
 
 # Local Imports
-from . import _connection, _invocation
+from . import _connection, _invocation, _source
 from ._generated.proto.model.v1 import (
     callers_pb2,
     description_pb2,
@@ -24,6 +24,7 @@ from ._generated.proto.model.v1 import (
     position_pb2,
     receipt_pb2,
     setting_pb2,
+    source_pb2,
     stream_pb2,
     transfer_pb2,
 )
@@ -33,6 +34,7 @@ from ._generated.proto.model.v1 import (
 Connection = _connection.Connection
 OperationError = _invocation.OperationError
 ProtocolError = _invocation.ProtocolError
+Source = _source.Source
 ALL = callers_pb2.ALL
 CALLERS_UNSPECIFIED = callers_pb2.CALLERS_UNSPECIFIED
 CLIENTS = callers_pb2.CLIENTS
@@ -86,6 +88,7 @@ SettingDeclaration = setting_pb2.SettingDeclaration
 SettingValue = setting_pb2.SettingValue
 SettingValues = setting_pb2.SettingValues
 SettingsDeclarations = setting_pb2.SettingsDeclarations
+SourceFile = source_pb2.SourceFile
 StreamDeclaration = stream_pb2.StreamDeclaration
 MessageSettings = transfer_pb2.MessageSettings
 StorageTransferSettings = transfer_pb2.StorageTransferSettings

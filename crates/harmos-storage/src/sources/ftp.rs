@@ -1,0 +1,270 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// The FTP Transport: One Logged-In Control Connection per Call, FTPS Through rustls.
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::sync::Arc;
+
+// Third Party Imports
+use suppaftp::list::{File, ListParser};
+use suppaftp::tokio::{AsyncRustlsConnector, AsyncRustlsFtpStream};
+use suppaftp::tokio_rustls::{TlsConnector, rustls};
+use suppaftp::types::FileType;
+use suppaftp::{FtpError, Status};
+use tokio::io::AsyncReadExt;
+
+// Local Imports
+use super::remote::{Entry, Kind, Remote};
+use super::{Credential, Trust, refuse, unreachable};
+use crate::Result;
+
+/* === Constants === */
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+/// A Partial Read Drops the Control Connection Instead of Racing ABOR Replies; the Next Command Logs In Again.
+pub(super) struct Session {
+    stream: Option<AsyncRustlsFtpStream>,
+    location: Location,
+    password: String,
+    trust: Trust,
+    server: String,
+}
+
+struct Location {
+    secure: bool,
+    user: String,
+    host: String,
+    port: u16,
+    root: String,
+}
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+impl Session {
+    pub(super) async fn connect(url: &str, credential: Option<Credential>, trust: &Trust) -> Result<(Self, String)> {
+        let location = parse(url)?;
+        let server = format!("{}:{}", location.host, location.port);
+        let password = match credential {
+            None => String::new(),
+            Some(Credential::Password(password)) => password,
+            Some(Credential::PrivateKey(_)) => {
+                return Err(refuse(format!("Log In to FTP Server {server}: Give the Source a Password Secret")));
+            }
+        };
+        let root = location.root.clone();
+        let mut session = Self {
+            stream: None,
+            location,
+            password,
+            trust: trust.clone(),
+            server,
+        };
+        session.stream().await?;
+        Ok((session, root))
+    }
+
+    pub(super) async fn read(&mut self, path: &str, offset: u64, length: u64) -> Result<Vec<u8>> {
+        let offset = usize::try_from(offset).map_err(|_| refuse("Read FTP Source: Choose an Offset This Host Can Address"))?;
+        let stream = self.stream().await?;
+        let started = match stream.resume_transfer(offset).await {
+            Ok(()) => stream.retr_as_stream(path).await,
+            Err(error) => Err(error),
+        };
+        let mut transfer = started.map_err(|error| self.failed("Read", path, error))?;
+        // One Byte Past the Range Tells Whether the File Continues.
+        let mut data = Vec::new();
+        let read = (&mut transfer).take(length.saturating_add(1)).read_to_end(&mut data).await;
+        read.map_err(|error| self.failed("Read", path, FtpError::ConnectionError(error)))?;
+        if data.len() as u64 > length {
+            data.truncate(length as usize);
+            self.stream = None;
+            return Ok(data);
+        }
+        transfer.finish().await.map_err(|error| self.failed("Read", path, error))?;
+        Ok(data)
+    }
+
+    async fn stream(&mut self) -> Result<&mut AsyncRustlsFtpStream> {
+        if self.stream.is_none() {
+            let Location { secure, user, host, port, .. } = &self.location;
+            let failed = |step: &str, error: FtpError| {
+                unreachable(format!("{step} FTP Server {}: {error}; Check the URL and That the Server Runs", self.server))
+            };
+            let mut stream = AsyncRustlsFtpStream::connect((host.as_str(), *port)).await.map_err(|error| failed("Connect", error))?;
+            if *secure {
+                stream = stream.into_secure(connector(&self.trust)?, host).await.map_err(|error| failed("Secure", error))?;
+            }
+            stream.login(user.as_str(), self.password.as_str()).await.map_err(|error| failed("Log In to", error))?;
+            stream.transfer_type(FileType::Binary).await.map_err(|error| failed("Select Binary Transfers on", error))?;
+            self.stream = Some(stream);
+        }
+        Ok(self.stream.as_mut().expect("FTP session holds a logged-in stream"))
+    }
+
+    fn failed(&self, step: &str, path: &str, error: FtpError) -> crate::Error {
+        unreachable(format!("{step} {path} on FTP Server {}: {error}", self.server))
+    }
+}
+
+impl Remote for Session {
+    async fn entries(&mut self, directory: &str) -> Result<Option<Vec<Entry>>> {
+        let lines = match self.stream().await?.mlsd(Some(directory)).await {
+            Ok(lines) => lines,
+            Err(error) if missing(&error) => return Ok(None),
+            Err(error) => return Err(self.failed("List", directory, error)),
+        };
+        // Skip the Listed Directory, Its Parent and Entries Without Standard Facts.
+        let listed = |line: &String| {
+            let facts = line.split_once("; ").map_or(line.as_str(), |(facts, _)| facts).to_ascii_lowercase();
+            !facts.split(';').any(|fact| matches!(fact, "type=cdir" | "type=pdir"))
+        };
+        let files = lines.iter().filter(|line| listed(line)).filter_map(|line| ListParser::parse_mlsd(line).ok());
+        Ok(Some(files.filter(|file| !matches!(file.name(), "." | "..") && !file.name().contains('/')).map(|file| entry(&file)).collect()))
+    }
+
+    async fn stat(&mut self, path: &str) -> Result<Option<Entry>> {
+        match self.stream().await?.mlst(Some(path)).await {
+            Ok(line) => {
+                let file = ListParser::parse_mlst(&line)
+                    .map_err(|error| refuse(format!("Inspect {path} on FTP Server {}: {error}", self.server)))?;
+                Ok(Some(entry(&file)))
+            }
+            Err(error) if missing(&error) => Ok(None),
+            Err(error) => Err(self.failed("Inspect", path, error)),
+        }
+    }
+}
+
+/* === Public Functions === */
+
+/* === Private Functions === */
+
+fn entry(file: &File) -> Entry {
+    let kind = if file.is_symlink() {
+        Kind::Other
+    } else if file.is_directory() {
+        Kind::Directory
+    } else if file.is_file() {
+        Kind::File
+    } else {
+        Kind::Other
+    };
+    Entry {
+        name: file.name().to_owned(),
+        kind,
+        size: file.size() as u64,
+        modified: Some(file.modified()),
+    }
+}
+
+fn missing(error: &FtpError) -> bool {
+    matches!(error, FtpError::UnexpectedResponse(response) if response.status == Status::FileUnavailable)
+}
+
+/// FTPS Trusts Only the Certificate Authorities the Product Supplies.
+fn connector(trust: &Trust) -> Result<AsyncRustlsConnector> {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+
+    let path = trust
+        .certificates
+        .as_ref()
+        .ok_or_else(|| refuse("Trust FTPS Servers: Give Sources Their PEM Certificate Authorities (Sources::certificates)"))?;
+    let mut roots = rustls::RootCertStore::empty();
+    for certificate in
+        CertificateDer::pem_file_iter(path).map_err(|error| refuse(format!("Read FTPS Certificates {}: {error}", path.display())))?
+    {
+        let certificate = certificate.map_err(|error| refuse(format!("Read FTPS Certificates {}: {error}", path.display())))?;
+        roots.add(certificate).map_err(|error| refuse(format!("Trust FTPS Certificate From {}: {error}", path.display())))?;
+    }
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|error| refuse(format!("Configure FTPS: {error}")))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(AsyncRustlsConnector::from(TlsConnector::from(Arc::new(config))))
+}
+
+/// `ftp://user@host:port/path` or `ftps://`; the User Defaults to `anonymous`.
+fn parse(url: &str) -> Result<Location> {
+    let invalid = || refuse(format!("Correct FTP Source `{url}`: Use ftp://user@host:port/path or ftps://"));
+    let (secure, rest) = match url.split_once("://") {
+        Some(("ftp", rest)) => (false, rest),
+        Some(("ftps", rest)) => (true, rest),
+        _ => return Err(invalid()),
+    };
+    let (authority, path) = rest.find('/').map_or((rest, "/"), |slash| rest.split_at(slash));
+    let (user, address) = authority.rsplit_once('@').map_or(("anonymous", authority), |(user, address)| (user, address));
+    let (host, port) = match address.rsplit_once(':') {
+        Some((host, port)) if !host.ends_with(':') && !port.contains(']') => (host, port.parse().map_err(|_| invalid())?),
+        _ => (address, 21),
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if host.is_empty() || user.is_empty() {
+        return Err(invalid());
+    }
+    Ok(Location {
+        secure,
+        user: decode(user).ok_or_else(invalid)?,
+        host: host.to_owned(),
+        port,
+        root: decode(path).ok_or_else(invalid)?,
+    })
+}
+
+fn decode(text: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&byte, tail)) = rest.split_first() {
+        if byte == b'%' {
+            let digits = std::str::from_utf8(tail.get(..2)?).ok()?;
+            bytes.push(u8::from_str_radix(digits, 16).ok()?);
+            rest = &tail[2..];
+        } else {
+            bytes.push(byte);
+            rest = tail;
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn urls_name_the_user_server_and_root() {
+        let location = parse("ftps://lab%40site@[::1]:2121/var/log%20files").unwrap();
+        assert_eq!(
+            (location.secure, location.user.as_str(), location.host.as_str(), location.port, location.root.as_str()),
+            (true, "lab@site", "::1", 2121, "/var/log files")
+        );
+        let location = parse("ftp://server").unwrap();
+        assert_eq!((location.user.as_str(), location.port, location.root.as_str()), ("anonymous", 21, "/"));
+        assert!(parse("sftp://server/").is_err() && parse("ftp://server:port/").is_err());
+    }
+}

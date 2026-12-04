@@ -12,6 +12,8 @@
 /* === Modules === */
 
 include!("plugin/types.rs");
+#[cfg(not(target_arch = "wasm32"))]
+mod files;
 mod host;
 mod registration;
 include!("plugin/host_exports.rs");
@@ -70,6 +72,8 @@ pub struct Plugin {
     pub(crate) id: String,
     pub(crate) version: String,
     pub(crate) operations: Vec<Operation>,
+    /// The Built-In File Service, Declared After the Author's Operations.
+    pub(crate) files: Vec<Operation>,
     lanes: Vec<Lane>,
     pub(crate) streams: Vec<StreamDefinition>,
     pub(crate) observers: Vec<Observer>,
@@ -131,10 +135,16 @@ impl Lane {
 
 impl Plugin {
     pub fn new(id: impl Into<String>, version: impl Into<String>) -> Self {
+        let id = id.into();
+        #[cfg(not(target_arch = "wasm32"))]
+        let files = files::operations(&id);
+        #[cfg(target_arch = "wasm32")]
+        let files = Vec::new();
         Self {
-            id: id.into(),
+            id,
             version: version.into(),
             operations: Vec::new(),
+            files,
             lanes: Vec::new(),
             streams: Vec::new(),
             observers: Vec::new(),
@@ -210,12 +220,20 @@ impl Plugin {
                 )));
             }
         }
+        if let Some(reserved) =
+            self.operations.iter().find(|operation| self.files.iter().any(|file| file.contract.id == operation.contract.id))
+        {
+            return Err(Error::Invalid(format!(
+                "Register {}: The Built-In File Service Reserves This Name; Choose Another",
+                reserved.contract.id
+            )));
+        }
         let mut types = FileDescriptorSet::default();
         for (_, definitions) in &self.messages {
             merge_types(&mut types, definitions.clone())?;
         }
         let mut ids = HashSet::new();
-        for operation in &self.operations {
+        for operation in self.operations.iter().chain(&self.files) {
             if operation.contract.id.is_empty() || !ids.insert(&operation.contract.id) {
                 return Err(Error::Invalid(format!("Duplicate or Empty Operation: {}", operation.contract.id)));
             }
@@ -374,8 +392,8 @@ mod tests {
             .expect("Register Plugin Declarations")
             .on_stop(|| panic!("Declarations Inspection Entered Cleanup"));
         let declarations = plugin.declarations().unwrap();
-        assert_eq!(declarations.operations.len(), 1);
-        assert_eq!(declarations.operations[0].id, "declarations.read");
+        let operations = declarations.operations.iter().map(|operation| operation.id.as_str()).collect::<Vec<_>>();
+        assert_eq!(operations, ["declarations.read", "declarations.files.list", "declarations.files.read"]);
         assert_eq!(declarations.sections.len(), 1);
         let settings = <Settings as prost::Message>::decode(declarations.sections[0].payload.as_slice()).unwrap();
         assert_eq!(settings.interval_ms, 250);
@@ -469,6 +487,10 @@ mod tests {
             })
             .expect("Register Plugin Declarations");
         assert!(plugin.declarations().is_err());
+        let reserved = Plugin::new("test", "1.0.0")
+            .register(|ctx| ctx.register(Operation::new("test.files.read", empty).visibility(Visibility::Protected)))
+            .expect("Register Plugin Declarations");
+        assert!(reserved.declarations().unwrap_err().to_string().contains("Built-In File Service"));
     }
 
     #[test]
@@ -536,7 +558,7 @@ mod registration_tests {
             .unwrap();
         let declarations = plugin.declarations().unwrap();
         assert_eq!(declarations.sections.len(), 1);
-        assert_eq!(declarations.operations.len(), 1);
+        assert_eq!(declarations.operations.len(), 3);
         assert_eq!(declarations.operations[0].request, Echo::name());
     }
 }

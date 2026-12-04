@@ -89,8 +89,9 @@ impl Manager {
             for entry in entries {
                 if let Some(previous) = state.entries.get(entry.id()).and_then(|providers| {
                     providers.values().filter(|previous| replacing.is_none_or(|owner| !previous.managed_by(owner))).find(|previous| {
-                        entry.binding.is::<crate::plugin::grpc::invoke::Binding>()
-                            || previous.binding.is::<crate::plugin::grpc::invoke::Binding>()
+                        (entry.binding.is::<crate::plugin::grpc::invoke::Binding>()
+                            || previous.binding.is::<crate::plugin::grpc::invoke::Binding>())
+                            && !(file_service(entry) && file_service(previous) && entry.owner != previous.owner)
                     })
                 }) {
                     let previous_owner = previous
@@ -242,5 +243,10 @@ impl Manager {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+/// Each Plugin Entry Provides Its Own Built-In File Service Under the Shared Plugin Identity.
+fn file_service(entry: &Entry) -> bool {
+    entry.binding.downcast_ref::<crate::plugin::grpc::invoke::Binding>().is_some_and(crate::plugin::grpc::invoke::Binding::is_file_service)
+}
 
 /* === Tests === */

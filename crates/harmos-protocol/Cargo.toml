@@ -48,6 +48,7 @@ serde = { workspace = true, features = ["alloc", "derive"] }
 # Configuration
 
 # Filesystem
+globset = { workspace = true }
 
 # Parsing
 
@@ -112,6 +113,9 @@ tonic-prost-build = { workspace = true, features = ["transport"] }
 tonic = { workspace = true, features = ["codegen", "transport"] }
 tonic-prost = { workspace = true }
 
+# Source File Identity Reads the Volume and File Index of an Opened Handle.
+[target.'cfg(windows)'.dependencies]
+winapi-util = { workspace = true }
 
 # === Test Targets === #
 

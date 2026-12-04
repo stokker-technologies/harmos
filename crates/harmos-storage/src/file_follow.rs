@@ -16,14 +16,12 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::io;
 
 // Third Party Imports
 
 // Local Imports
-use crate::local::LocalReader;
-use crate::manager::Inner;
+use crate::sources::{Change, Cursor, follow_local};
 use crate::{ByteRange, Error, FileBatch, FileCompletion, FileRead, FileReadEvent, FileReader, Result, StorageManager};
 use harmos_domain::model::storage::files::{FileEvent, FileSource, FollowStart};
 
@@ -43,17 +41,19 @@ pub struct FileFollow {
 
 pub struct FileFollower {
     context: crate::execution::Context,
-    inner: Arc<Inner>,
+    storage: StorageManager,
     source: Source,
 
     delivered: u64,
     finished: bool,
 }
 
+/// A Local Path Followed by the Host Transport's Change Detector.
 struct Local {
-    path: PathBuf,
-    reader: Option<LocalReader>,
+    path: String,
+    cursor: Cursor,
     missing: bool,
+    pending: Option<FileBatch>,
 }
 
 /* === Enums === */
@@ -86,13 +86,6 @@ impl StorageManager {
         context
             .result(span, async {
                 let source = match request.source {
-                    FileSource::Local(path) => FileSource::Local(
-                        std::path::absolute(&path).map_err(|error| crate::local::io_error("resolve followed path", &path, error))?,
-                    ),
-                    stored => stored,
-                };
-
-                let source = match source {
                     FileSource::Stored(file) => {
                         let offset = start(request.start, file.length);
                         let reader = self
@@ -104,18 +97,32 @@ impl StorageManager {
                         Source::Stored(reader)
                     }
                     FileSource::Local(path) => {
-                        let mut reader = LocalReader::open(&self.inner, path.clone(), ByteRange { offset: 0, limit: None }).await?;
-                        reader.start(start(request.start, reader.length()))?;
+                        let absolute =
+                            std::path::absolute(&path).map_err(|error| crate::local::io_error("resolve followed path", &path, error))?;
+                        let path = absolute.to_str().map(str::to_owned).ok_or(Error::InvalidInput {
+                            field: "local file",
+                            reason: "path cannot be represented as UTF-8",
+                        })?;
+                        let missing = || crate::local::io_error("open source", &absolute, io::ErrorKind::NotFound.into());
+                        let (chunk, length) = follow_local(self, &path, None, 0).await?.ok_or_else(missing)?;
+                        let offset = start(request.start, length);
+                        if offset > length {
+                            return Err(Error::InvalidInput {
+                                field: "file offset",
+                                reason: "offset exceeds file length",
+                            });
+                        }
                         Source::Local(Local {
                             path,
-                            reader: Some(reader),
+                            cursor: Cursor { offset, ..chunk.cursor },
                             missing: false,
+                            pending: None,
                         })
                     }
                 };
                 Ok(FileFollower {
                     context: crate::execution::Context::current(),
-                    inner: Arc::clone(&self.inner),
+                    storage: self.clone(),
                     source,
 
                     delivered: 0,
@@ -135,7 +142,8 @@ impl FileFollower {
                 if self.finished {
                     return Ok(None);
                 }
-                if self.inner.state.lock().unwrap().status.closing {
+                let inner = &self.storage.inner;
+                if inner.state.lock().unwrap().status.closing {
                     return Err(Error::Closing { domain: "file follower" });
                 }
                 let step = match &mut self.source {
@@ -143,7 +151,7 @@ impl FileFollower {
                         Some(batch) => Step::Data(batch),
                         None => Step::Done,
                     },
-                    Source::Local(local) => local.next(&self.inner).await?,
+                    Source::Local(local) => local.next(&self.storage).await?,
                 };
                 match step {
                     Step::Data(batch) => {
@@ -158,9 +166,9 @@ impl FileFollower {
                         return Ok(None);
                     }
                     Step::Wait => {
-                        let mut changed = self.inner.changed.subscribe();
+                        let mut changed = inner.changed.subscribe();
                         tokio::select! {
-                            _ = self.inner.execution.sleep(self.inner.settings.filesystem.poll_interval) => {},
+                            _ = inner.execution.sleep(inner.settings.filesystem.poll_interval) => {},
                             _ = changed.changed() => {},
                         }
                     }
@@ -179,36 +187,26 @@ impl FileFollower {
 }
 
 impl Local {
-    async fn next(&mut self, inner: &Arc<Inner>) -> Result<Step> {
-        if self.reader.is_none() {
-            self.reader = Some(LocalReader::open(inner, self.path.clone(), ByteRange { offset: 0, limit: None }).await?);
+    /// A Vanished Path Signals One Replacement; Its Return Reads From Offset 0 Without Another.
+    async fn next(&mut self, storage: &StorageManager) -> Result<Step> {
+        if let Some(batch) = self.pending.take() {
+            return Ok(Step::Data(batch));
         }
-        let reader = self.reader.as_ref().expect("local follower retains its current file");
-        let Some((same, length)) = reader.inspect().await? else {
-            if self.missing {
-                return Ok(Step::Wait);
-            }
-            self.missing = true;
-            return Ok(Step::Signal(FileEvent::Replaced));
+        let limit = crate::file_batch::batch_limit(storage.inner.settings.response.batch_bytes.get(), self.cursor.offset, u64::MAX, true)?;
+        let Some((chunk, length)) = follow_local(storage, &self.path, Some(&self.cursor), limit.get() as u64).await? else {
+            return Ok(if std::mem::replace(&mut self.missing, true) { Step::Wait } else { Step::Signal(FileEvent::Replaced) });
         };
-        if !same {
-            self.reader.take();
-            self.reader = Some(LocalReader::open(inner, self.path.clone(), ByteRange { offset: 0, limit: None }).await?);
-            let signaled = std::mem::replace(&mut self.missing, false);
-            return Ok(if signaled { Step::Wait } else { Step::Signal(FileEvent::Replaced) });
-        }
-        let reader = self.reader.as_mut().expect("local follower retains its current file");
-        self.missing = false;
-        if length < reader.offset() {
-            self.reader.take();
-            self.reader = Some(LocalReader::open(inner, self.path.clone(), ByteRange { offset: 0, limit: None }).await?);
-            return Ok(Step::Signal(FileEvent::Truncated { length }));
-        }
-        reader.retarget(length);
-        match reader.next(true).await? {
-            Some(batch) => Ok(Step::Data(batch)),
-            None => Ok(Step::Wait),
-        }
+        let offset = chunk.cursor.offset - chunk.data.len() as u64;
+        self.cursor = chunk.cursor;
+        let batch = (!chunk.data.is_empty()).then(|| FileBatch { offset, bytes: chunk.data.into() });
+        let returned = std::mem::replace(&mut self.missing, false);
+        let signal = match chunk.change {
+            Some(Change::Replaced) if !returned => FileEvent::Replaced,
+            Some(Change::Truncated) => FileEvent::Truncated { length },
+            _ => return Ok(batch.map_or(Step::Wait, Step::Data)),
+        };
+        self.pending = batch;
+        Ok(Step::Signal(signal))
     }
 }
 

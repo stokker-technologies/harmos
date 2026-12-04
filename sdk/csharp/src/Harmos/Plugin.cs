@@ -235,6 +235,13 @@ public sealed class Plugin(string id, string version, StorageTransferSettings? t
         throw new ArgumentException($"Declare Operation `{contract.Id}` Lane `{contract.Lane}`: Declare This Lane in the Plugin");
     }
     var result = registrar.declarations.Clone();
+    foreach (var (handler, types) in Files.Serve(id))
+    {
+      if (registrar.operations.ContainsKey(handler.Contract.Id))
+        throw new ArgumentException($"Register {handler.Contract.Id}: The Built-In File Service Reserves This Name; Choose Another");
+      result.Operations.Add(handler.Contract);
+      Descriptors.Merge(result.Types_, types);
+    }
     result.Digest = ByteString.CopyFrom(SHA256.HashData(result.ToByteArray()));
     return result;
   }
@@ -307,7 +314,8 @@ public sealed class Plugin(string id, string version, StorageTransferSettings? t
     Sdk = "harmos_csharp",
     SdkVersion = "0.1.0",
     MessageBytes = messageBytes
-  }, new(registrar.operations), new(registrar.streams), cleanup.ToArray(), remote, lifetime, failureMapper);
+  }, new(registrar.operations.Concat(Files.Serve(id).Select(served => KeyValuePair.Create(served.Handler.Contract.Id, served.Handler)))),
+      new(registrar.streams), cleanup.ToArray(), remote, lifetime, failureMapper);
 
 
 }
