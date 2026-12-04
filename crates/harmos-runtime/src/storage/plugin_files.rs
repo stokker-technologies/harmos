@@ -16,7 +16,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::io;
 use std::sync::Arc;
 
 // Third Party Imports
@@ -73,14 +72,8 @@ impl PluginFiles for Plugins {
 
 impl Plugins {
     async fn call<R: Message + Default>(&self, plugin: &str, operation: &str, payload: Vec<u8>) -> harmos_storage::Result<R> {
-        let id = format!("{plugin}.{operation}");
-        if self.0.definition(&id).is_err() {
-            let action =
-                format!("Read Files of Plugin {plugin}: It Serves No {id}; Rebuild It With an SDK That Serves the Built-In File Service");
-            return Err(harmos_storage::Error::backend("plugin source", BackendFailure::Unsupported, io::Error::other(action)));
-        }
-        let reply = self.0.call_encoded(&id, payload).await.map_err(|error| harmos_storage::Error::OperationFailed {
-            operation: id.clone(),
+        let reply = self.0.call_file_service(plugin, operation, payload).await.map_err(|error| harmos_storage::Error::OperationFailed {
+            operation: format!("{plugin} {operation}"),
             source: Arc::new(error),
         })?;
         R::decode(reply.as_slice()).map_err(|error| harmos_storage::Error::backend("plugin source", BackendFailure::Corrupt, error))

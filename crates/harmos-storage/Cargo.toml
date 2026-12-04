@@ -53,7 +53,6 @@ arrow-schema = { workspace = true }
 arrow-select = { workspace = true }
 base64 = { workspace = true }
 postcard = { workspace = true }
-prost-types = { workspace = true, features = ["std"] }
 serde = { workspace = true, default-features = true }
 serde_json = { workspace = true, default-features = true }
 

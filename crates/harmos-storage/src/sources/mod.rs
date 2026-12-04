@@ -48,7 +48,7 @@ const FINGERPRINT_BYTES: u64 = 256;
 
 /* === Structs === */
 
-/// Lists and Reads Sources; Built Once per Runtime With Credentials and Plugin Access.
+/// Lists and Reads Sources for the Calling Plugin; Built Once per Runtime With Credentials and Plugin Access.
 pub struct Sources {
     storage: StorageManager,
     #[cfg_attr(not(any(feature = "ftp", feature = "ssh")), expect(dead_code, reason = "only remote transports resolve secrets"))]
@@ -121,7 +121,7 @@ pub trait Credentials: Send + Sync {
     fn resolve<'a>(&'a self, plugin: &'a str, secret: &'a str) -> StorageFuture<'a, Credential>;
 }
 
-/// The Built-In File Service of a Plugin, Reached Only by Its Host.
+/// The Built-In File Service of a Plugin, Reached Only by Its Host; `plugin` Names the Calling Plugin's Entry.
 pub trait PluginFiles: Send + Sync {
     fn list<'a>(&'a self, plugin: &'a str, root: &'a str, globs: &'a [String]) -> StorageFuture<'a, Vec<SourceFile>>;
     fn read<'a>(&'a self, plugin: &'a str, path: &'a str, offset: u64, length: u64) -> StorageFuture<'a, Vec<u8>>;
