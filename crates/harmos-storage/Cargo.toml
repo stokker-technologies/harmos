@@ -17,7 +17,11 @@ version = { workspace = true }
 # === Features === #
 
 [features]
-default = []
+default = ["fs", "ftp", "ssh"]
+# Source Transports; a Build Without One Refuses Its Sources.
+fs = []
+ftp = ["dep:suppaftp", "tokio/net", "tokio/io-util"]
+ssh = ["dep:russh", "dep:russh-sftp", "tokio/net", "tokio/io-util"]
 testing = ["harmos-domain/derive", "harmos-query/testing"]
 
 # === Dependencies === #
@@ -37,6 +41,7 @@ thiserror = { workspace = true, default-features = true }
 tracing = { workspace = true, default-features = true }
 
 # Utilities
+bytes = { workspace = true }
 # Retry Windows Use Native Entropy Or Web Crypto On Browser WebAssembly.
 getrandom = { workspace = true, features = ["std", "wasm_js"] }
 sha2 = { workspace = true, default-features = true }
@@ -48,6 +53,7 @@ arrow-schema = { workspace = true }
 arrow-select = { workspace = true }
 base64 = { workspace = true }
 postcard = { workspace = true }
+prost-types = { workspace = true, features = ["std"] }
 serde = { workspace = true, default-features = true }
 serde_json = { workspace = true, default-features = true }
 
@@ -68,6 +74,9 @@ futures-util = { workspace = true }
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
 
 # Networking
+russh = { workspace = true, features = ["ring"], optional = true }
+russh-sftp = { workspace = true, optional = true }
+suppaftp = { workspace = true, features = ["tokio-rustls-ring"], optional = true }
 
 # Storage
 
@@ -107,6 +116,8 @@ tracing-subscriber = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 # Networking
+libunftp = { workspace = true, features = ["ring"] }
+unftp-sbe-fs = { workspace = true }
 
 # Storage
 

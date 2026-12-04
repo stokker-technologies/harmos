@@ -713,6 +713,66 @@ impl UploadState {
         }
     }
 }
+/// Source Value: Where Bytes Come From, a Root and the Files Selected Under It.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Source {
+    /// Include globs relative to the root ("*.log" top level, "**/*.log" recursive); none: the root is one file.
+    #[prost(string, repeated, tag = "5")]
+    pub globs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Keep only the newest selected file by modification time, chosen again on every listing.
+    #[prost(bool, tag = "6")]
+    pub newest: bool,
+    /// Credential identifier the product resolves; empty: none.
+    #[prost(string, tag = "7")]
+    pub secret: ::prost::alloc::string::String,
+    #[prost(oneof = "source::Location", tags = "1, 2, 3, 4")]
+    pub location: ::core::option::Option<source::Location>,
+}
+/// Nested message and enum types in `Source`.
+pub mod source {
+    #[allow(clippy::all)]
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Location {
+        /// Absolute path on the calling plugin's machine.
+        #[prost(string, tag = "1")]
+        Plugin(::prost::alloc::string::String),
+        /// Absolute path on the host's machine.
+        #[prost(string, tag = "2")]
+        Host(::prost::alloc::string::String),
+        /// ftp:// or ftps:// URL; the user name goes in the URL.
+        #[prost(string, tag = "3")]
+        Ftp(::prost::alloc::string::String),
+        #[prost(message, tag = "4")]
+        Ssh(super::SshLocation),
+    }
+}
+/// A Root on an SSH Server, Read Over SFTP.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SshLocation {
+    /// user@host or user@host:port.
+    #[prost(string, tag = "1")]
+    pub host: ::prost::alloc::string::String,
+    /// Absolute remote path.
+    #[prost(string, tag = "2")]
+    pub path: ::prost::alloc::string::String,
+}
+/// One Selected File Under a Source Root.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SourceFile {
+    /// Relative to the root; empty when the root is the file.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub size: u64,
+    #[prost(message, optional, tag = "3")]
+    pub modified: ::core::option::Option<::prost_types::Timestamp>,
+    /// Opaque; changes when the file is replaced. Empty where the transport has no file identity (FTP, SSH).
+    #[prost(bytes = "vec", tag = "4")]
+    pub identity: ::prost::alloc::vec::Vec<u8>,
+}
 /// One Storage Setting Shared by Host and SDK Defaults.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[allow(clippy::all)]
