@@ -1636,7 +1636,6 @@ dependencies = [
  "harmos-query",
  "notify",
  "postcard",
- "prost-types",
  "russh",
  "russh-sftp",
  "same-file",
