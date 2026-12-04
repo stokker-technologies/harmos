@@ -97,10 +97,10 @@ TEST_CASE("The Host Lists and Reads Files on the Plugin's Machine") {
       request.add_globs(glob);
     FilesListResponse response;
     REQUIRE(response.ParseFromString(call("reader.files.list", request)));
-    vector<string> paths;
+    vector<string> found;
     for (const auto &file : response.files())
-      paths.push_back(file.path());
-    return paths;
+      found.push_back(file.path());
+    return found;
   };
 
   // Globs Match Slash-Relative Paths Case-Sensitively, as globset Does
