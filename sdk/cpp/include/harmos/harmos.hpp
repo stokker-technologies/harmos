@@ -266,7 +266,7 @@ template <class T> struct Contribution {
 };
 template <class T> struct Descriptor {};
 
-// Owns the Serving Transport and Its Event Engine; Destruction Drains Accepted Calls.
+// Owns the Serving Transport and Its Event Engine; Close and Destruction Run Stop Hooks, Then End Accepted Calls.
 class Listener {
 public:
   Listener(const Listener &) = delete;
@@ -463,8 +463,8 @@ public:
     detail::merge(definition.types, response);
     if (handler)
       definition.prepare = [handler](const std::string &bytes) -> std::function<std::string(Context &)> {
-        return [handler, request = decode<Q>(bytes)](Context &ctx) {
-          return detail::encode(handler(ctx, request));
+        return [handler, value = decode<Q>(bytes)](Context &ctx) {
+          return detail::encode(handler(ctx, value));
         };
       };
   }

@@ -56,7 +56,7 @@
 //! after Stop. Both bind `127.0.0.1:0`; with `HARMOS_HOST_ENDPOINT` and `HARMOS_LAUNCH_TOKEN` set,
 //! `run` announces the bound address once through `Launches/Announce`. Cleanup hooks run before Stop replies.
 //! `Plugin::start(address).await` returns an owned `plugin::Listener` with its bound
-//! `address()` and an idempotent `close().await` that runs stop hooks before draining accepted calls.
+//! `address()` and an idempotent `close().await` that runs stop hooks, then ends every accepted call without waiting for its host.
 //! The listener owns its runtime, so callers do not need a `LocalSet`.
 
 //!

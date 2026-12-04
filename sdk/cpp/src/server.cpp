@@ -487,7 +487,8 @@ Listener Plugin::start(string address, bool remote) const {
     } catch (...) {
       owned->failure = std::current_exception();
     }
-    owned->server->Shutdown();
+    // An Immediate Deadline Cancels Every Accepted Call Instead of Waiting for Its Host to End It.
+    owned->server->Shutdown(std::chrono::system_clock::now());
     owned->server->Wait();
     owned->server.reset();
     owned->engine.reset();
