@@ -19,18 +19,16 @@ mod collections;
 
 // Standard Library Imports
 use std::{
-    future::Future,
-    pin::pin,
+    future,
     rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    task::Poll,
 };
 
 // Third Party Imports
-use futures_util::{future::poll_fn, stream};
+use futures_util::stream;
 use tokio::sync::Notify;
 use tonic::Code;
 
@@ -41,7 +39,6 @@ use crate::{
 };
 use harmos_protocol::plugin::{
     InstanceGetRequest, InstanceInvokeRequest, InstanceStopRequest, instance_client::InstanceClient, instance_invoke_request,
-    instance_invoke_response, response,
 };
 
 /* === Constants === */
@@ -78,33 +75,25 @@ async fn addressable_listener_waits_for_clean_stop() {
 }
 
 #[tokio::test]
-async fn owned_listener_drains_and_restarts() {
-    // Gate an Accepted Invocation Without Depending on Scheduler Timing.
+async fn owned_listener_ends_accepted_calls_and_restarts() {
+    // Hold an Accepted Invocation Open Without Depending on Scheduler Timing.
     let entered = Arc::new(Notify::new());
-    let release = Arc::new(Notify::new());
-    let cleanup_entered = Arc::new(Notify::new());
-    let settled = Arc::new(AtomicUsize::new(0));
     let stopped = Arc::new(AtomicUsize::new(0));
     let operation = Operation::new("example.echo", {
         let entered = entered.clone();
-        let release = release.clone();
-        let settled = settled.clone();
         async move |_: &Context, request: Echo| {
             // An Author's Future May Be Local Even When the Caller Uses No LocalSet.
             let local = Rc::new(request);
             entered.notify_one();
-            release.notified().await;
-            settled.fetch_add(1, Ordering::SeqCst);
+            future::pending::<()>().await;
             Ok((*local).clone())
         }
     })
     .visibility(Visibility::Public);
     let plugin = Plugin::new("example", "1.0.0").register(|catalog| catalog.register(operation)).unwrap().on_stop({
         let stopped = stopped.clone();
-        let cleanup_entered = cleanup_entered.clone();
         move || {
             stopped.fetch_add(1, Ordering::SeqCst);
-            cleanup_entered.notify_one();
             Ok(())
         }
     });
@@ -128,27 +117,10 @@ async fn owned_listener_drains_and_restarts() {
     let mut reply = client.invoke(stream::iter([opening])).await.unwrap().into_inner();
     entered.notified().await;
 
-    // Close Must Remain Pending Until the Accepted Handler Can Settle.
-    {
-        let mut close = pin!(listener.close());
-        assert!(poll_fn(|cx| Poll::Ready(close.as_mut().poll(cx))).await.is_pending());
-        cleanup_entered.notified().await;
-        assert_eq!(stopped.load(Ordering::SeqCst), 1);
-        assert_eq!(settled.load(Ordering::SeqCst), 0);
-        release.notify_one();
-        let (closed, frame) = tokio::join!(&mut close, reply.message());
-        closed.unwrap();
-        let frame = frame.unwrap().unwrap();
-        let Some(instance_invoke_response::Frame::Response(result)) = frame.frame else {
-            panic!("Expected Invocation Response")
-        };
-        let Some(response::Result::Payload(payload)) = result.result else {
-            panic!("Expected Invocation Payload")
-        };
-        assert_eq!(<Echo as prost::Message>::decode(payload.as_slice()).unwrap().value, "hello");
-    }
-    assert_eq!(settled.load(Ordering::SeqCst), 1);
+    // Close Runs Stop Hooks, Then Ends the Accepted Invocation Without Waiting for Its Handler.
+    listener.close().await.unwrap();
     assert_eq!(stopped.load(Ordering::SeqCst), 1);
+    assert_eq!(reply.message().await.unwrap_err().code(), Code::Unavailable);
 
     // Closed Transports Refuse Calls, Repeated Close Does Nothing, and the Process Can Rebind.
     listener.close().await.unwrap();

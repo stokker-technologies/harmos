@@ -342,7 +342,8 @@ public sealed class Listener : IAsyncDisposable
   {
     try
     {
-      await app.StopAsync();
+      // A Canceled Token Ends Every Accepted Call at Once Instead of Waiting for Its Host to End It.
+      await app.StopAsync(new CancellationToken(canceled: true));
     }
     finally
     {

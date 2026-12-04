@@ -47,7 +47,7 @@ use harmos_protocol::plugin::{LaunchesAnnounceRequest, launches_client::Launches
 
 /* === Structs === */
 
-/// Owns a Plugin's Transport and Runtime. Call `close` to Await Graceful Settlement.
+/// Owns a Plugin's Transport and Runtime. Call `close` to Stop Serving and Await Release.
 /// Dropping the Handle Requests the Same Shutdown Without Waiting for It.
 #[must_use = "close the listener to await plugin shutdown"]
 pub struct Listener {
@@ -69,8 +69,9 @@ impl Listener {
         self.address
     }
 
-    /// Run Stop Hooks Once, Drain Accepted RPCs, and Release the Owned Runtime.
-    /// Repeated Calls Are No-Ops. Cancellation of This Future Still Requests Shutdown.
+    /// Run Stop Hooks Once, Then End Every Accepted Call With `Unavailable`, Including Samples Calls Its Host
+    /// Still Holds Open, and Release the Owned Runtime. Repeated Calls Are No-Ops. Cancellation of This Future
+    /// Still Requests Shutdown.
     pub async fn close(&mut self) -> Result<()> {
         self.shutdown.send_replace(true);
         self.wait().await
