@@ -90,6 +90,9 @@ struct Server {
     cleanup: Arc<Cleanup>,
     shutdown: Option<watch::Sender<bool>>,
 
+    /// Set Once Stop Hooks Have Run; Every Accepted Call Then Ends Without Waiting for Its Host.
+    closing: watch::Receiver<bool>,
+
     /// The Transport's Maximum Message Size; Window Parts Are Split to Fit It.
     message_bytes: usize,
 }
@@ -189,7 +192,7 @@ impl instance_server::Instance for Server {
                 let _ = output.send(Err(error)).await;
             }
         });
-        Ok(Response::new(output_stream(receiver)))
+        Ok(Response::new(output_stream(receiver, self.closing.clone())))
     }
 
     type SamplesStream = Output<InstanceSamplesResponse>;
@@ -221,7 +224,7 @@ impl instance_server::Instance for Server {
                 let _ = output.send(Err(error)).await;
             }
         });
-        Ok(Response::new(output_stream(receiver)))
+        Ok(Response::new(output_stream(receiver, self.closing.clone())))
     }
 
     async fn stop(&self, _: Request<InstanceStopRequest>) -> result::Result<Response<InstanceStopResponse>, Status> {
@@ -259,6 +262,7 @@ pub(crate) async fn run(
         })
         .collect();
     let stopping = cleanup.clone();
+    let (close, closing) = watch::channel(false);
     let server = Server {
         failure_mapper: plugin.failure_mapper,
         description: InstanceGetResponse {
@@ -281,6 +285,7 @@ pub(crate) async fn run(
         jobs,
         cleanup,
         shutdown: (!plugin.remote).then_some(shutdown),
+        closing,
     };
     let incoming = stream::unfold(listener, |listener| async {
         let accepted = listener.accept().await.map(|(socket, _)| socket);
@@ -291,8 +296,9 @@ pub(crate) async fn run(
         .add_service(InstanceServer::new(server).max_decoding_message_size(message_bytes).max_encoding_message_size(message_bytes))
         .serve_with_incoming_shutdown(incoming, async move {
             let _ = stopped.wait_for(|stopped| *stopped).await;
-            // Stop Hooks Precede Graceful Drain on Both Local and Protocol Shutdown.
+            // Stop Hooks Run First on Local and Protocol Shutdown; Every Accepted Call Then Ends So the Drain Never Waits for Its Host.
             let _ = stopping.run();
+            close.send_replace(true);
         })
         .await;
     executor.abort();
@@ -303,8 +309,16 @@ pub(crate) async fn run(
 
 /* === Private Functions === */
 
-fn output_stream<T: Send + 'static>(receiver: mpsc::Receiver<result::Result<T, Status>>) -> Output<T> {
-    Box::pin(stream::unfold(receiver, |mut receiver| async move { receiver.recv().await.map(|item| (item, receiver)) }))
+// Closing Ends the Call With `Unavailable` Ahead of Queued Responses; the Call's Task Then Settles Through `output.closed()`.
+fn output_stream<T: Send + 'static>(receiver: mpsc::Receiver<result::Result<T, Status>>, closing: watch::Receiver<bool>) -> Output<T> {
+    Box::pin(stream::unfold(Some((receiver, closing)), |state| async move {
+        let (mut receiver, mut closing) = state?;
+        tokio::select! {
+            biased;
+            () = async { let _ = closing.wait_for(|closing| *closing).await; } => Some((Err(Status::unavailable("Plugin Stopped")), None)),
+            item = receiver.recv() => item.map(|item| (item, Some((receiver, closing)))),
+        }
+    }))
 }
 
 // A Local Executor Accepts Ordinary Borrowing Async Functions Without Author-Side Boxing.
