@@ -48,6 +48,8 @@ const FINGERPRINT_BYTES: u64 = 256;
 /* === Structs === */
 
 /// Lists and Reads Sources for the Calling Plugin; Built Once per Runtime With Credentials and Plugin Access.
+///
+/// SSH Sources Need a Host Built With the Opt-In `ssh` Feature; Without It They Are Refused.
 pub struct Sources {
     storage: StorageManager,
     #[cfg_attr(not(any(feature = "ftp", feature = "ssh")), expect(dead_code, reason = "only remote transports resolve secrets"))]
@@ -325,7 +327,7 @@ fn unreachable(action: impl Into<String>) -> Error {
 
 #[cfg(not(all(feature = "fs", feature = "ftp", feature = "ssh")))]
 fn unsupported(kind: &str, feature: &str) -> Error {
-    let action = format!("Read {kind} Sources: Enable the `{feature}` Feature of harmos-storage");
+    let action = format!("Read {kind} Sources: Build the Host With the `{feature}` Feature");
     Error::backend("source", BackendFailure::Unsupported, Failure(action))
 }
 

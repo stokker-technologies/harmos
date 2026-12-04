@@ -120,3 +120,11 @@ async fn ssh_sources_select_read_and_follow_served_files() {
     let error = untrusted.list(PLUGIN, &Source::ssh(format!("reader@{}", server.address), "/logs").glob("*.log")).await.unwrap_err();
     assert!(format!("{error:?}").contains("ssh-keyscan"), "{error:?}");
 }
+
+#[cfg(not(feature = "ssh"))]
+#[tokio::test]
+async fn ssh_sources_need_a_host_built_with_ssh() {
+    let (_fixture, sources) = sources().await;
+    let error = sources.list(PLUGIN, &Source::ssh("reader@lab", "/logs").glob("*.log")).await.unwrap_err();
+    assert!(format!("{error:?}").contains("Build the Host With the `ssh` Feature"), "{error:?}");
+}
