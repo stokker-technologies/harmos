@@ -13,7 +13,6 @@
 
 #[cfg(feature = "ftp")]
 mod ftp;
-#[cfg(feature = "fs")]
 mod host;
 #[cfg(any(feature = "ftp", feature = "ssh"))]
 mod remote;
@@ -106,7 +105,6 @@ enum Session<'a> {
         plugin: &'a str,
         chunk: u64,
     },
-    #[cfg(feature = "fs")]
     Host(&'a StorageManager),
     #[cfg(feature = "ftp")]
     Ftp(ftp::Session),
@@ -171,33 +169,13 @@ impl Sources {
     /// The Bytes Added Since `cursor`, at Most `limit`; Truncation and Replacement Restart at Offset 0.
     pub async fn read_since(&self, plugin: &str, source: &Source, file: &SourceFile, cursor: Option<&Cursor>, limit: u64) -> Result<Chunk> {
         let (mut session, root) = self.open(plugin, source).await?;
-        let path = join(&root, &file.path);
-        let Some(current) = session.list(&path, &[]).await?.pop() else {
-            return Ok(Chunk {
+        Ok(match session.since(&join(&root, &file.path), cursor, limit).await? {
+            Some((chunk, _)) => chunk,
+            None => Chunk {
                 data: Bytes::new(),
                 cursor: cursor.cloned().unwrap_or_default(),
                 change: Some(Change::Vanished),
-            });
-        };
-        let mut identity = current.identity;
-        if identity.is_empty() {
-            identity = session.read(&path, 0, FINGERPRINT_BYTES.min(current.size)).await?;
-        }
-        let (offset, change) = match cursor {
-            None => (0, None),
-            Some(cursor) if !agree(&cursor.identity, &identity) => (0, Some(Change::Replaced)),
-            Some(cursor) if current.size < cursor.offset => (0, Some(Change::Truncated)),
-            Some(cursor) => (cursor.offset, None),
-        };
-        let length = (current.size - offset).min(limit);
-        let data = if length == 0 { Vec::new() } else { session.read(&path, offset, length).await? };
-        Ok(Chunk {
-            cursor: Cursor {
-                identity,
-                offset: offset + data.len() as u64,
             },
-            data: data.into(),
-            change,
         })
     }
 
@@ -246,7 +224,6 @@ impl Session<'_> {
     async fn list(&mut self, root: &str, globs: &[String]) -> Result<Vec<SourceFile>> {
         let mut files = match self {
             Self::Plugin { files, plugin, .. } => files.list(plugin, root, globs).await?,
-            #[cfg(feature = "fs")]
             Self::Host(storage) => host::list(storage, root, globs).await?,
             #[cfg(feature = "ftp")]
             Self::Ftp(session) => remote::select(session, root, globs).await?,
@@ -255,6 +232,28 @@ impl Session<'_> {
         };
         files.sort_by(|left, right| left.path.cmp(&right.path));
         Ok(files)
+    }
+
+    /// The One Change Detector: New Bytes Since `cursor` and the File's Size, or None When It Vanished.
+    async fn since(&mut self, path: &str, cursor: Option<&Cursor>, limit: u64) -> Result<Option<(Chunk, u64)>> {
+        let Some(current) = self.list(path, &[]).await?.pop() else { return Ok(None) };
+        let mut identity = current.identity;
+        if identity.is_empty() {
+            identity = self.read(path, 0, FINGERPRINT_BYTES.min(current.size)).await?;
+        }
+        let (offset, change) = match cursor {
+            None => (0, None),
+            Some(cursor) if !agree(&cursor.identity, &identity) => (0, Some(Change::Replaced)),
+            Some(cursor) if current.size < cursor.offset => (0, Some(Change::Truncated)),
+            Some(cursor) => (cursor.offset, None),
+        };
+        let length = (current.size - offset).min(limit);
+        let data = if length == 0 { Vec::new() } else { self.read(path, offset, length).await? };
+        let cursor = Cursor {
+            identity,
+            offset: offset + data.len() as u64,
+        };
+        Ok(Some((Chunk { data: data.into(), cursor, change }, current.size)))
     }
 
     async fn read(&mut self, path: &str, offset: u64, length: u64) -> Result<Vec<u8>> {
@@ -272,7 +271,6 @@ impl Session<'_> {
                 }
                 Ok(data)
             }
-            #[cfg(feature = "fs")]
             Self::Host(storage) => host::read(storage, path, offset, length).await,
             #[cfg(feature = "ftp")]
             Self::Ftp(session) => session.read(path, offset, length).await,
@@ -292,6 +290,13 @@ impl fmt::Debug for Credential {
 }
 
 /* === Public Functions === */
+
+/// Follow a Local Path on the Host Transport's Change Detector.
+pub(crate) async fn follow_local(
+    storage: &StorageManager, path: &str, cursor: Option<&Cursor>, limit: u64,
+) -> Result<Option<(Chunk, u64)>> {
+    Session::Host(storage).since(path, cursor, limit).await
+}
 
 /* === Private Functions === */
 
