@@ -463,8 +463,8 @@ public:
     detail::merge(definition.types, response);
     if (handler)
       definition.prepare = [handler](const std::string &bytes) -> std::function<std::string(Context &)> {
-        return [handler, request = decode<Q>(bytes)](Context &ctx) {
-          return detail::encode(handler(ctx, request));
+        return [handler, value = decode<Q>(bytes)](Context &ctx) {
+          return detail::encode(handler(ctx, value));
         };
       };
   }
