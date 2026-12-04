@@ -259,6 +259,12 @@ model::v1::Declarations Plugin::declarations() const {
     *declarations.add_operations() = operation.contract;
     detail::merge(*declarations.mutable_types(), operation.types);
   }
+  for (const auto &operation : files()) {
+    if (!operations.insert(operation.contract.id()).second)
+      throw invalid_argument("Register " + operation.contract.id() + ": The Built-In File Service Reserves This Name; Choose Another");
+    *declarations.add_operations() = operation.contract;
+    detail::merge(*declarations.mutable_types(), operation.types);
+  }
   for (const auto &[requirement, types] : requirements_) {
     if (!requirements.insert(requirement.id()).second)
       throw invalid_argument("Duplicate Requirement");

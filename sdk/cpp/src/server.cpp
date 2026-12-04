@@ -451,6 +451,8 @@ Listener Plugin::start(string address, bool remote) const {
   const auto nanos = std::chrono::duration_cast<std::chrono::nanoseconds>(started - seconds);
   description.mutable_started_at()->set_nanos(static_cast<int>(nanos.count()));
   service.operations = operations_;
+  for (auto &operation : files())
+    service.operations.push_back(std::move(operation));
   service.streams = streams_;
   service.cleanup = cleanup_;
   service.failure_mapper = failure_mapper_;
