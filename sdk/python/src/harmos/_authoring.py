@@ -37,6 +37,7 @@ from harmos._generated.proto.model.v1.description_pb2 import Declarations
 from harmos._generated.proto.model.v1.operation_pb2 import VISIBILITY_PRIVATE, VISIBILITY_PROTECTED, VISIBILITY_PUBLIC
 from harmos._generated.proto.model.v1.setting_pb2 import SettingDeclaration, SettingsDeclarations
 from harmos._generated.proto.plugin.v1 import stream_pb2
+from harmos._generated.proto.plugin.v1.files_pb2 import FilesListRequest, FilesListResponse, FilesReadRequest, FilesReadResponse
 from harmos._generated.proto.plugin.v1.instance_pb2 import (
     InstanceGetRequest,
     InstanceGetResponse,
@@ -58,6 +59,7 @@ from ._generated.host import HostOperation, host_requirement
 from ._generated.proto.model.v1.transfer_pb2 import StorageTransferSettings
 from ._invocation import Context, Handler, OperationError, ProtocolError, Publisher, validate_timestamp
 from ._payloads import Model, decode, encode
+from ._source import FILES_LIST, FILES_READ, list_files, read_file
 from ._transfer import message_bytes
 
 # Type Checking Imports
@@ -178,6 +180,8 @@ class Plugin:
         for definition, _ in self._operations:
             if definition.id in (f"{id}.initialize", f"{id}.finalize"):
                 raise ValueError(f"Register {definition.id}: Lifecycle Operation Names Are Reserved; Define an Async Hook Instead")
+            if definition.id in (f"{id}.{FILES_LIST}", f"{id}.{FILES_READ}"):
+                raise ValueError(f"Register {definition.id}: The Built-In File Service Reserves This Name; Choose Another")
             if definition.models is None:
                 continue
             request = definition.models[0]
@@ -189,6 +193,14 @@ class Plugin:
         for name, hooks in registrar.hooks.items():
             definition = Operation(f"{id}.{name}", Empty, Empty, VISIBILITY_PROTECTED)
             self._operations.append((cast(Operation[Message, Message], definition), _lifecycle(hooks)))
+        # Every Plugin Serves Its Files to Its Host Only.
+        files = (
+            (FILES_LIST, FilesListRequest, FilesListResponse, list_files),
+            (FILES_READ, FilesReadRequest, FilesReadResponse, read_file),
+        )
+        for suffix, request, response, serve in files:
+            definition = Operation(f"{id}.{suffix}", request, response, VISIBILITY_PROTECTED)
+            self._operations.append((cast(Operation[Message, Message], definition), cast(Handler, serve)))
         self.requires = tuple(registrar.requires)
         self.sections = tuple(registrar.sections)
         self.settings = tuple(registrar.settings)

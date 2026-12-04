@@ -185,8 +185,8 @@ class Examples(IsolatedAsyncioTestCase):
             self.addAsyncCleanup(channel.close)
             host = InstanceStub(channel)
             description = await host.Get(InstanceGetRequest(revision=1))
-            self.assertEqual(len(description.declarations.operations), 1)
-            self.assertEqual(description.declarations.operations[0].id, "example.echo")
+            operations = [operation.id for operation in description.declarations.operations]
+            self.assertEqual(operations, ["example.echo", "example.files.list", "example.files.read"])
             declarations = SettingsDeclarations.FromString(description.declarations.sections[0].payload)
             self.assertEqual(declarations.values[0].default.WhichOneof("value"), "text")
 
