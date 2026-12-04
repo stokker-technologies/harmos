@@ -174,10 +174,6 @@ impl LocalReader {
         self.offset
     }
 
-    pub(crate) fn length(&self) -> u64 {
-        self.end
-    }
-
     pub(crate) fn observation(&self) -> (u64, SystemTime) {
         (self.initial.length, self.initial.modified)
     }
@@ -207,51 +203,6 @@ impl LocalReader {
         }
         self.offset = offset;
         Ok(())
-    }
-
-    pub(crate) fn retarget(&mut self, end: u64) {
-        self.end = end;
-        self.complete = false;
-    }
-
-    pub(crate) async fn inspect(&self) -> Result<Option<(bool, u64)>> {
-        let context = self.context.clone();
-        let span = context.sync(|| tracing::debug_span!("storage.local.inspect", outcome = "cancelled"));
-        context
-            .result(span, async {
-                let path = self.path.clone();
-                let identity = Arc::clone(&self.identity);
-                {
-                    let context = crate::execution::Context::current();
-                    tokio::task::spawn_blocking(move || {
-                        context.blocking(|| {
-                            let path = path.as_ref().ok_or(Error::InvalidInput {
-                                field: "file inspection",
-                                reason: "opened source has no pathname",
-                            })?;
-                            match fs::symlink_metadata(path.as_ref()) {
-                                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-                                Err(error) => return Err(io_error("inspect path", path.as_ref(), error)),
-                                Ok(metadata) if !metadata.is_file() => {
-                                    return Err(Error::InvalidInput {
-                                        field: "local file",
-                                        reason: "source is not a regular file",
-                                    });
-                                }
-                                Ok(_) => {}
-                            }
-                            let path = validate_local_path(path)?;
-                            let file = fs::File::open(&path).map_err(|error| io_error("open source", &path, error))?;
-                            let length = file.metadata().map_err(|error| io_error("inspect source", &path, error))?.len();
-                            let current = same_file::Handle::from_file(file).map_err(|error| io_error("identify source", &path, error))?;
-                            Ok::<_, Error>(Some((*identity == current, length)))
-                        })
-                    })
-                }
-                .await
-                .map_err(task_error)?
-            })
-            .await
     }
 
     pub(crate) async fn check_unchanged(&self) -> Result<()> {

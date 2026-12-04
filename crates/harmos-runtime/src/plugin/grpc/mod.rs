@@ -794,6 +794,15 @@ pub(crate) fn lifecycle_operation(plugin: &str, operation: &str) -> bool {
     matches!(operation.strip_prefix(plugin), Some(".initialize" | ".finalize"))
 }
 
+/// The Built-In File Service Every Plugin Serves; Each Entry Has Its Own Provider.
+pub(crate) fn file_service_operation(plugin: &str, operation: &str) -> bool {
+    use harmos_protocol::source::{FILES_LIST, FILES_READ};
+    operation
+        .strip_prefix(plugin)
+        .and_then(|suffix| suffix.strip_prefix('.'))
+        .is_some_and(|suffix| suffix == FILES_LIST || suffix == FILES_READ)
+}
+
 async fn describe(mut client: InstanceClient<Channel>) -> Result<InstanceGetResponse, Error> {
     client
         .get(InstanceGetRequest {

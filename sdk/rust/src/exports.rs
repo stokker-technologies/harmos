@@ -31,6 +31,9 @@ pub use crate::wire::shared::SettingDeclaration;
 pub use crate::wire::shared::SettingValue;
 pub use crate::wire::shared::SettingValues;
 pub use crate::wire::shared::SettingsDeclarations;
+pub use crate::wire::shared::Source;
+pub use crate::wire::shared::SourceFile;
+pub use crate::wire::shared::SshLocation;
 pub use crate::wire::shared::StorageTransferSettings;
 pub use crate::wire::shared::StreamDeclaration;
 pub use crate::wire::shared::TransferFraming;
@@ -39,6 +42,7 @@ pub use crate::wire::shared::UploadState;
 pub use crate::wire::shared::Visibility;
 pub use crate::wire::shared::lane_declaration;
 pub use crate::wire::shared::setting_value;
+pub use crate::wire::shared::source;
 pub mod model {
     pub use crate::wire::shared::Failure;
 }

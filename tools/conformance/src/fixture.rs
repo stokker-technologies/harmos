@@ -30,6 +30,7 @@ use harmos_protocol::model::{
     Classification, Declarations, Failure, LaneDeclaration, OperationContract, Protobuf, Requirement, Section, SettingDeclaration,
     SettingValue, SettingValues, SettingsDeclarations, StreamDeclaration, Visibility, lane_declaration, setting_value,
 };
+use harmos_protocol::source::{FILES_LIST, FILES_READ};
 
 /* === Constants === */
 
@@ -373,6 +374,25 @@ pub fn declarations() -> Declarations {
         });
     }
     let mut types = crate::conformance::types();
+    // Every SDK Serves the Built-In File Service After Its Own Operations.
+    for (suffix, request, response) in [
+        (FILES_LIST, "harmos.plugin.v1.FilesListRequest", "harmos.plugin.v1.FilesListResponse"),
+        (FILES_READ, "harmos.plugin.v1.FilesReadRequest", "harmos.plugin.v1.FilesReadResponse"),
+    ] {
+        let id = format!("conformance.{suffix}");
+        let mut files = harmos_protocol::source::types(request);
+        harmos_protocol::schema::merge_message_types(&mut files, harmos_protocol::source::types(response))
+            .expect("file service types merge");
+        operations.push(OperationContract {
+            fingerprint: harmos_protocol::schema::fingerprint(&id, &files, request, response).expect("file service schema resolves"),
+            id,
+            request: request.into(),
+            response: response.into(),
+            visibility: Visibility::Protected as i32,
+            ..Default::default()
+        });
+        harmos_protocol::schema::merge_message_types(&mut types, files).expect("file service types merge");
+    }
     for file in host_types().file {
         if !types.file.iter().any(|existing| existing.name == file.name) {
             types.file.push(file);

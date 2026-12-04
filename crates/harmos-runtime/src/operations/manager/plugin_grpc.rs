@@ -30,6 +30,7 @@ use harmos_operations::clock::WindDown;
 use harmos_protocol::host::InvocationsCreateRequest;
 use harmos_protocol::model;
 use harmos_protocol::plugin::ChildRequest;
+use harmos_protocol::source::{FILES_LIST, FILES_READ};
 
 /* === Constants === */
 
@@ -170,6 +171,37 @@ impl Drop for GrpcAdmission {
 }
 
 impl Manager {
+    /// The Entry Serving a Plugin's Built-In File Operation: `plugin` Names Its Entry, or the Plugin When One Entry Serves It.
+    pub(in crate::operations) fn file_service_entry(&self, plugin: &str, suffix: &str) -> Result<Arc<Entry>> {
+        let state = self.registry.state.lock().expect("operation registry lock is healthy");
+        if state.closing || !self.instances.is_accepting() {
+            return Err(Error::Closing { domain: "operations" });
+        }
+        let serving = |entry: &&Arc<Entry>| {
+            entry.active.load(Ordering::Acquire)
+                && entry.binding.downcast_ref::<Binding>().is_some_and(|binding| {
+                    binding.contract.id.strip_prefix(&binding.caller.description.id).and_then(|rest| rest.strip_prefix('.')) == Some(suffix)
+                })
+        };
+        let providers = state.entries.values().flat_map(|providers| providers.values()).filter(serving).collect::<Vec<_>>();
+        let owned = providers.iter().filter(|entry| entry.owner.as_str() == plugin).collect::<Vec<_>>();
+        let named = providers
+            .iter()
+            .filter(|entry| entry.binding.downcast_ref::<Binding>().is_some_and(|binding| binding.caller.description.id == plugin))
+            .collect::<Vec<_>>();
+        match (owned.as_slice(), named.as_slice()) {
+            ([entry], _) | ([], [entry]) => Ok(Arc::clone(entry)),
+            ([], []) => Err(Error::NotRegistered {
+                domain: "plugin file service",
+                name: format!("{plugin}: load the plugin with an SDK that serves the built-in file service"),
+            }),
+            _ => Err(Error::InvalidInput {
+                field: "plugin file service",
+                reason: "several entries serve this plugin; name the calling entry",
+            }),
+        }
+    }
+
     pub(crate) fn register_grpc_clock(&self) -> Result<()> {
         let mut entries = Vec::new();
         use harmos_operations::execution::operations::OperationFactory;
@@ -281,6 +313,19 @@ impl Manager {
             {
                 return Err(grpc::Error::Invalid(format!(
                     "Admit {}: Declare a Protected Lifecycle Operation with Empty Messages and No Replay",
+                    contract.id
+                )));
+            }
+            let messages = match contract.id.strip_prefix(&activation.description.id).and_then(|rest| rest.strip_prefix('.')) {
+                Some(FILES_LIST) => Some(("harmos.plugin.v1.FilesListRequest", "harmos.plugin.v1.FilesListResponse")),
+                Some(FILES_READ) => Some(("harmos.plugin.v1.FilesReadRequest", "harmos.plugin.v1.FilesReadResponse")),
+                _ => None,
+            };
+            if messages.is_some_and(|expected| {
+                expected != (contract.request.as_str(), contract.response.as_str()) || contract.visibility() != model::Visibility::Protected
+            }) {
+                return Err(grpc::Error::Invalid(format!(
+                    "Admit {}: Serve the Built-In File Service as a Protected Operation With Its Protocol Messages",
                     contract.id
                 )));
             }

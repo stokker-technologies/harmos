@@ -154,6 +154,12 @@ impl Manager {
         self.submit_encoded(operation, payload)?.await
     }
 
+    /// Call a Plugin Entry's Built-In File Service as the Host.
+    pub(crate) async fn call_file_service(&self, plugin: &str, suffix: &str, payload: Vec<u8>) -> Result<Vec<u8>> {
+        let entry = self.file_service_entry(plugin, suffix)?;
+        self.dispatch_encoded(entry, payload, Source::Host, None, self.clock().now(), EncodedOptions::default())?.await
+    }
+
     pub(super) fn submit_encoded_as(
         &self, operation: &str, payload: Vec<u8>, source: Source, parent: Option<Parent<'_>>,
     ) -> Result<EncodedInvocation> {

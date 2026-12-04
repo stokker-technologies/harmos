@@ -274,7 +274,7 @@ pub(crate) async fn run(
             sdk_version: env!("CARGO_PKG_VERSION").into(),
             message_bytes: message_bytes as u64,
         },
-        operations: plugin.operations.into_iter().map(|operation| (operation.contract.id, operation.handler)).collect(),
+        operations: plugin.operations.into_iter().chain(plugin.files).map(|operation| (operation.contract.id, operation.handler)).collect(),
         streams,
         requires,
         message_bytes,

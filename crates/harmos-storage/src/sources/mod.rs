@@ -1,0 +1,348 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// Read Bytes From Plugin, Host, FTP and SSH Sources Through One Change Engine.
+
+/* === Modules === */
+
+#[cfg(feature = "ftp")]
+mod ftp;
+mod host;
+#[cfg(any(feature = "ftp", feature = "ssh"))]
+mod remote;
+#[cfg(feature = "ssh")]
+mod ssh;
+
+/* === Re-Exports === */
+
+pub use harmos_protocol::model::{Source, SourceFile, SshLocation, source::Location};
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+// Third Party Imports
+use bytes::Bytes;
+
+// Local Imports
+use crate::{BackendFailure, Error, Result, StorageFuture, StorageManager};
+
+/* === Constants === */
+
+/// Leading Bytes That Recognize a File Whose Transport Has No File Identity.
+const FINGERPRINT_BYTES: u64 = 256;
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+/// Lists and Reads Sources for the Calling Plugin; Built Once per Runtime With Credentials and Plugin Access.
+pub struct Sources {
+    storage: StorageManager,
+    #[cfg_attr(not(any(feature = "ftp", feature = "ssh")), expect(dead_code, reason = "only remote transports resolve secrets"))]
+    credentials: Arc<dyn Credentials>,
+    plugins: Arc<dyn PluginFiles>,
+    trust: Trust,
+}
+
+/// Where a File Was Read Up To: Its Identity and the Next Offset.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Cursor {
+    pub identity: Vec<u8>,
+    pub offset: u64,
+}
+
+/// New Bytes of a File, the Cursor After Them and How the File Changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chunk {
+    pub data: Bytes,
+    pub cursor: Cursor,
+    pub change: Option<Change>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Trust {
+    known_hosts: Option<PathBuf>,
+    certificates: Option<PathBuf>,
+}
+
+/// A Message Error That Names the Action.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct Failure(String);
+
+/* === Enums === */
+
+/// How a File Changed Since a Cursor; Data Restarts at Offset 0 After Truncation or Replacement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    Truncated,
+    Replaced,
+    Vanished,
+}
+
+/// A Secret the Product Resolves for a Plugin.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Credential {
+    Password(String),
+    PrivateKey(String),
+}
+
+enum Session<'a> {
+    Plugin {
+        files: &'a dyn PluginFiles,
+        plugin: &'a str,
+        chunk: u64,
+    },
+    Host(&'a StorageManager),
+    #[cfg(feature = "ftp")]
+    Ftp(ftp::Session),
+    #[cfg(feature = "ssh")]
+    Ssh(ssh::Session),
+}
+
+/* === Traits === */
+
+/// Resolves Source Secrets; the Product Scopes Them to the Calling Plugin.
+pub trait Credentials: Send + Sync {
+    fn resolve<'a>(&'a self, plugin: &'a str, secret: &'a str) -> StorageFuture<'a, Credential>;
+}
+
+/// The Built-In File Service of a Plugin, Reached Only by Its Host; `plugin` Names the Calling Plugin's Entry.
+pub trait PluginFiles: Send + Sync {
+    fn list<'a>(&'a self, plugin: &'a str, root: &'a str, globs: &'a [String]) -> StorageFuture<'a, Vec<SourceFile>>;
+    fn read<'a>(&'a self, plugin: &'a str, path: &'a str, offset: u64, length: u64) -> StorageFuture<'a, Vec<u8>>;
+}
+
+/* === Implementations === */
+
+impl Sources {
+    pub fn new(storage: StorageManager, credentials: Arc<dyn Credentials>, plugins: Arc<dyn PluginFiles>) -> Self {
+        Self {
+            storage,
+            credentials,
+            plugins,
+            trust: Trust::default(),
+        }
+    }
+
+    /// OpenSSH `known_hosts` That Authenticates SSH Servers; the Default Is `~/.ssh/known_hosts`.
+    pub fn known_hosts(mut self, path: impl Into<PathBuf>) -> Self {
+        self.trust.known_hosts = Some(path.into());
+        self
+    }
+
+    /// PEM Certificate Authorities That Authenticate FTPS Servers; FTPS Refuses Until Set.
+    pub fn certificates(mut self, path: impl Into<PathBuf>) -> Self {
+        self.trust.certificates = Some(path.into());
+        self
+    }
+
+    /// The Selected Files in Path Order; Only the Newest When the Source Asks for It.
+    pub async fn list(&self, plugin: &str, source: &Source) -> Result<Vec<SourceFile>> {
+        let (mut session, root) = self.open(plugin, source).await?;
+        let files = session.list(&root, &source.globs).await?;
+        if !source.newest {
+            return Ok(files);
+        }
+        let newest = files.into_iter().max_by(|left, right| (modified(left), &left.path).cmp(&(modified(right), &right.path)));
+        Ok(newest.into_iter().collect())
+    }
+
+    /// Up to `length` Bytes From `offset`; Fewer at the End of the File.
+    pub async fn read(&self, plugin: &str, source: &Source, file: &SourceFile, offset: u64, length: u64) -> Result<Bytes> {
+        let (mut session, root) = self.open(plugin, source).await?;
+        Ok(session.read(&join(&root, &file.path), offset, length).await?.into())
+    }
+
+    /// The Bytes Added Since `cursor`, at Most `limit`; Truncation and Replacement Restart at Offset 0.
+    pub async fn read_since(&self, plugin: &str, source: &Source, file: &SourceFile, cursor: Option<&Cursor>, limit: u64) -> Result<Chunk> {
+        let (mut session, root) = self.open(plugin, source).await?;
+        Ok(match session.since(&join(&root, &file.path), cursor, limit).await? {
+            Some((chunk, _)) => chunk,
+            None => Chunk {
+                data: Bytes::new(),
+                cursor: cursor.cloned().unwrap_or_default(),
+                change: Some(Change::Vanished),
+            },
+        })
+    }
+
+    async fn open<'a>(&'a self, plugin: &'a str, source: &'a Source) -> Result<(Session<'a>, String)> {
+        let location = source.location.as_ref().ok_or_else(|| refuse("Choose Where the Source Reads: plugin, host, ftp or ssh"))?;
+        match location {
+            Location::Plugin(root) => Ok((
+                Session::Plugin {
+                    files: self.plugins.as_ref(),
+                    plugin,
+                    chunk: self.storage.settings().transfer_chunk_bytes().get() as u64,
+                },
+                root.clone(),
+            )),
+            #[cfg(feature = "fs")]
+            Location::Host(root) => Ok((Session::Host(&self.storage), root.clone())),
+            #[cfg(feature = "ftp")]
+            Location::Ftp(url) => {
+                let (session, root) = ftp::Session::connect(url, self.credential(plugin, source).await?, &self.trust).await?;
+                Ok((Session::Ftp(session), root))
+            }
+            #[cfg(feature = "ssh")]
+            Location::Ssh(location) => {
+                let session = ssh::Session::connect(&location.host, self.credential(plugin, source).await?, &self.trust).await?;
+                Ok((Session::Ssh(session), location.path.clone()))
+            }
+            #[cfg(not(feature = "fs"))]
+            Location::Host(_) => Err(unsupported("Host", "fs")),
+            #[cfg(not(feature = "ftp"))]
+            Location::Ftp(_) => Err(unsupported("FTP", "ftp")),
+            #[cfg(not(feature = "ssh"))]
+            Location::Ssh(_) => Err(unsupported("SSH", "ssh")),
+        }
+    }
+
+    #[cfg(any(feature = "ftp", feature = "ssh"))]
+    async fn credential(&self, plugin: &str, source: &Source) -> Result<Option<Credential>> {
+        if source.secret.is_empty() {
+            return Ok(None);
+        }
+        self.credentials.resolve(plugin, &source.secret).await.map(Some)
+    }
+}
+
+impl Session<'_> {
+    async fn list(&mut self, root: &str, globs: &[String]) -> Result<Vec<SourceFile>> {
+        let mut files = match self {
+            Self::Plugin { files, plugin, .. } => files.list(plugin, root, globs).await?,
+            Self::Host(storage) => host::list(storage, root, globs).await?,
+            #[cfg(feature = "ftp")]
+            Self::Ftp(session) => remote::select(session, root, globs).await?,
+            #[cfg(feature = "ssh")]
+            Self::Ssh(session) => remote::select(session, root, globs).await?,
+        };
+        files.sort_by(|left, right| left.path.cmp(&right.path));
+        Ok(files)
+    }
+
+    /// The One Change Detector: New Bytes Since `cursor` and the File's Size, or None When It Vanished.
+    async fn since(&mut self, path: &str, cursor: Option<&Cursor>, limit: u64) -> Result<Option<(Chunk, u64)>> {
+        let Some(current) = self.list(path, &[]).await?.pop() else { return Ok(None) };
+        let mut identity = current.identity;
+        if identity.is_empty() {
+            identity = self.read(path, 0, FINGERPRINT_BYTES.min(current.size)).await?;
+        }
+        let (offset, change) = match cursor {
+            None => (0, None),
+            Some(cursor) if !agree(&cursor.identity, &identity) => (0, Some(Change::Replaced)),
+            Some(cursor) if current.size < cursor.offset => (0, Some(Change::Truncated)),
+            Some(cursor) => (cursor.offset, None),
+        };
+        let length = (current.size - offset).min(limit);
+        let data = if length == 0 { Vec::new() } else { self.read(path, offset, length).await? };
+        let cursor = Cursor {
+            identity,
+            offset: offset + data.len() as u64,
+        };
+        Ok(Some((Chunk { data: data.into(), cursor, change }, current.size)))
+    }
+
+    async fn read(&mut self, path: &str, offset: u64, length: u64) -> Result<Vec<u8>> {
+        match self {
+            // Plugin Replies Stay Within One Transfer Chunk.
+            Self::Plugin { files, plugin, chunk } => {
+                let mut data = Vec::new();
+                while (data.len() as u64) < length {
+                    let remaining = length - data.len() as u64;
+                    let bytes = files.read(plugin, path, offset + data.len() as u64, remaining.min(*chunk)).await?;
+                    if bytes.is_empty() {
+                        break;
+                    }
+                    data.extend_from_slice(&bytes);
+                }
+                Ok(data)
+            }
+            Self::Host(storage) => host::read(storage, path, offset, length).await,
+            #[cfg(feature = "ftp")]
+            Self::Ftp(session) => session.read(path, offset, length).await,
+            #[cfg(feature = "ssh")]
+            Self::Ssh(session) => session.read(path, offset, length).await,
+        }
+    }
+}
+
+impl fmt::Debug for Credential {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Password(_) => "Password(..)",
+            Self::PrivateKey(_) => "PrivateKey(..)",
+        })
+    }
+}
+
+/* === Public Functions === */
+
+/// Follow a Local Path on the Host Transport's Change Detector.
+pub(crate) async fn follow_local(
+    storage: &StorageManager, path: &str, cursor: Option<&Cursor>, limit: u64,
+) -> Result<Option<(Chunk, u64)>> {
+    Session::Host(storage).since(path, cursor, limit).await
+}
+
+/* === Private Functions === */
+
+/// Identities Agree When One Is a Prefix of the Other: Fingerprints Grow With Their File.
+fn agree(left: &[u8], right: &[u8]) -> bool {
+    let shared = left.len().min(right.len());
+    left[..shared] == right[..shared]
+}
+
+fn join(root: &str, path: &str) -> String {
+    if path.is_empty() { root.to_owned() } else { format!("{}/{path}", root.trim_end_matches(['/', '\\'])) }
+}
+
+fn modified(file: &SourceFile) -> Option<(i64, i32)> {
+    file.modified.map(|time| (time.seconds, time.nanos))
+}
+
+fn refuse(action: impl Into<String>) -> Error {
+    Error::backend("source", BackendFailure::Permanent, Failure(action.into()))
+}
+
+#[cfg(any(feature = "ftp", feature = "ssh"))]
+fn unreachable(action: impl Into<String>) -> Error {
+    Error::backend("source", BackendFailure::Transient, Failure(action.into()))
+}
+
+#[cfg(not(all(feature = "fs", feature = "ftp", feature = "ssh")))]
+fn unsupported(kind: &str, feature: &str) -> Error {
+    let action = format!("Read {kind} Sources: Enable the `{feature}` Feature of harmos-storage");
+    Error::backend("source", BackendFailure::Unsupported, Failure(action))
+}
+
+/* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fingerprints_agree_while_the_file_grows() {
+        assert!(agree(b"head", b"head and tail"));
+        assert!(agree(b"", b"anything"));
+        assert!(!agree(b"head", b"heap and tail"));
+        assert_eq!(
+            (join("/logs/", "a/b.log"), join("C:\\logs\\", "b.log"), join("/logs", "")),
+            ("/logs/a/b.log".into(), "C:\\logs/b.log".into(), "/logs".into())
+        );
+    }
+}

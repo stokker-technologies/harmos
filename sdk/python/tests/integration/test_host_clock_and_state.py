@@ -88,7 +88,13 @@ class HostClockAndState(IsolatedAsyncioTestCase):
         declarations = plugin.declarations()
         self.assertEqual(
             {operation.id for operation in declarations.operations},
-            {"conformance.author.wait", "conformance.author.state", "conformance.finalize"},
+            {
+                "conformance.author.wait",
+                "conformance.author.state",
+                "conformance.finalize",
+                "conformance.files.list",
+                "conformance.files.read",
+            },
         )
         self.assertEqual(len(declarations.sections), 1)
         self.assertEqual(author.calls, 0)
