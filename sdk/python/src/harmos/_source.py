@@ -115,6 +115,7 @@ def _select(root: Path, globs: list[str]) -> list[SourceFile]:
         file = _file(root, "")
         return [] if file is None else [file]
     recursive = any("/" in glob or "**" in glob for glob in globs)
+    patterns = [alternative for glob in globs for alternative in _alternatives(glob)]
     files = []
     directories = [""]
     while directories:
@@ -128,11 +129,21 @@ def _select(root: Path, globs: list[str]) -> list[SourceFile]:
             if entry.is_dir(follow_symlinks=False) and not entry.is_junction():
                 if recursive:
                     directories.append(path)
-            elif entry.is_file(follow_symlinks=False) and any(PurePosixPath(path).full_match(glob) for glob in globs):
+            elif entry.is_file(follow_symlinks=False) and any(PurePosixPath(path).full_match(pattern) for pattern in patterns):
                 file = _file(Path(entry.path), path)
                 if file is not None:
                     files.append(file)
     return sorted(files, key=lambda file: file.path)
+
+
+def _alternatives(glob: str) -> list[str]:
+    # Expand `{a,b}` the Way globset Does, Since full_match Has No Alternation.
+    start = glob.find("{")
+    end = glob.find("}", start)
+    if start < 0 or end < 0:
+        return [glob]
+    options = glob[start + 1 : end].split(",")
+    return [expanded for option in options for expanded in _alternatives(glob[:start] + option + glob[end + 1 :])]
 
 
 def _file(path: Path, relative: str) -> SourceFile | None:

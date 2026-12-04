@@ -81,8 +81,9 @@ impl Session {
             None => connection.authenticate_none(user.as_str()).await,
             Some(Credential::Password(password)) => connection.authenticate_password(user.as_str(), password).await,
             Some(Credential::PrivateKey(text)) => {
-                let key = russh::keys::decode_secret_key(&text, None)
-                    .map_err(|error| refuse(format!("Read the SSH Private Key for {server}: {error}; Store an Unencrypted OpenSSH Key")))?;
+                let key = russh::keys::decode_secret_key(&text, None).map_err(|error| {
+                    refuse(format!("Read the SSH Private Key for {server}: {error}; Store an Unencrypted Ed25519 or ECDSA OpenSSH Key"))
+                })?;
                 let hash = connection.best_supported_rsa_hash().await.ok().flatten().flatten();
                 connection.authenticate_publickey(user.as_str(), PrivateKeyWithHashAlg::new(Arc::new(key), hash)).await
             }

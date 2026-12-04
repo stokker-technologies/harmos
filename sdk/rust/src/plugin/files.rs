@@ -172,6 +172,7 @@ mod tests {
         assert_eq!(paths(&["*.log"]), ["a.log"]);
         assert_eq!(paths(&["**/*.log"]), ["a.log", "nested/b.log", "nested/deeper/c.log"]);
         assert_eq!(paths(&["nested/*.log", "*.txt"]), ["nested/b.log", "notes.txt"]);
+        assert_eq!(paths(&["*.{log,txt}"]), ["a.log", "notes.txt"]);
         assert!(paths(&["A.log"]).is_empty());
         let file = select(&root.path().join("a.log"), &[]).unwrap().remove(0);
         assert_eq!((file.path.as_str(), file.size, file.identity.len()), ("", 5, 16));

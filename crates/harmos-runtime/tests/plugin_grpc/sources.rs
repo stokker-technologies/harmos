@@ -40,7 +40,7 @@ use harmos_runtime::storage::sources::{Credential, Credentials, Source};
 
 /* === Structs === */
 
-struct NoSecrets;
+pub(crate) struct NoSecrets;
 
 /* === Enums === */
 

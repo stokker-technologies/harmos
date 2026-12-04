@@ -74,6 +74,7 @@ class Files(IsolatedAsyncioTestCase):
         self.assertEqual(await paths("**/*.json"), ["Data.json", "a.json", "data/deeper/b.json"])
         self.assertEqual(await paths("data/**/sample.*"), ["data/deeper/sample.txt", "data/sample.bin"])
         self.assertEqual(await paths("data.json", "**/a.json/extra"), [])
+        self.assertEqual(await paths("data/**/*.{bin,txt}"), ["data/deeper/sample.txt", "data/sample.bin"])
 
         # Without Globs the Root Is One File With Its Size, Time and Identity
         payload = await call("reader.files.list", FilesListRequest(root=str(root / "a.json")))
