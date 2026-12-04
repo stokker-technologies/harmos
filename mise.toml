@@ -287,7 +287,7 @@ hide = true
 description = "Lint Rust over Every Product and Tests Selection"
 usage = 'flag "--extended"'
 run = [
-  "uv run --locked --no-sync --project tools/python python -m harmos_tools.build.cargo -- --locked --workspace --lib --bins --tests --profile test --features harmos/wasm,harmos-runtime/plugin-guest,harmos-packaging/generate-python",
+  "uv run --locked --no-sync --project tools/python python -m harmos_tools.build.cargo -- --locked --workspace --lib --bins --tests --profile test --features harmos/wasm,harmos-runtime/plugin-guest,harmos-runtime/ssh,harmos-packaging/generate-python",
   "uv run --locked --no-sync --project tools/python python -m harmos_tools.build.cargo -- --locked --profile dev --manifest-path examples/schematic/Cargo.toml -p schematic-cli -p schematic-sidecar",
   "uv run --locked --no-sync --project tools/python python -m harmos_tools.build.cargo -- --locked --profile dev --manifest-path examples/schematic/Cargo.toml -p schematic-guest --target wasm32-unknown-unknown",
   "uv run --locked --no-sync --project tools/python python -m harmos_tools.build.cargo -- --locked --profile test --manifest-path sdk/rust/tests/fixtures/sandbox/Cargo.toml -p harmos-sandbox-guest --target wasm32-unknown-unknown",
@@ -355,7 +355,7 @@ hide = true
 description = "Build the Shared Test Archive and Fixtures"
 usage = 'flag "--profile <profile>" default="dev"'
 run = [
-  "uv run --locked --no-sync --project tools/python python -m harmos_tools.build.rust.tests --profile {{usage.profile}} --features harmos/wasm,harmos-runtime/plugin-guest,harmos-packaging/generate-python",
+  "uv run --locked --no-sync --project tools/python python -m harmos_tools.build.rust.tests --profile {{usage.profile}} --features harmos/wasm,harmos-runtime/plugin-guest,harmos-runtime/ssh,harmos-packaging/generate-python",
 ]
 
 [tasks."test:tooling"]
