@@ -118,7 +118,7 @@ std::optional<::harmos::SourceFile> row(const fs::path &path, std::string relati
 }
 
 // Globs Match Slash-Relative Paths as globset Does; Links Are Never Followed and a Missing Root Selects Nothing.
-FilesListResponse list(harmos::plugin::Context &, FilesListRequest request) {
+FilesListResponse list_files(harmos::plugin::Context &, FilesListRequest request) {
   FilesListResponse response;
   const auto root = local(request.root());
   if (request.globs().empty()) {
@@ -166,7 +166,7 @@ FilesListResponse list(harmos::plugin::Context &, FilesListRequest request) {
 }
 
 // Up to the Requested Length From the Offset; Fewer at the End of the File.
-FilesReadResponse read(harmos::plugin::Context &, FilesReadRequest request) {
+FilesReadResponse read_file(harmos::plugin::Context &, FilesReadRequest request) {
   const auto path = local(request.path());
   std::ifstream stream(path, std::ios::binary);
   if (!stream)
@@ -187,8 +187,8 @@ FilesReadResponse read(harmos::plugin::Context &, FilesReadRequest request) {
 
 std::vector<harmos::plugin::detail::OperationDefinition> harmos::plugin::Plugin::files() const {
   return {
-      Operation<FilesListRequest, FilesListResponse>(id_ + ".files.list", VISIBILITY_PROTECTED, list).definition,
-      Operation<FilesReadRequest, FilesReadResponse>(id_ + ".files.read", VISIBILITY_PROTECTED, read).definition,
+      Operation<FilesListRequest, FilesListResponse>(id_ + ".files.list", VISIBILITY_PROTECTED, list_files).definition,
+      Operation<FilesReadRequest, FilesReadResponse>(id_ + ".files.read", VISIBILITY_PROTECTED, read_file).definition,
   };
 }
 
