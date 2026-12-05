@@ -47,9 +47,7 @@ using harmos::plugin::v1::InstanceInvokeRequest;
 using harmos::plugin::v1::InstanceInvokeResponse;
 using harmos::plugin::v1::InstanceStopRequest;
 using harmos::plugin::v1::InstanceStopResponse;
-using std::async;
 using std::atomic;
-using std::launch;
 using std::ostringstream;
 using std::promise;
 using std::runtime_error;
@@ -82,19 +80,15 @@ TEST_CASE("Starting an Addressable Listener Writes No Output") {
   REQUIRE(output.str().empty());
 }
 
-TEST_CASE("An Owned Listener Drains Invocations and Restarts") {
-  // Gate the Handler With Events, Including a Once-Only Cleanup Observation.
+TEST_CASE("An Owned Listener Ends Accepted Calls and Restarts") {
+  // Close Joins Every Handler, So the Held Invocation Wakes Only on the Cancellation Close Delivers.
   promise<void> entered;
-  promise<void> release;
-  promise<void> cleanup_entered;
-  const auto released = release.get_future().share();
-  atomic<bool> settled = false;
-  atomic<bool> close_returned = false;
   atomic<int> stopped = 0;
-  Operation<Value, Value> echo("example.echo", harmos::VISIBILITY_PUBLIC, [&](Context &, Value request) {
+  atomic<int> stopped_when_ended = -1;
+  Operation<Value, Value> echo("example.echo", harmos::VISIBILITY_PUBLIC, [&](Context &context, Value request) {
     entered.set_value();
-    released.wait();
-    settled = true;
+    context.cancelled();
+    stopped_when_ended = stopped.load();
     return request;
   });
   Plugin plugin("example", "1.0.0");
@@ -104,7 +98,6 @@ TEST_CASE("An Owned Listener Drains Invocations and Restarts") {
       })
       .on_stop([&] {
         ++stopped;
-        cleanup_entered.set_value();
       });
 
   // Bind Port Zero and Invoke Through the Reported Concrete Address.
@@ -123,31 +116,17 @@ TEST_CASE("An Owned Listener Drains Invocations and Restarts") {
   request.set_value("hello");
   opening.mutable_request()->set_payload(request.SerializeAsString());
   REQUIRE(call->Write(opening));
-  REQUIRE(call->WritesDone());
   entered.get_future().get();
 
-  // Request Close While the Invocation Is Still Accepted, Then Let It Settle.
-  auto closed = async(launch::async, [&] {
-    listener.close();
-    close_returned = true;
-  });
-  cleanup_entered.get_future().get();
-  REQUIRE_FALSE(settled);
-  REQUIRE_FALSE(close_returned);
-  release.set_value();
-  InstanceInvokeResponse frame;
-  REQUIRE(call->Read(&frame));
-  REQUIRE(frame.has_response());
-  REQUIRE(frame.response().has_payload());
-  Value response;
-  REQUIRE(response.ParseFromString(frame.response().payload()));
-  REQUIRE(response.value() == "hello");
-  REQUIRE_FALSE(call->Read(&frame));
-  REQUIRE(call->Finish().ok());
-  closed.get();
-  REQUIRE(settled);
-  REQUIRE(close_returned);
+  // Close Runs Stop Hooks, Then Ends the Accepted Invocation While Its Client Still Holds It Open.
+  listener.close();
   REQUIRE(stopped == 1);
+  REQUIRE(stopped_when_ended == 1);
+  InstanceInvokeResponse frame;
+  REQUIRE_FALSE(call->Read(&frame));
+  const auto ended = call->Finish();
+  INFO("Ended Invocation: " << ended.error_code() << ": " << ended.error_message());
+  REQUIRE_FALSE(ended.ok());
 
   // Repeated Close Is a No-Op and a Closed Listener Refuses Connections.
   listener.close();
