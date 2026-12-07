@@ -17,6 +17,7 @@ mod metadata;
 
 /* === Re-Exports === */
 
+pub(crate) use archive::STAGING_PREFIX;
 pub use archive::validate_path;
 pub use error::Error;
 pub use guest::{GUEST_METADATA_SECTION, guest_registration};

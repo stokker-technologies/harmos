@@ -204,6 +204,7 @@ impl Actor {
                 "configure capacity for the persisted entries and replay receipts",
             ));
         }
+        super::content::sweep(&registry, &settings);
         let mut entries = registry.values()?;
         for (name, entry) in &mut entries {
             entry.process = None;
@@ -289,22 +290,28 @@ impl Actor {
                     }
                 }
                 Command::Replace(request, reply) => {
-                    let _ = reply.send(self.replace(request).await);
+                    let name = request.name.clone();
+                    let _ = reply.send(attributed(&name, self.replace(request).await));
                 }
                 Command::SettingsSet(request, reply) => {
-                    let _ = reply.send(self.settings_set(request).await);
+                    let name = request.name.clone();
+                    let _ = reply.send(attributed(&name, self.settings_set(request).await));
                 }
                 Command::Create(request, reply) => {
-                    let _ = reply.send(self.create(*request).await);
+                    let name = request.name.clone();
+                    let _ = reply.send(attributed(&name, self.create(*request).await));
                 }
                 Command::Set(request, reply) => {
-                    let _ = reply.send(self.set(request).await);
+                    let name = request.name.clone();
+                    let _ = reply.send(attributed(&name, self.set(request).await));
                 }
                 Command::Delete(request, reply) => {
-                    let _ = reply.send(self.delete(request).await);
+                    let name = request.name.clone();
+                    let _ = reply.send(attributed(&name, self.delete(request).await));
                 }
                 Command::Restart(request, reply) => {
-                    let _ = reply.send(self.restart(request).await);
+                    let name = request.name.clone();
+                    let _ = reply.send(attributed(&name, self.restart(request).await));
                 }
                 Command::StateKey(..)
                 | Command::Activation(..)
@@ -771,19 +778,43 @@ impl Actor {
         } else {
             self.stop(&entry.name).await?;
         }
-        self.commit(
-            registry,
-            PluginChange {
-                kind: Some(host::plugin_change::Kind::Deleted(entry.name.clone())),
-            },
-        )
-        .await?;
+        // The Installation Leaves Before the Entry: a Folder Still in Use Keeps Both, and the Entry Serves Again.
+        let retired = match saved.executable.as_deref().map(|executable| super::content::retire(&entry.name, executable, &self.settings)) {
+            Some(Err(error)) => return Err(self.revive(entry, error).await),
+            Some(Ok(retired)) => retired,
+            None => None,
+        };
+        let deleted = PluginChange {
+            kind: Some(host::plugin_change::Kind::Deleted(entry.name.clone())),
+        };
+        if let Err(error) = self.commit(registry, deleted).await {
+            let error = match retired.map_or(Ok(()), super::content::Retired::restore) {
+                Ok(()) => error,
+                Err(restore) => problem("Delete Plugin", format!("{error}; restoring its installation also failed: {restore}")),
+            };
+            return Err(self.revive(entry, error).await);
+        }
         let key = format!("{}{}", super::state_prefix(&self.settings.namespace), saved.state_key);
         self.states.retire(key).await?;
-        if let Some(executable) = saved.executable {
-            super::content::remove(&executable, &self.settings)?;
+        if let Some(retired) = retired {
+            retired.purge();
         }
         Ok(response)
+    }
+
+    /// Serve an Entry Again After Its Delete Stopped It and Then Failed.
+    async fn revive(&mut self, entry: PluginEntry, error: Error) -> Error {
+        if !entry.value.as_ref().is_some_and(|value| value.enabled) {
+            return error;
+        }
+        let restart = PluginsRestartRequest {
+            name: entry.name,
+            expected_revision: entry.revision,
+        };
+        match self.restart(restart).await {
+            Ok(_) => error,
+            Err(restart) => problem("Delete Plugin", format!("{error}; restarting the plugin also failed: {restart}")),
+        }
     }
 
     fn start(&mut self, name: &str) {
@@ -1024,6 +1055,16 @@ impl Actor {
 
 pub(super) fn is_guest(entry: &PluginEntry) -> bool {
     matches!(entry.placement.as_ref().and_then(|placement| placement.kind.as_ref()), Some(host::plugin_placement::Kind::Guest(_)))
+}
+
+/// A Failed Mutation Names the Entry It Was For.
+fn attributed<T>(name: &str, result: Result<T, Error>) -> Result<T, Error> {
+    result.map_err(|mut error| {
+        if error.0.plugin.is_empty() {
+            error.0.plugin = name.to_owned();
+        }
+        error
+    })
 }
 
 fn missing() -> Error {
