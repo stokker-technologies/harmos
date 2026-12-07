@@ -15,6 +15,7 @@
 import asyncio
 import os
 import stat
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 from typing import Self
 
@@ -38,13 +39,16 @@ from ._generated.proto.plugin.v1.files_pb2 import FilesListRequest, FilesListRes
 FILES_LIST = "files.list"
 FILES_READ = "files.read"
 
+# Excludes Only Narrow What Includes Select.
+EXCLUDE_WITHOUT_INCLUDE = "Exclude Source Files: Add an Include Glob for the Excludes to Narrow"
+
 # === Types === #
 
 # === Classes === #
 
 
 class Source:
-    """A Root on the Plugin's or Host's Machine, an FTP or SSH Server, and the Globs That Select Files Under It."""
+    """A Root on the Plugin's or Host's Machine, an FTP or SSH Server, and the Globs That Include and Exclude Files Under It."""
 
     __slots__ = ("_message",)
 
@@ -52,27 +56,31 @@ class Source:
         self._message = message
 
     @classmethod
-    def plugin(cls, path: str, *globs: str) -> Self:
-        """An Absolute Path on the Calling Plugin's Machine; Without Globs the Path Is One File."""
-        return cls(SourceMessage(plugin=path, globs=globs))
+    def plugin(cls, path: str, *, include: Iterable[str] = (), exclude: Iterable[str] = ()) -> Self:
+        """An Absolute Path on the Calling Plugin's Machine; Without Includes the Path Is One File."""
+        include, exclude = _globs(include, exclude)
+        return cls(SourceMessage(plugin=path, include=include, exclude=exclude))
 
     @classmethod
-    def host(cls, path: str, *globs: str) -> Self:
-        """An Absolute Path on the Host's Machine; Without Globs the Path Is One File."""
-        return cls(SourceMessage(host=path, globs=globs))
+    def host(cls, path: str, *, include: Iterable[str] = (), exclude: Iterable[str] = ()) -> Self:
+        """An Absolute Path on the Host's Machine; Without Includes the Path Is One File."""
+        include, exclude = _globs(include, exclude)
+        return cls(SourceMessage(host=path, include=include, exclude=exclude))
 
     @classmethod
-    def ftp(cls, url: str, *globs: str, secret: str | None = None) -> Self:
+    def ftp(cls, url: str, *, include: Iterable[str] = (), exclude: Iterable[str] = (), secret: str | None = None) -> Self:
         """An ftp:// or ftps:// URL With the User Name in It; the Product Resolves the Secret."""
-        return cls(SourceMessage(ftp=url, globs=globs, secret=secret or ""))
+        include, exclude = _globs(include, exclude)
+        return cls(SourceMessage(ftp=url, include=include, exclude=exclude, secret=secret or ""))
 
     @classmethod
-    def ssh(cls, host: str, path: str, *globs: str, secret: str | None = None) -> Self:
+    def ssh(cls, host: str, path: str, *, include: Iterable[str] = (), exclude: Iterable[str] = (), secret: str | None = None) -> Self:
         """`user@host` or `user@host:port` and an Absolute Path; the Product Resolves the Secret; Hosts Read It When Built With `ssh`."""
-        return cls(SourceMessage(ssh=SshLocation(host=host, path=path), globs=globs, secret=secret or ""))
+        include, exclude = _globs(include, exclude)
+        return cls(SourceMessage(ssh=SshLocation(host=host, path=path), include=include, exclude=exclude, secret=secret or ""))
 
     def newest(self) -> Self:
-        """The Same Source Keeping Only the Newest Selected File, Chosen Again on Every Listing."""
+        """The Same Source Keeping Only the Newest File of Each Include, Chosen After Excludes on Every Listing."""
         message = self.message
         message.newest = True
         return type(self)(message)
@@ -99,7 +107,8 @@ class Source:
 
 async def list_files(_: object, request: FilesListRequest) -> FilesListResponse:
     """Select Files Under a Root; Globs Match Slash-Relative Paths and Links Are Never Followed."""
-    return FilesListResponse(files=await asyncio.to_thread(_select, Path(request.root), list(request.globs)))
+    files = await asyncio.to_thread(_select, Path(request.root), list(request.include), list(request.exclude), request.newest)
+    return FilesListResponse(files=files)
 
 
 async def read_file(_: object, request: FilesReadRequest) -> FilesReadResponse:
@@ -110,12 +119,26 @@ async def read_file(_: object, request: FilesReadRequest) -> FilesReadResponse:
 # === Private Functions === #
 
 
-def _select(root: Path, globs: list[str]) -> list[SourceFile]:
-    if not globs:
+def _globs(include: Iterable[str], exclude: Iterable[str]) -> tuple[list[str], list[str]]:
+    # A Bare String Would Select by Its Characters.
+    if isinstance(include, str) or isinstance(exclude, str):
+        raise TypeError('Pass Source Globs as a Sequence: include=("*.log",)')
+    include, exclude = list(include), list(exclude)
+    if exclude and not include:
+        raise ValueError(EXCLUDE_WITHOUT_INCLUDE)
+    return include, exclude
+
+
+def _select(root: Path, include: list[str], exclude: list[str], newest: bool) -> list[SourceFile]:
+    # Mirrors harmos_protocol::source::Selection: Any Include Selects, Any Exclude Wins, Newest per Include.
+    if not include:
+        if exclude:
+            raise ValueError(EXCLUDE_WITHOUT_INCLUDE)
         file = _file(root, "")
         return [] if file is None else [file]
-    recursive = any("/" in glob or "**" in glob for glob in globs)
-    patterns = [alternative for glob in globs for alternative in _alternatives(glob)]
+    recursive = any("/" in glob or "**" in glob for glob in include)
+    includes = [_alternatives(glob) for glob in include]
+    excludes = [alternative for glob in exclude for alternative in _alternatives(glob)]
     files = []
     directories = [""]
     while directories:
@@ -129,11 +152,26 @@ def _select(root: Path, globs: list[str]) -> list[SourceFile]:
             if entry.is_dir(follow_symlinks=False) and not entry.is_junction():
                 if recursive:
                     directories.append(path)
-            elif entry.is_file(follow_symlinks=False) and any(PurePosixPath(path).full_match(pattern) for pattern in patterns):
+            elif (
+                entry.is_file(follow_symlinks=False)
+                and any(_matches(path, patterns) for patterns in includes)
+                and not _matches(path, excludes)
+            ):
                 file = _file(Path(entry.path), path)
                 if file is not None:
                     files.append(file)
+    if newest:
+        kept = set()
+        for patterns in includes:
+            matching = [file for file in files if _matches(file.path, patterns)]
+            if matching:
+                kept.add(max(matching, key=lambda file: (file.modified.ToNanoseconds(), file.path)).path)
+        files = [file for file in files if file.path in kept]
     return sorted(files, key=lambda file: file.path)
+
+
+def _matches(path: str, patterns: list[str]) -> bool:
+    return any(PurePosixPath(path).full_match(pattern) for pattern in patterns)
 
 
 def _alternatives(glob: str) -> list[str]:

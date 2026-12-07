@@ -26,7 +26,7 @@ use prost_types::FileDescriptorSet;
 // Local Imports
 use crate::{Context, Error, Message, Result, SourceFile, Visibility, operation::Operation};
 use harmos_protocol::plugin::{FilesListRequest, FilesListResponse, FilesReadRequest, FilesReadResponse};
-use harmos_protocol::source::{FILES_LIST, FILES_READ, glob, identity, recursive, types};
+use harmos_protocol::source::{FILES_LIST, FILES_READ, Selection, identity, types};
 
 /* === Constants === */
 
@@ -71,7 +71,7 @@ pub(crate) fn operations(plugin: &str) -> Vec<Operation> {
 /* === Private Functions === */
 
 async fn list(_: &Context, request: FilesListRequest) -> Result<FilesListResponse> {
-    let files = blocking(move || select(Path::new(&request.root), &request.globs)).await?;
+    let files = blocking(move || select(&request)).await?;
     Ok(FilesListResponse { files })
 }
 
@@ -87,16 +87,13 @@ async fn read(_: &Context, request: FilesReadRequest) -> Result<FilesReadRespons
     Ok(FilesReadResponse { data })
 }
 
-/// Globs Match Slash-Relative Paths; Links Are Never Followed and a Missing Root Selects Nothing.
-fn select(root: &Path, globs: &[String]) -> io::Result<Vec<SourceFile>> {
-    if globs.is_empty() {
+/// The Files the Source Selection Chooses, Matched Before Any Is Opened; Links Are Never Followed and a Missing Root Selects Nothing.
+fn select(request: &FilesListRequest) -> io::Result<Vec<SourceFile>> {
+    let root = Path::new(&request.root);
+    let selection = Selection::new(&request.include, &request.exclude, request.newest);
+    let Some(selection) = selection.map_err(|error| io::Error::new(ErrorKind::InvalidInput, error))? else {
         return Ok(file(root, String::new())?.into_iter().collect());
-    }
-    let matchers = globs
-        .iter()
-        .map(|pattern| glob(pattern).map_err(|error| io::Error::new(ErrorKind::InvalidInput, error)))
-        .collect::<io::Result<Vec<_>>>()?;
-    let recursive = recursive(globs);
+    };
     let mut files = Vec::new();
     let mut directories = vec![String::new()];
     while let Some(directory) = directories.pop() {
@@ -116,18 +113,17 @@ fn select(root: &Path, globs: &[String]) -> io::Result<Vec<SourceFile>> {
                 format!("{directory}/{name}")
             };
             let kind = entry.file_type()?;
-            if kind.is_dir() && recursive {
+            if kind.is_dir() && selection.recursive() {
                 directories.push(path);
             } else if kind.is_file()
-                && matchers.iter().any(|matcher| matcher.is_match(&path))
+                && selection.selects(&path)
                 && let Some(file) = file(&root.join(&path), path)?
             {
                 files.push(file);
             }
         }
     }
-    files.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok(files)
+    Ok(selection.choose(files))
 }
 
 /// One Regular File's Row; Missing Paths, Directories and Links Have None.
@@ -157,25 +153,46 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> io::Result<T> + Send
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, SystemTime};
 
     #[test]
-    fn selection_matches_slash_relative_paths_without_following_links() {
+    fn listing_applies_excludes_and_newest_per_include_without_following_links() {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir_all(root.path().join("nested/deeper")).unwrap();
-        for path in ["a.log", "notes.txt", "nested/b.log", "nested/deeper/c.log"] {
+        for (path, year) in [("a.log", 2021), ("notes.txt", 2020), ("old.txt", 2019), ("nested/b.log", 2022), ("nested/deeper/c.log", 2023)]
+        {
             fs::write(root.path().join(path), path).unwrap();
+            let modified = SystemTime::UNIX_EPOCH + Duration::from_secs((year - 1970) * 365 * 86_400);
+            File::options().write(true).open(root.path().join(path)).unwrap().set_modified(modified).unwrap();
         }
-        let paths = |globs: &[&str]| {
-            let globs = globs.iter().map(|glob| glob.to_string()).collect::<Vec<_>>();
-            select(root.path(), &globs).unwrap().into_iter().map(|file| file.path).collect::<Vec<_>>()
+        let list = |root: &Path, include: &[&str], exclude: &[&str], newest: bool| {
+            let globs = |globs: &[&str]| globs.iter().map(|glob| glob.to_string()).collect();
+            let request = FilesListRequest {
+                root: root.to_str().unwrap().into(),
+                include: globs(include),
+                exclude: globs(exclude),
+                newest,
+            };
+            select(&request)
         };
-        assert_eq!(paths(&["*.log"]), ["a.log"]);
-        assert_eq!(paths(&["**/*.log"]), ["a.log", "nested/b.log", "nested/deeper/c.log"]);
-        assert_eq!(paths(&["nested/*.log", "*.txt"]), ["nested/b.log", "notes.txt"]);
-        assert_eq!(paths(&["*.{log,txt}"]), ["a.log", "notes.txt"]);
-        assert!(paths(&["A.log"]).is_empty());
-        let file = select(&root.path().join("a.log"), &[]).unwrap().remove(0);
+        let paths = |include: &[&str], exclude: &[&str], newest: bool| {
+            list(root.path(), include, exclude, newest).unwrap().into_iter().map(|file| file.path).collect::<Vec<_>>()
+        };
+        assert_eq!(paths(&["*.log"], &[], false), ["a.log"]);
+        assert_eq!(paths(&["**/*.log"], &[], false), ["a.log", "nested/b.log", "nested/deeper/c.log"]);
+        assert_eq!(paths(&["nested/*.log", "notes.txt"], &[], false), ["nested/b.log", "notes.txt"]);
+        assert_eq!(paths(&["*.{log,txt}"], &[], false), ["a.log", "notes.txt", "old.txt"]);
+        assert!(paths(&["A.log"], &[], false).is_empty());
+
+        // Excludes Win Over Includes, and Newest Keeps the Newest Non-Excluded File of Each Include
+        assert_eq!(paths(&["**/*.log"], &["nested/deeper/**"], false), ["a.log", "nested/b.log"]);
+        assert_eq!(paths(&["**/*.log", "*.txt"], &["nested/deeper/**"], true), ["nested/b.log", "notes.txt"]);
+        let refused = list(root.path(), &[], &["*.log"], false).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::InvalidInput);
+
+        // Without Includes the Root Is One File
+        let file = list(&root.path().join("a.log"), &[], &[], false).unwrap().remove(0);
         assert_eq!((file.path.as_str(), file.size, file.identity.len()), ("", 5, 16));
-        assert!(select(&root.path().join("missing"), &["*.log".into()]).unwrap().is_empty());
+        assert!(list(&root.path().join("missing"), &["*.log"], &[], false).unwrap().is_empty());
     }
 }

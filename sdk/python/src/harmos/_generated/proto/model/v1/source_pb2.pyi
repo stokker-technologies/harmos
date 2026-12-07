@@ -10,22 +10,24 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class Source(_message.Message):
-    __slots__ = ("plugin", "host", "ftp", "ssh", "globs", "newest", "secret")
+    __slots__ = ("plugin", "host", "ftp", "ssh", "include", "newest", "secret", "exclude")
     PLUGIN_FIELD_NUMBER: _ClassVar[int]
     HOST_FIELD_NUMBER: _ClassVar[int]
     FTP_FIELD_NUMBER: _ClassVar[int]
     SSH_FIELD_NUMBER: _ClassVar[int]
-    GLOBS_FIELD_NUMBER: _ClassVar[int]
+    INCLUDE_FIELD_NUMBER: _ClassVar[int]
     NEWEST_FIELD_NUMBER: _ClassVar[int]
     SECRET_FIELD_NUMBER: _ClassVar[int]
+    EXCLUDE_FIELD_NUMBER: _ClassVar[int]
     plugin: str
     host: str
     ftp: str
     ssh: SshLocation
-    globs: _containers.RepeatedScalarFieldContainer[str]
+    include: _containers.RepeatedScalarFieldContainer[str]
     newest: bool
     secret: str
-    def __init__(self, plugin: _Optional[str] = ..., host: _Optional[str] = ..., ftp: _Optional[str] = ..., ssh: _Optional[_Union[SshLocation, _Mapping]] = ..., globs: _Optional[_Iterable[str]] = ..., newest: _Optional[bool] = ..., secret: _Optional[str] = ...) -> None: ...
+    exclude: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, plugin: _Optional[str] = ..., host: _Optional[str] = ..., ftp: _Optional[str] = ..., ssh: _Optional[_Union[SshLocation, _Mapping]] = ..., include: _Optional[_Iterable[str]] = ..., newest: _Optional[bool] = ..., secret: _Optional[str] = ..., exclude: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class SshLocation(_message.Message):
     __slots__ = ("host", "path")

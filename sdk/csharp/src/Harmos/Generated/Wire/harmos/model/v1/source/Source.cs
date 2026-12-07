@@ -25,21 +25,22 @@ namespace Harmos;
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
             "ChxoYXJtb3MvbW9kZWwvdjEvc291cmNlLnByb3RvEg9oYXJtb3MubW9kZWwu",
-            "djEaH2dvb2dsZS9wcm90b2J1Zi90aW1lc3RhbXAucHJvdG8i0AEKBlNvdXJj",
+            "djEaH2dvb2dsZS9wcm90b2J1Zi90aW1lc3RhbXAucHJvdG8i7gEKBlNvdXJj",
             "ZRIYCgZwbHVnaW4YASABKAlIAFIGcGx1Z2luEhQKBGhvc3QYAiABKAlIAFIE",
             "aG9zdBISCgNmdHAYAyABKAlIAFIDZnRwEjAKA3NzaBgEIAEoCzIcLmhhcm1v",
-            "cy5tb2RlbC52MS5Tc2hMb2NhdGlvbkgAUgNzc2gSFAoFZ2xvYnMYBSADKAlS",
-            "BWdsb2JzEhYKBm5ld2VzdBgGIAEoCFIGbmV3ZXN0EhYKBnNlY3JldBgHIAEo",
-            "CVIGc2VjcmV0QgoKCGxvY2F0aW9uIjUKC1NzaExvY2F0aW9uEhIKBGhvc3QY",
-            "ASABKAlSBGhvc3QSEgoEcGF0aBgCIAEoCVIEcGF0aCKaAQoKU291cmNlRmls",
-            "ZRISCgRwYXRoGAEgASgJUgRwYXRoEhIKBHNpemUYAiABKARSBHNpemUSOwoI",
-            "bW9kaWZpZWQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSABS",
-            "CG1vZGlmaWVkiAEBEhoKCGlkZW50aXR5GAQgASgMUghpZGVudGl0eUILCglf",
-            "bW9kaWZpZWRiBnByb3RvMw=="));
+            "cy5tb2RlbC52MS5Tc2hMb2NhdGlvbkgAUgNzc2gSGAoHaW5jbHVkZRgFIAMo",
+            "CVIHaW5jbHVkZRIWCgZuZXdlc3QYBiABKAhSBm5ld2VzdBIWCgZzZWNyZXQY",
+            "ByABKAlSBnNlY3JldBIYCgdleGNsdWRlGAggAygJUgdleGNsdWRlQgoKCGxv",
+            "Y2F0aW9uIjUKC1NzaExvY2F0aW9uEhIKBGhvc3QYASABKAlSBGhvc3QSEgoE",
+            "cGF0aBgCIAEoCVIEcGF0aCKaAQoKU291cmNlRmlsZRISCgRwYXRoGAEgASgJ",
+            "UgRwYXRoEhIKBHNpemUYAiABKARSBHNpemUSOwoIbW9kaWZpZWQYAyABKAsy",
+            "Gi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSABSCG1vZGlmaWVkiAEBEhoK",
+            "CGlkZW50aXR5GAQgASgMUghpZGVudGl0eUILCglfbW9kaWZpZWRiBnByb3Rv",
+            "Mw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Source), global::Harmos.Source.Parser, new[]{ "Plugin", "Host", "Ftp", "Ssh", "Globs", "Newest", "Secret" }, new[]{ "Location" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Source), global::Harmos.Source.Parser, new[]{ "Plugin", "Host", "Ftp", "Ssh", "Include", "Newest", "Secret", "Exclude" }, new[]{ "Location" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.SshLocation), global::Harmos.SshLocation.Parser, new[]{ "Host", "Path" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.SourceFile), global::Harmos.SourceFile.Parser, new[]{ "Path", "Size", "Modified", "Identity" }, new[]{ "Modified" }, null, null, null)
           }));
@@ -83,9 +84,10 @@ namespace Harmos;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public Source(Source other) : this() {
-      globs_ = other.globs_.Clone();
+      include_ = other.include_.Clone();
       newest_ = other.newest_;
       secret_ = other.secret_;
+      exclude_ = other.exclude_.Clone();
       switch (other.LocationCase) {
         case LocationOneofCase.Plugin:
           Plugin = other.Plugin;
@@ -200,15 +202,15 @@ namespace Harmos;
       }
     }
 
-    /// <summary>Field number for the "globs" field.</summary>
-    public const int GlobsFieldNumber = 5;
-    private static readonly pb::FieldCodec<string> _repeated_globs_codec
+    /// <summary>Field number for the "include" field.</summary>
+    public const int IncludeFieldNumber = 5;
+    private static readonly pb::FieldCodec<string> _repeated_include_codec
         = pb::FieldCodec.ForString(42);
-    private readonly pbc::RepeatedField<string> globs_ = new pbc::RepeatedField<string>();
+    private readonly pbc::RepeatedField<string> include_ = new pbc::RepeatedField<string>();
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pbc::RepeatedField<string> Globs {
-      get { return globs_; }
+    public pbc::RepeatedField<string> Include {
+      get { return include_; }
     }
 
     /// <summary>Field number for the "newest" field.</summary>
@@ -233,6 +235,17 @@ namespace Harmos;
       set {
         secret_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
       }
+    }
+
+    /// <summary>Field number for the "exclude" field.</summary>
+    public const int ExcludeFieldNumber = 8;
+    private static readonly pb::FieldCodec<string> _repeated_exclude_codec
+        = pb::FieldCodec.ForString(66);
+    private readonly pbc::RepeatedField<string> exclude_ = new pbc::RepeatedField<string>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<string> Exclude {
+      get { return exclude_; }
     }
 
     private object location_;
@@ -277,9 +290,10 @@ namespace Harmos;
       if (Host != other.Host) return false;
       if (Ftp != other.Ftp) return false;
       if (!object.Equals(Ssh, other.Ssh)) return false;
-      if(!globs_.Equals(other.globs_)) return false;
+      if(!include_.Equals(other.include_)) return false;
       if (Newest != other.Newest) return false;
       if (Secret != other.Secret) return false;
+      if(!exclude_.Equals(other.exclude_)) return false;
       if (LocationCase != other.LocationCase) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -292,9 +306,10 @@ namespace Harmos;
       if (HasHost) hash ^= Host.GetHashCode();
       if (HasFtp) hash ^= Ftp.GetHashCode();
       if (locationCase_ == LocationOneofCase.Ssh) hash ^= Ssh.GetHashCode();
-      hash ^= globs_.GetHashCode();
+      hash ^= include_.GetHashCode();
       if (Newest != false) hash ^= Newest.GetHashCode();
       if (Secret.Length != 0) hash ^= Secret.GetHashCode();
+      hash ^= exclude_.GetHashCode();
       hash ^= (int) locationCase_;
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -330,7 +345,7 @@ namespace Harmos;
         output.WriteRawTag(34);
         output.WriteMessage(Ssh);
       }
-      globs_.WriteTo(output, _repeated_globs_codec);
+      include_.WriteTo(output, _repeated_include_codec);
       if (Newest != false) {
         output.WriteRawTag(48);
         output.WriteBool(Newest);
@@ -339,6 +354,7 @@ namespace Harmos;
         output.WriteRawTag(58);
         output.WriteString(Secret);
       }
+      exclude_.WriteTo(output, _repeated_exclude_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -365,7 +381,7 @@ namespace Harmos;
         output.WriteRawTag(34);
         output.WriteMessage(Ssh);
       }
-      globs_.WriteTo(ref output, _repeated_globs_codec);
+      include_.WriteTo(ref output, _repeated_include_codec);
       if (Newest != false) {
         output.WriteRawTag(48);
         output.WriteBool(Newest);
@@ -374,6 +390,7 @@ namespace Harmos;
         output.WriteRawTag(58);
         output.WriteString(Secret);
       }
+      exclude_.WriteTo(ref output, _repeated_exclude_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -396,13 +413,14 @@ namespace Harmos;
       if (locationCase_ == LocationOneofCase.Ssh) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Ssh);
       }
-      size += globs_.CalculateSize(_repeated_globs_codec);
+      size += include_.CalculateSize(_repeated_include_codec);
       if (Newest != false) {
         size += 1 + 1;
       }
       if (Secret.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Secret);
       }
+      size += exclude_.CalculateSize(_repeated_exclude_codec);
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -415,13 +433,14 @@ namespace Harmos;
       if (other == null) {
         return;
       }
-      globs_.Add(other.globs_);
+      include_.Add(other.include_);
       if (other.Newest != false) {
         Newest = other.Newest;
       }
       if (other.Secret.Length != 0) {
         Secret = other.Secret;
       }
+      exclude_.Add(other.exclude_);
       switch (other.LocationCase) {
         case LocationOneofCase.Plugin:
           Plugin = other.Plugin;
@@ -481,7 +500,7 @@ namespace Harmos;
             break;
           }
           case 42: {
-            globs_.AddEntriesFrom(input, _repeated_globs_codec);
+            include_.AddEntriesFrom(input, _repeated_include_codec);
             break;
           }
           case 48: {
@@ -490,6 +509,10 @@ namespace Harmos;
           }
           case 58: {
             Secret = input.ReadString();
+            break;
+          }
+          case 66: {
+            exclude_.AddEntriesFrom(input, _repeated_exclude_codec);
             break;
           }
         }
@@ -533,7 +556,7 @@ namespace Harmos;
             break;
           }
           case 42: {
-            globs_.AddEntriesFrom(ref input, _repeated_globs_codec);
+            include_.AddEntriesFrom(ref input, _repeated_include_codec);
             break;
           }
           case 48: {
@@ -542,6 +565,10 @@ namespace Harmos;
           }
           case 58: {
             Secret = input.ReadString();
+            break;
+          }
+          case 66: {
+            exclude_.AddEntriesFrom(ref input, _repeated_exclude_codec);
             break;
           }
         }

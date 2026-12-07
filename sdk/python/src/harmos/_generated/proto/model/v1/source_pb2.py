@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from google.protobuf import timestamp_pb2 as google_dot_protobuf_dot_timestamp__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1charmos/model/v1/source.proto\x12\x0fharmos.model.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa1\x01\n\x06Source\x12\x10\n\x06plugin\x18\x01 \x01(\tH\x00\x12\x0e\n\x04host\x18\x02 \x01(\tH\x00\x12\r\n\x03\x66tp\x18\x03 \x01(\tH\x00\x12+\n\x03ssh\x18\x04 \x01(\x0b\x32\x1c.harmos.model.v1.SshLocationH\x00\x12\r\n\x05globs\x18\x05 \x03(\t\x12\x0e\n\x06newest\x18\x06 \x01(\x08\x12\x0e\n\x06secret\x18\x07 \x01(\tB\n\n\x08location\")\n\x0bSshLocation\x12\x0c\n\x04host\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\"z\n\nSourceFile\x12\x0c\n\x04path\x18\x01 \x01(\t\x12\x0c\n\x04size\x18\x02 \x01(\x04\x12\x31\n\x08modified\x18\x03 \x01(\x0b\x32\x1a.google.protobuf.TimestampH\x00\x88\x01\x01\x12\x10\n\x08identity\x18\x04 \x01(\x0c\x42\x0b\n\t_modifiedb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1charmos/model/v1/source.proto\x12\x0fharmos.model.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb4\x01\n\x06Source\x12\x10\n\x06plugin\x18\x01 \x01(\tH\x00\x12\x0e\n\x04host\x18\x02 \x01(\tH\x00\x12\r\n\x03\x66tp\x18\x03 \x01(\tH\x00\x12+\n\x03ssh\x18\x04 \x01(\x0b\x32\x1c.harmos.model.v1.SshLocationH\x00\x12\x0f\n\x07include\x18\x05 \x03(\t\x12\x0e\n\x06newest\x18\x06 \x01(\x08\x12\x0e\n\x06secret\x18\x07 \x01(\t\x12\x0f\n\x07\x65xclude\x18\x08 \x03(\tB\n\n\x08location\")\n\x0bSshLocation\x12\x0c\n\x04host\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\"z\n\nSourceFile\x12\x0c\n\x04path\x18\x01 \x01(\t\x12\x0c\n\x04size\x18\x02 \x01(\x04\x12\x31\n\x08modified\x18\x03 \x01(\x0b\x32\x1a.google.protobuf.TimestampH\x00\x88\x01\x01\x12\x10\n\x08identity\x18\x04 \x01(\x0c\x42\x0b\n\t_modifiedb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,9 +33,9 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'harmos._generated.proto.mod
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
   _globals['_SOURCE']._serialized_start=83
-  _globals['_SOURCE']._serialized_end=244
-  _globals['_SSHLOCATION']._serialized_start=246
-  _globals['_SSHLOCATION']._serialized_end=287
-  _globals['_SOURCEFILE']._serialized_start=289
-  _globals['_SOURCEFILE']._serialized_end=411
+  _globals['_SOURCE']._serialized_end=263
+  _globals['_SSHLOCATION']._serialized_start=265
+  _globals['_SSHLOCATION']._serialized_end=306
+  _globals['_SOURCEFILE']._serialized_start=308
+  _globals['_SOURCEFILE']._serialized_end=430
 # @@protoc_insertion_point(module_scope)

@@ -29,7 +29,7 @@ public sealed class FileService
     string[] Paths(params string[] globs)
     {
       var request = new FilesListRequest { Root = root };
-      request.Globs.AddRange(globs);
+      request.Include.AddRange(globs);
       return Files.Select(request).Files.Select(file => file.Path).ToArray();
     }
     Assert.Equal(new[] { "Data.json", "a.json" }, Paths("*.json"));

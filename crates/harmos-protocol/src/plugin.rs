@@ -6,9 +6,15 @@ pub struct FilesListRequest {
     /// Absolute path on the plugin's machine.
     #[prost(string, tag = "1")]
     pub root: ::prost::alloc::string::String,
-    /// Include globs relative to the root; none: the root is one file.
+    /// Globs relative to the root that select files; none: the root is one file.
     #[prost(string, repeated, tag = "2")]
-    pub globs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    pub include: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Globs relative to the root whose files are never listed, even when included; they need an include.
+    #[prost(string, repeated, tag = "3")]
+    pub exclude: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Keep only the newest selected file of each include by modification time.
+    #[prost(bool, tag = "4")]
+    pub newest: bool,
 }
 /// The selected files in path order; empty when nothing matches or the root is missing.
 #[allow(clippy::all)]

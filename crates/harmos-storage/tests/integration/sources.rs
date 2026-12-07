@@ -31,7 +31,7 @@ use std::sync::Arc;
 // Local Imports
 use super::manager::fixture::{Fixture, config};
 use harmos_storage::StorageFuture;
-use harmos_storage::sources::{Credential, Credentials, PluginFiles, Source, SourceFile, Sources};
+use harmos_storage::sources::{Credential, Credentials, FilesListRequest, PluginFiles, Source, SourceFile, Sources};
 use story::story;
 
 /* === Constants === */
@@ -64,7 +64,7 @@ impl Credentials for Secrets {
 }
 
 impl PluginFiles for NoPlugins {
-    fn list<'a>(&'a self, _: &'a str, _: &'a str, _: &'a [String]) -> StorageFuture<'a, Vec<SourceFile>> {
+    fn list<'a>(&'a self, _: &'a str, _: FilesListRequest) -> StorageFuture<'a, Vec<SourceFile>> {
         unreachable!("transport stories never reach a plugin")
     }
 
@@ -117,7 +117,7 @@ async fn ssh_sources_select_read_and_follow_served_files() {
     // An Unrecorded Host Key Is Refused With the Action That Trusts It
     let (_fixture, untrusted) = self::sources().await;
     let untrusted = untrusted.known_hosts(directory.path().join("absent_known_hosts"));
-    let error = untrusted.list(PLUGIN, &Source::ssh(format!("reader@{}", server.address), "/logs").glob("*.log")).await.unwrap_err();
+    let error = untrusted.list(PLUGIN, &Source::ssh(format!("reader@{}", server.address), "/logs").include("*.log")).await.unwrap_err();
     assert!(format!("{error:?}").contains("ssh-keyscan"), "{error:?}");
 }
 
@@ -125,6 +125,6 @@ async fn ssh_sources_select_read_and_follow_served_files() {
 #[tokio::test]
 async fn ssh_sources_need_a_host_built_with_ssh() {
     let (_fixture, sources) = sources().await;
-    let error = sources.list(PLUGIN, &Source::ssh("reader@lab", "/logs").glob("*.log")).await.unwrap_err();
+    let error = sources.list(PLUGIN, &Source::ssh("reader@lab", "/logs").include("*.log")).await.unwrap_err();
     assert!(format!("{error:?}").contains("Build the Host With the `ssh` Feature"), "{error:?}");
 }

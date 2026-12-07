@@ -121,14 +121,14 @@ std::optional<::harmos::SourceFile> row(const fs::path &path, std::string relati
 FilesListResponse list_files(harmos::plugin::Context &, FilesListRequest request) {
   FilesListResponse response;
   const auto root = local(request.root());
-  if (request.globs().empty()) {
+  if (request.include().empty()) {
     if (auto file = row(root, ""))
       *response.add_files() = std::move(*file);
     return response;
   }
   std::vector<std::regex> patterns;
   bool recursive = false;
-  for (const auto &glob : request.globs()) {
+  for (const auto &glob : request.include()) {
     patterns.push_back(pattern(glob));
     recursive = recursive || glob.find('/') != std::string::npos || glob.find("**") != std::string::npos;
   }
