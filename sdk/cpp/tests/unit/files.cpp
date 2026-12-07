@@ -94,7 +94,7 @@ TEST_CASE("The Host Lists and Reads Files on the Plugin's Machine") {
     FilesListRequest request;
     request.set_root(root.string());
     for (const auto &glob : globs)
-      request.add_globs(glob);
+      request.add_include(glob);
     FilesListResponse response;
     REQUIRE(response.ParseFromString(call("reader.files.list", request)));
     vector<string> found;

@@ -32,14 +32,14 @@ internal static class Files
   internal static FilesListResponse Select(FilesListRequest request)
   {
     var response = new FilesListResponse();
-    if (request.Globs.Count == 0)
+    if (request.Include.Count == 0)
     {
       if (Row(request.Root, "") is { } file)
         response.Files.Add(file);
       return response;
     }
-    var patterns = request.Globs.Select(Pattern).ToArray();
-    var recursive = request.Globs.Any(glob => glob.Contains('/') || glob.Contains("**"));
+    var patterns = request.Include.Select(Pattern).ToArray();
+    var recursive = request.Include.Any(glob => glob.Contains('/') || glob.Contains("**"));
     var files = new List<SourceFile>();
     var directories = new Stack<string>([""]);
     while (directories.TryPop(out var directory))

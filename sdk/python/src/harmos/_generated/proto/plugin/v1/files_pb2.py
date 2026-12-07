@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from harmos._generated.proto.model.v1 import source_pb2 as harmos_dot_model_dot_v1_dot_source__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1charmos/plugin/v1/files.proto\x12\x10harmos.plugin.v1\x1a\x1charmos/model/v1/source.proto\"/\n\x10\x46ilesListRequest\x12\x0c\n\x04root\x18\x01 \x01(\t\x12\r\n\x05globs\x18\x02 \x03(\t\"?\n\x11\x46ilesListResponse\x12*\n\x05\x66iles\x18\x01 \x03(\x0b\x32\x1b.harmos.model.v1.SourceFile\"@\n\x10\x46ilesReadRequest\x12\x0c\n\x04path\x18\x01 \x01(\t\x12\x0e\n\x06offset\x18\x02 \x01(\x04\x12\x0e\n\x06length\x18\x03 \x01(\x04\"!\n\x11\x46ilesReadResponse\x12\x0c\n\x04\x64\x61ta\x18\x01 \x01(\x0c\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1charmos/plugin/v1/files.proto\x12\x10harmos.plugin.v1\x1a\x1charmos/model/v1/source.proto\"R\n\x10\x46ilesListRequest\x12\x0c\n\x04root\x18\x01 \x01(\t\x12\x0f\n\x07include\x18\x02 \x03(\t\x12\x0f\n\x07\x65xclude\x18\x03 \x03(\t\x12\x0e\n\x06newest\x18\x04 \x01(\x08\"?\n\x11\x46ilesListResponse\x12*\n\x05\x66iles\x18\x01 \x03(\x0b\x32\x1b.harmos.model.v1.SourceFile\"@\n\x10\x46ilesReadRequest\x12\x0c\n\x04path\x18\x01 \x01(\t\x12\x0e\n\x06offset\x18\x02 \x01(\x04\x12\x0e\n\x06length\x18\x03 \x01(\x04\"!\n\x11\x46ilesReadResponse\x12\x0c\n\x04\x64\x61ta\x18\x01 \x01(\x0c\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,11 +33,11 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'harmos._generated.proto.plu
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
   _globals['_FILESLISTREQUEST']._serialized_start=80
-  _globals['_FILESLISTREQUEST']._serialized_end=127
-  _globals['_FILESLISTRESPONSE']._serialized_start=129
-  _globals['_FILESLISTRESPONSE']._serialized_end=192
-  _globals['_FILESREADREQUEST']._serialized_start=194
-  _globals['_FILESREADREQUEST']._serialized_end=258
-  _globals['_FILESREADRESPONSE']._serialized_start=260
-  _globals['_FILESREADRESPONSE']._serialized_end=293
+  _globals['_FILESLISTREQUEST']._serialized_end=162
+  _globals['_FILESLISTRESPONSE']._serialized_start=164
+  _globals['_FILESLISTRESPONSE']._serialized_end=227
+  _globals['_FILESREADREQUEST']._serialized_start=229
+  _globals['_FILESREADREQUEST']._serialized_end=293
+  _globals['_FILESREADRESPONSE']._serialized_start=295
+  _globals['_FILESREADRESPONSE']._serialized_end=328
 # @@protoc_insertion_point(module_scope)

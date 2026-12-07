@@ -22,8 +22,12 @@ import "harmos/model/v1/source.proto";
 message FilesListRequest {
   // Absolute path on the plugin's machine.
   string root = 1;
-  // Include globs relative to the root; none: the root is one file.
-  repeated string globs = 2;
+  // Globs relative to the root that select files; none: the root is one file.
+  repeated string include = 2;
+  // Globs relative to the root whose files are never listed, even when included; they need an include.
+  repeated string exclude = 3;
+  // Keep only the newest selected file of each include by modification time.
+  bool newest = 4;
 }
 
 // The selected files in path order; empty when nothing matches or the root is missing.

@@ -8,12 +8,16 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class FilesListRequest(_message.Message):
-    __slots__ = ("root", "globs")
+    __slots__ = ("root", "include", "exclude", "newest")
     ROOT_FIELD_NUMBER: _ClassVar[int]
-    GLOBS_FIELD_NUMBER: _ClassVar[int]
+    INCLUDE_FIELD_NUMBER: _ClassVar[int]
+    EXCLUDE_FIELD_NUMBER: _ClassVar[int]
+    NEWEST_FIELD_NUMBER: _ClassVar[int]
     root: str
-    globs: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, root: _Optional[str] = ..., globs: _Optional[_Iterable[str]] = ...) -> None: ...
+    include: _containers.RepeatedScalarFieldContainer[str]
+    exclude: _containers.RepeatedScalarFieldContainer[str]
+    newest: bool
+    def __init__(self, root: _Optional[str] = ..., include: _Optional[_Iterable[str]] = ..., exclude: _Optional[_Iterable[str]] = ..., newest: _Optional[bool] = ...) -> None: ...
 
 class FilesListResponse(_message.Message):
     __slots__ = ("files",)

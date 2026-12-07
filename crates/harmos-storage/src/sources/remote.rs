@@ -21,8 +21,9 @@ use std::time::SystemTime;
 // Third Party Imports
 
 // Local Imports
-use super::{SourceFile, join, refuse};
+use super::{SourceFile, join};
 use crate::Result;
+use harmos_protocol::source::Selection;
 
 /* === Constants === */
 
@@ -74,17 +75,8 @@ impl Entry {
 
 /* === Public Functions === */
 
-/// Globs Match Slash-Relative Paths; Symbolic Links and Special Files Are Never Selected.
-pub(super) async fn select(remote: &mut impl Remote, root: &str, globs: &[String]) -> Result<Vec<SourceFile>> {
-    if globs.is_empty() {
-        let entry = remote.stat(root).await?.filter(|entry| entry.kind == Kind::File);
-        return Ok(entry.map(|entry| entry.file(String::new())).into_iter().collect());
-    }
-    let matchers = globs
-        .iter()
-        .map(|glob| harmos_protocol::source::glob(glob).map_err(|error| refuse(format!("Correct Source Glob `{glob}`: {error}"))))
-        .collect::<Result<Vec<_>>>()?;
-    let recursive = harmos_protocol::source::recursive(globs);
+/// The Files Under `root` the Selection Picks; Symbolic Links and Special Files Are Never Selected.
+pub(super) async fn select(remote: &mut impl Remote, root: &str, selection: &Selection) -> Result<Vec<SourceFile>> {
     let mut files = Vec::new();
     let mut directories = vec![String::new()];
     while let Some(directory) = directories.pop() {
@@ -92,13 +84,18 @@ pub(super) async fn select(remote: &mut impl Remote, root: &str, globs: &[String
         for entry in entries {
             let path = if directory.is_empty() { entry.name.clone() } else { format!("{directory}/{}", entry.name) };
             match entry.kind {
-                Kind::Directory if recursive => directories.push(path),
-                Kind::File if matchers.iter().any(|matcher| matcher.is_match(&path)) => files.push(entry.file(path)),
+                Kind::Directory if selection.recursive() => directories.push(path),
+                Kind::File if selection.selects(&path) => files.push(entry.file(path)),
                 _ => {}
             }
         }
     }
     Ok(files)
+}
+
+/// One Regular File's Row, or None When It Is Missing or Not a File.
+pub(super) async fn file(remote: &mut impl Remote, path: &str) -> Result<Option<SourceFile>> {
+    Ok(remote.stat(path).await?.filter(|entry| entry.kind == Kind::File).map(|entry| entry.file(String::new())))
 }
 
 /* === Private Functions === */
