@@ -14,7 +14,7 @@ mod metadata;
 
 /* === Re-Exports === */
 
-pub use harmos_runtime::bundle::{Bundle, Error, Executable, Facility, File, Identity, Limits, Manifest, PackageMetadata};
+pub use harmos_runtime::bundle::{Bundle, Error, Executable, Facility, File, Identity, Limits, Manifest, PackageMetadata, read};
 
 /* === Imports === */
 

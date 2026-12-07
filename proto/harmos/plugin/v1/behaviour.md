@@ -91,15 +91,19 @@ Operations served by a plugin over `harmos.plugin.v1` are unary (one request and
     A collection answers each tick with one consecutive CollectionBatch, including
     empty ticks, and marks only the final tick last. Each member group contains zero
     or more serialized rows in publication order. The host stamps them at the tick
-    time and retains only listened members. A handler failure discards the unanswered
-    window; staging and publication retain the existing pool limits. Last-demand loss
+    time and retains only listened members. A failed tick sets `failure` and carries
+    no rows; a strict handler's failure instead discards the unanswered window.
+    Staging and publication retain the existing pool limits. Last-demand loss
     cancels and settles an in-flight handler before cleanup. Only an empty demand
     transition may interrupt a window; late cancelled-window frames are discarded
     until its acknowledgement. Transport end releases its demand share exactly once.
     For an ordinary interval stream the host resolves the interval and grants Window frames;
     the plugin MUST answer each window once, in order, with SampleBatch parts whose
     offsets are contiguous from 0, whose counts are at least one and sum to
-    Window.count, and whose final part alone sets last. Child-only frames do not
+    Window.count, and whose final part alone sets last. A part with `failure` set
+    carries no columns: its samples failed and stay a hole, which the host records
+    as a gap and reports once when a failure streak starts and once when it ends.
+    A strict observer instead fails the Samples call. Child-only frames do not
     answer a window. Sample `i` of a window has sequence Window.sequence + i and
     time Window.start + i * Window.period; a one-sample observer runs once per sample
     in that order. Columns mirror the row's field numbers and types, each repeated,

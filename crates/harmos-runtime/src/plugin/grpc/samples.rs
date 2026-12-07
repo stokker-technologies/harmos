@@ -206,6 +206,9 @@ async fn run(context: &ExecutionContext, host: &HostContext, request: Request) -
                             "Answer Collection Window: send one consecutive batch per tick and mark only the final tick last",
                         ));
                     }
+                    if part.failure.is_some() && !part.streams.is_empty() {
+                        break Err(invalid("Answer Collection Window: send a failed tick without rows"));
+                    }
                     let mut members = BTreeSet::new();
                     for rows in &part.streams {
                         if !request.collection.contains(&rows.stream) || !members.insert(&rows.stream) {
@@ -250,6 +253,9 @@ async fn run(context: &ExecutionContext, host: &HostContext, request: Request) -
                     };
                     if part.last != (end == granted) {
                         break Err(invalid("Answer Sample Window: only the part that completes the window sets last"));
+                    }
+                    if part.failure.is_some() && !part.columns.is_empty() {
+                        break Err(invalid("Answer Sample Window: send a failed part without columns"));
                     }
                     received = end;
                     let last = part.last;

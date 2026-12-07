@@ -25,16 +25,18 @@ class Window(_message.Message):
     def __init__(self, start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., period: _Optional[_Union[datetime.timedelta, _duration_pb2.Duration, _Mapping]] = ..., count: _Optional[int] = ..., sequence: _Optional[int] = ..., capturing_executions: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class SampleBatch(_message.Message):
-    __slots__ = ("offset", "count", "columns", "last")
+    __slots__ = ("offset", "count", "columns", "last", "failure")
     OFFSET_FIELD_NUMBER: _ClassVar[int]
     COUNT_FIELD_NUMBER: _ClassVar[int]
     COLUMNS_FIELD_NUMBER: _ClassVar[int]
     LAST_FIELD_NUMBER: _ClassVar[int]
+    FAILURE_FIELD_NUMBER: _ClassVar[int]
     offset: int
     count: int
     columns: bytes
     last: bool
-    def __init__(self, offset: _Optional[int] = ..., count: _Optional[int] = ..., columns: _Optional[bytes] = ..., last: _Optional[bool] = ...) -> None: ...
+    failure: str
+    def __init__(self, offset: _Optional[int] = ..., count: _Optional[int] = ..., columns: _Optional[bytes] = ..., last: _Optional[bool] = ..., failure: _Optional[str] = ...) -> None: ...
 
 class CollectionDemand(_message.Message):
     __slots__ = ("streams",)
@@ -47,14 +49,16 @@ class CollectionDemandResponse(_message.Message):
     def __init__(self) -> None: ...
 
 class CollectionBatch(_message.Message):
-    __slots__ = ("offset", "streams", "last")
+    __slots__ = ("offset", "streams", "last", "failure")
     OFFSET_FIELD_NUMBER: _ClassVar[int]
     STREAMS_FIELD_NUMBER: _ClassVar[int]
     LAST_FIELD_NUMBER: _ClassVar[int]
+    FAILURE_FIELD_NUMBER: _ClassVar[int]
     offset: int
     streams: _containers.RepeatedCompositeFieldContainer[CollectionRows]
     last: bool
-    def __init__(self, offset: _Optional[int] = ..., streams: _Optional[_Iterable[_Union[CollectionRows, _Mapping]]] = ..., last: _Optional[bool] = ...) -> None: ...
+    failure: str
+    def __init__(self, offset: _Optional[int] = ..., streams: _Optional[_Iterable[_Union[CollectionRows, _Mapping]]] = ..., last: _Optional[bool] = ..., failure: _Optional[str] = ...) -> None: ...
 
 class CollectionRows(_message.Message):
     __slots__ = ("stream", "rows")

@@ -51,9 +51,9 @@ from harmos._generated.proto.plugin.v1.instance_pb2 import (
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request, Response
 from harmos._generated.proto.plugin.v1.launches_pb2 import LaunchesAnnounceRequest
 from harmos._generated.proto.plugin.v1.launches_pb2_grpc import LaunchesStub
-from harmos._generated.proto.plugin.v1.stream_pb2 import CollectionDemandResponse, Sample
+from harmos._generated.proto.plugin.v1.stream_pb2 import CollectionDemandResponse, Sample, SampleBatch
 
-from ._columns import OversizedSampleError, append, batches, extract
+from ._columns import Columns, OversizedSampleError, append, batches, extract
 from ._contracts import Lane, Operation, Stream, Window, message_types
 from ._generated.host import HostOperation, host_requirement
 from ._generated.proto.model.v1.transfer_pb2 import StorageTransferSettings
@@ -773,20 +773,45 @@ async def _produce(
             return
         while True:
             window, execution = await windows.get()
+            # Consecutive Runs From Their First Sample: Sampled Columns, or the Failure That Leaves Them a Hole.
+            runs: list[tuple[int, Columns | str]] = []
             if definition.columns is None:
-                columns = [[] for _ in definition.row.DESCRIPTOR.fields]
                 for index in range(window.count):
                     execution.sequence = window.sequence + index
-                    row = await cast(Observer, handler)(execution)
+                    try:
+                        row = await cast(Observer, handler)(execution)
+                    except Exception as error:
+                        if definition.strict or isinstance(error, ProtocolError):
+                            raise
+                        if not runs or not isinstance(runs[-1][1], str):
+                            runs.append((index, str(error)))
+                        continue
                     if not isinstance(row, definition.row):
                         raise TypeError("Answer Samples Window: Observer Returned the Wrong Protobuf Type")
-                    append(columns, row)
+                    if not runs or isinstance(runs[-1][1], str):
+                        runs.append((index, [[] for _ in definition.row.DESCRIPTOR.fields]))
+                    append(cast(Columns, runs[-1][1]), row)
             else:
-                result = await cast(WindowObserver, handler)(execution, window)
-                if not isinstance(result, definition.columns):
-                    raise TypeError("Answer Samples Window: Window Observer Returned the Wrong Columns Type")
-                columns = extract(definition.row, result, window.count)
-            parts = batches(definition.row, columns, window.count, limit)
+                try:
+                    result = await cast(WindowObserver, handler)(execution, window)
+                except Exception as error:
+                    if definition.strict or isinstance(error, ProtocolError):
+                        raise
+                    runs.append((0, str(error)))
+                else:
+                    if not isinstance(result, definition.columns):
+                        raise TypeError("Answer Samples Window: Window Observer Returned the Wrong Columns Type")
+                    runs.append((0, extract(definition.row, result, window.count)))
+            parts: list[SampleBatch] = []
+            for (start, run), end in zip(runs, [*(start for start, _ in runs[1:]), window.count], strict=True):
+                if isinstance(run, str):
+                    parts.append(SampleBatch(offset=start, count=end - start, failure=run))
+                    continue
+                for part in batches(definition.row, run, end - start, limit):
+                    part.offset += start
+                    part.last = False
+                    parts.append(part)
+            parts[-1].last = True
             await execution._cancel("Samples Window Answered")
             if isinstance(execution._output, _SamplesOutput):
                 execution._output.active = False

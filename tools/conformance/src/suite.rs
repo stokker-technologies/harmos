@@ -272,7 +272,14 @@ async fn answer(input: &mut Streaming<InstanceSamplesResponse>, count: u64) -> R
     loop {
         let frame = input.message().await?.ok_or_else(|| Error::Invalid("Read Window Answer: Missing Part".into()))?;
         sizes.push(frame.encoded_len());
-        let Some(instance_samples_response::Frame::Batch(SampleBatch { offset, count: part, columns, last })) = frame.frame else {
+        let Some(instance_samples_response::Frame::Batch(SampleBatch {
+            offset,
+            count: part,
+            columns,
+            last,
+            failure: None,
+        })) = frame.frame
+        else {
             return Err(Error::Invalid("Read Window Answer: Expected a Batch Part Without Child Traffic".into()));
         };
         require(frame.samples.is_empty(), "Read Window Answer: Interval Part Carries Device Samples")?;

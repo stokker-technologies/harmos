@@ -27,7 +27,8 @@ pub use manifest::{Executable, Facility, File, Identity, Limits, Manifest, Packa
 
 // Standard Library Imports
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
+use std::fs;
+use std::io::{Read, Write};
 use std::ops::Range;
 use std::path::Path;
 // Third Party Imports
@@ -90,6 +91,16 @@ impl Bundle {
         })
     }
 
+    /// Read and Inspect the Bundle at `path`, Refusing an Archive Over the Limit Before Reading It.
+    pub fn open(path: &Path, limits: Limits) -> Result<Self, Error> {
+        let archive = fs::File::open(path)?;
+        let bytes = bounded(&archive, archive.metadata()?.len(), limits.archive_bytes, |size| Error::ArchiveBytes {
+            size,
+            limit: limits.archive_bytes,
+        })?;
+        Self::inspect(&bytes, limits)
+    }
+
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }
@@ -137,7 +148,31 @@ pub fn digest(bytes: &[u8]) -> String {
     encoded
 }
 
+/// Read One Bundle Source File, Refusing a File Over the Limit Before Reading It.
+pub fn read(path: &Path, limits: Limits) -> Result<Vec<u8>, Error> {
+    let file = fs::File::open(path)?;
+    bounded(&file, file.metadata()?.len(), limits.file_bytes, |size| Error::FileBytes {
+        path: path.display().to_string(),
+        size,
+        limit: limits.file_bytes,
+    })
+}
+
 /* === Private Functions === */
+
+/// Read at Most `limit` Bytes; a Larger Declared Length Reads Nothing and Growth Past It Stops One Byte Beyond.
+fn bounded(input: impl Read, length: u64, limit: usize, refuse: impl Fn(usize) -> Error) -> Result<Vec<u8>, Error> {
+    let length = usize::try_from(length).unwrap_or(usize::MAX);
+    if length > limit {
+        return Err(refuse(length));
+    }
+    let mut bytes = Vec::with_capacity(length);
+    input.take((limit as u64).saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(refuse(bytes.len()));
+    }
+    Ok(bytes)
+}
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
@@ -200,3 +235,42 @@ fn validate(manifest: &Manifest) -> Result<(), Error> {
 }
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Count the Bytes a Bounded Read Pulls From Its Input.
+    struct Counting<'a>(&'a [u8], usize);
+
+    impl Read for Counting<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let read = self.0.read(buffer)?;
+            self.1 += read;
+            Ok(read)
+        }
+    }
+
+    #[test]
+    fn an_over_limit_file_is_refused_before_it_is_read() {
+        // A Declared Length Over the Limit Reads Nothing; Growth Past It Stops One Byte Beyond the Limit.
+        let refuse = |size| Error::TotalBytes { size, limit: 4 };
+        for (length, read) in [(10, 0), (2, 5)] {
+            let mut input = Counting(b"0123456789", 0);
+            assert!(matches!(bounded(&mut input, length, 4, refuse), Err(Error::TotalBytes { limit: 4, .. })));
+            assert_eq!(input.1, read);
+        }
+
+        // Paths Keep Their Typed Limit Errors.
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("plugin.bundle");
+        fs::write(&path, b"0123456789").unwrap();
+        let limits = Limits {
+            archive_bytes: 4,
+            file_bytes: 4,
+            ..Limits::default()
+        };
+        assert!(matches!(read(&path, limits), Err(Error::FileBytes { size: 10, limit: 4, .. })));
+        assert!(matches!(Bundle::open(&path, limits), Err(Error::ArchiveBytes { size: 10, limit: 4 })));
+    }
+}

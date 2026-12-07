@@ -464,6 +464,10 @@ pub struct SampleBatch {
     /// Set on the part that completes the window. It answers the window and ends its child calls.
     #[prost(bool, tag = "4")]
     pub last: bool,
+    /// Set when the part's samples failed: it carries no columns, its samples stay a
+    /// hole in the stream and the text names the failure.
+    #[prost(string, optional, tag = "5")]
+    pub failure: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Changes sampling demand between windows. Ordinary observers select their stream;
 /// collections select their listened members. Empty releases demand and awaits cleanup.
@@ -489,6 +493,10 @@ pub struct CollectionBatch {
     /// Set exactly on the final tick of the window.
     #[prost(bool, tag = "3")]
     pub last: bool,
+    /// Set when the tick failed: it carries no rows, stays a hole in every listened
+    /// member and the text names the failure.
+    #[prost(string, optional, tag = "4")]
+    pub failure: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Rows published to one declared member, in publication order, at the tick's host timestamp.
 #[allow(clippy::all)]

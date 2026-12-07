@@ -49,7 +49,7 @@ use crate::{
     Context, Error, Plugin, Result, columns,
     context::ChildOutput,
     operation::Handler,
-    stream::{Lifecycle, Observer},
+    stream::{Lifecycle, Observer, Runs},
 };
 use harmos_protocol::{
     model::Declarations,
@@ -532,13 +532,15 @@ async fn samples(
                 if let Some(ChildOutput::Samples { active, .. }) = &context.queue.output { active.store(false, Ordering::Release); }
                 context.cancellation.send_replace(Some("Samples Window Answered".into()));
                 context.cancel_calls("Samples Window Answered").await.map_err(|error| Status::unavailable(error.to_string()))?;
-                let columns = result.map_err(|_| Status::internal("Observer Panicked"))?.map_err(|error| match error {
+                let answer = result.map_err(|_| Status::internal("Observer Panicked"))?.map_err(|error| match error {
                     Error::Transport(status) if collection => status,
                     error => Status::internal(error.to_string()),
                 })?;
                 if let Some(layout) = &observer.as_ref().expect("Validated Window Observer").columns {
                     let layout = layout.as_ref().expect("validated observer columns");
-                    parts.extend(columns::parts(layout, columns, count, message_bytes)?);
+                    for run in Runs::decode(answer.as_slice()).map_err(|error| Status::internal(error.to_string()))?.runs {
+                        parts.extend(columns::parts(layout, run, count, message_bytes)?);
+                    }
                 } else {
                     // A Completed Handler May Still Own the Final Tick in Its Bounded Output Channel.
                     while let Ok((bytes, _)) = rows.try_recv() {

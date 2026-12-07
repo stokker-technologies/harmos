@@ -133,19 +133,52 @@ impl Columns {
 
 /* === Public Functions === */
 
-/// Split `count` Samples Into Parts Whose Encoded Responses Each Fit `limit` Bytes.
+/// Split One Run of a `total`-Sample Window at Sample Boundaries Into Parts Whose Encoded Responses Each Fit `limit` Bytes.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn parts(columns: &Columns, encoded: Vec<u8>, count: u64, limit: usize) -> result::Result<Vec<InstanceSamplesResponse>, Status> {
-    let whole = response(0, count, encoded, true);
-    if whole.encoded_len() <= limit {
-        return Ok(vec![whole]);
-    }
-    let Some(Frame::Batch(batch)) = whole.frame else {
+pub(crate) fn parts(
+    columns: &Columns, mut run: SampleBatch, total: u64, limit: usize,
+) -> result::Result<Vec<InstanceSamplesResponse>, Status> {
+    run.last = run.offset + run.count == total;
+    let whole = response(run);
+    let Some(Frame::Batch(run)) = &whole.frame else {
         unreachable!("a batch response")
     };
-    let message = columns.decode(&batch.columns)?;
+    // A Failed Run Carries No Columns and Stays One Part.
+    if run.failure.is_some() || whole.encoded_len() <= limit {
+        return Ok(vec![whole]);
+    }
+    let message = columns.decode(&run.columns)?;
     let mut parts = Vec::new();
-    split(columns, &message, 0, count, count, limit, &mut parts)?;
+    // Halve Each Range That Does Not Fit; Popping the Lower Half First Keeps Sample Order.
+    let mut pending = vec![(0, run.count)];
+    while let Some((offset, count)) = pending.pop() {
+        let mut slice = DynamicMessage::new(columns.columns.clone());
+        for field in columns.columns.fields() {
+            if let Value::List(values) = message.get_field(&field).as_ref() {
+                slice.set_field(&field, Value::List(values[offset as usize..(offset + count) as usize].to_vec()));
+            }
+        }
+        let part = response(SampleBatch {
+            offset: run.offset + offset,
+            count,
+            columns: slice.encode_to_vec(),
+            last: run.offset + offset + count == total,
+            failure: None,
+        });
+        if part.encoded_len() <= limit {
+            parts.push(part);
+            continue;
+        }
+        if count == 1 {
+            return Err(Status::resource_exhausted(format!(
+                "Answer Sample Window: one `{}` sample exceeds the {limit}-byte message limit; shrink the row or raise the transport's message size",
+                columns.row.full_name()
+            )));
+        }
+        let half = count / 2;
+        pending.push((offset + half, count - half));
+        pending.push((offset, half));
+    }
     Ok(parts)
 }
 
@@ -157,39 +190,11 @@ fn descriptor(types: prost_types::FileDescriptorSet, name: &str) -> result::Resu
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn response(offset: u64, count: u64, columns: Vec<u8>, last: bool) -> InstanceSamplesResponse {
+fn response(batch: SampleBatch) -> InstanceSamplesResponse {
     InstanceSamplesResponse {
         samples: Vec::new(),
-        frame: Some(Frame::Batch(SampleBatch { offset, count, columns, last })),
+        frame: Some(Frame::Batch(batch)),
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn split(
-    columns: &Columns, message: &DynamicMessage, offset: u64, count: u64, total: u64, limit: usize,
-    parts: &mut Vec<InstanceSamplesResponse>,
-) -> result::Result<(), Status> {
-    let mut slice = DynamicMessage::new(columns.columns.clone());
-    for field in columns.columns.fields() {
-        if let Value::List(values) = message.get_field(&field).as_ref() {
-            let values = values[offset as usize..(offset + count) as usize].to_vec();
-            slice.set_field(&field, Value::List(values));
-        }
-    }
-    let part = response(offset, count, slice.encode_to_vec(), offset + count == total);
-    if part.encoded_len() <= limit {
-        parts.push(part);
-        return Ok(());
-    }
-    if count == 1 {
-        return Err(Status::resource_exhausted(format!(
-            "Answer Sample Window: one `{}` sample exceeds the {limit}-byte message limit; shrink the row or raise the transport's message size",
-            columns.row.full_name()
-        )));
-    }
-    let half = count / 2;
-    split(columns, message, offset, half, total, limit, parts)?;
-    split(columns, message, offset + half, count - half, total, limit, parts)
 }
 
 /* === Tests === */
@@ -221,6 +226,11 @@ mod tests {
         value: Vec<OptionalReading>,
     }
 
+    /// One Sampled Run Spanning the Whole Window.
+    fn run(columns: Vec<u8>, count: u64) -> SampleBatch {
+        SampleBatch { count, columns, ..Default::default() }
+    }
+
     #[test]
     fn optional_values_keep_presence_through_split_windows() {
         let columns = Columns::of::<OptionalReading>().unwrap();
@@ -230,7 +240,7 @@ mod tests {
         let encoded = columns.transpose(&rows).unwrap().encode_to_vec();
         let authored = <OptionalReadings as prost::Message>::decode(encoded.as_slice()).unwrap();
         assert_eq!(authored.value.into_iter().map(|row| row.value).collect::<Vec<_>>(), expected);
-        let parts = parts(&columns, encoded, rows.len() as u64, 32).unwrap();
+        let parts = parts(&columns, run(encoded, rows.len() as u64), rows.len() as u64, 32).unwrap();
         assert!(parts.len() > 1);
         let mut actual = Vec::new();
         for part in parts {
@@ -270,7 +280,7 @@ mod tests {
         let rows =
             (0..100).map(|index| prost::Message::encode_to_vec(&Reading { value: index as f64, label: "x".into() })).collect::<Vec<_>>();
         let encoded = columns.transpose(&rows).unwrap().encode_to_vec();
-        let parts = parts(&columns, encoded, 100, 256).unwrap();
+        let parts = parts(&columns, run(encoded, 100), 100, 256).unwrap();
         assert!(parts.len() > 1);
         let mut next = 0;
         let mut values = Vec::new();
@@ -291,7 +301,7 @@ mod tests {
         let columns = Columns::of::<Reading>().unwrap();
         let rows = [prost::Message::encode_to_vec(&Reading { value: 1.0, label: "x".repeat(64) })];
         let encoded = columns.transpose(&rows).unwrap().encode_to_vec();
-        let error = parts(&columns, encoded, 1, 32).unwrap_err();
+        let error = parts(&columns, run(encoded, 1), 1, 32).unwrap_err();
         assert_eq!(error.code(), tonic::Code::ResourceExhausted);
     }
 }

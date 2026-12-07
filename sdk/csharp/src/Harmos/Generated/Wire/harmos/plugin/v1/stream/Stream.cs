@@ -31,27 +31,29 @@ namespace Harmos.Internal.Plugin;
             "ZXJpb2QYAiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb25SBnBlcmlv",
             "ZBIUCgVjb3VudBgDIAEoBFIFY291bnQSGgoIc2VxdWVuY2UYBCABKARSCHNl",
             "cXVlbmNlEjEKFGNhcHR1cmluZ19leGVjdXRpb25zGAUgAygJUhNjYXB0dXJp",
-            "bmdFeGVjdXRpb25zImkKC1NhbXBsZUJhdGNoEhYKBm9mZnNldBgBIAEoBFIG",
-            "b2Zmc2V0EhQKBWNvdW50GAIgASgEUgVjb3VudBIYCgdjb2x1bW5zGAMgASgM",
-            "Ugdjb2x1bW5zEhIKBGxhc3QYBCABKAhSBGxhc3QiLAoQQ29sbGVjdGlvbkRl",
-            "bWFuZBIYCgdzdHJlYW1zGAEgAygJUgdzdHJlYW1zIhoKGENvbGxlY3Rpb25E",
-            "ZW1hbmRSZXNwb25zZSJ5Cg9Db2xsZWN0aW9uQmF0Y2gSFgoGb2Zmc2V0GAEg",
+            "bmdFeGVjdXRpb25zIpQBCgtTYW1wbGVCYXRjaBIWCgZvZmZzZXQYASABKARS",
+            "Bm9mZnNldBIUCgVjb3VudBgCIAEoBFIFY291bnQSGAoHY29sdW1ucxgDIAEo",
+            "DFIHY29sdW1ucxISCgRsYXN0GAQgASgIUgRsYXN0Eh0KB2ZhaWx1cmUYBSAB",
+            "KAlIAFIHZmFpbHVyZYgBAUIKCghfZmFpbHVyZSIsChBDb2xsZWN0aW9uRGVt",
+            "YW5kEhgKB3N0cmVhbXMYASADKAlSB3N0cmVhbXMiGgoYQ29sbGVjdGlvbkRl",
+            "bWFuZFJlc3BvbnNlIqQBCg9Db2xsZWN0aW9uQmF0Y2gSFgoGb2Zmc2V0GAEg",
             "ASgEUgZvZmZzZXQSOgoHc3RyZWFtcxgCIAMoCzIgLmhhcm1vcy5wbHVnaW4u",
             "djEuQ29sbGVjdGlvblJvd3NSB3N0cmVhbXMSEgoEbGFzdBgDIAEoCFIEbGFz",
-            "dCI8Cg5Db2xsZWN0aW9uUm93cxIWCgZzdHJlYW0YASABKAlSBnN0cmVhbRIS",
-            "CgRyb3dzGAIgAygMUgRyb3dzIkAKEFNhbXBsZXNTZWxlY3Rpb24SFgoGc3Ry",
-            "ZWFtGAEgASgJUgZzdHJlYW0SFAoFc2NvcGUYAiABKAlSBXNjb3BlImIKBlNh",
-            "bXBsZRIqCgJhdBgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBS",
-            "AmF0EhAKA3JvdxgCIAEoDFIDcm93EhoKCHNlcXVlbmNlGAMgASgEUghzZXF1",
-            "ZW5jZWIGcHJvdG8z"));
+            "dBIdCgdmYWlsdXJlGAQgASgJSABSB2ZhaWx1cmWIAQFCCgoIX2ZhaWx1cmUi",
+            "PAoOQ29sbGVjdGlvblJvd3MSFgoGc3RyZWFtGAEgASgJUgZzdHJlYW0SEgoE",
+            "cm93cxgCIAMoDFIEcm93cyJAChBTYW1wbGVzU2VsZWN0aW9uEhYKBnN0cmVh",
+            "bRgBIAEoCVIGc3RyZWFtEhQKBXNjb3BlGAIgASgJUgVzY29wZSJiCgZTYW1w",
+            "bGUSKgoCYXQYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wUgJh",
+            "dBIQCgNyb3cYAiABKAxSA3JvdxIaCghzZXF1ZW5jZRgDIAEoBFIIc2VxdWVu",
+            "Y2ViBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Google.Protobuf.WellKnownTypes.DurationReflection.Descriptor, global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.Window), global::Harmos.Internal.Plugin.Window.Parser, new[]{ "Start", "Period", "Count", "Sequence", "CapturingExecutions" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.SampleBatch), global::Harmos.Internal.Plugin.SampleBatch.Parser, new[]{ "Offset", "Count", "Columns", "Last" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.SampleBatch), global::Harmos.Internal.Plugin.SampleBatch.Parser, new[]{ "Offset", "Count", "Columns", "Last", "Failure" }, new[]{ "Failure" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.CollectionDemand), global::Harmos.Internal.Plugin.CollectionDemand.Parser, new[]{ "Streams" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.CollectionDemandResponse), global::Harmos.Internal.Plugin.CollectionDemandResponse.Parser, null, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.CollectionBatch), global::Harmos.Internal.Plugin.CollectionBatch.Parser, new[]{ "Offset", "Streams", "Last" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.CollectionBatch), global::Harmos.Internal.Plugin.CollectionBatch.Parser, new[]{ "Offset", "Streams", "Last", "Failure" }, new[]{ "Failure" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.CollectionRows), global::Harmos.Internal.Plugin.CollectionRows.Parser, new[]{ "Stream", "Rows" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.SamplesSelection), global::Harmos.Internal.Plugin.SamplesSelection.Parser, new[]{ "Stream", "Scope" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.Sample), global::Harmos.Internal.Plugin.Sample.Parser, new[]{ "At", "Row", "Sequence" }, null, null, null, null)
@@ -453,6 +455,7 @@ namespace Harmos.Internal.Plugin;
       count_ = other.count_;
       columns_ = other.columns_;
       last_ = other.last_;
+      failure_ = other.failure_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -510,6 +513,32 @@ namespace Harmos.Internal.Plugin;
       }
     }
 
+    /// <summary>Field number for the "failure" field.</summary>
+    public const int FailureFieldNumber = 5;
+    private readonly static string FailureDefaultValue = "";
+
+    private string failure_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Failure {
+      get { return failure_ ?? FailureDefaultValue; }
+      set {
+        failure_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+    /// <summary>Gets whether the "failure" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasFailure {
+      get { return failure_ != null; }
+    }
+    /// <summary>Clears the value of the "failure" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearFailure() {
+      failure_ = null;
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -529,6 +558,7 @@ namespace Harmos.Internal.Plugin;
       if (Count != other.Count) return false;
       if (Columns != other.Columns) return false;
       if (Last != other.Last) return false;
+      if (Failure != other.Failure) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -540,6 +570,7 @@ namespace Harmos.Internal.Plugin;
       if (Count != 0UL) hash ^= Count.GetHashCode();
       if (Columns.Length != 0) hash ^= Columns.GetHashCode();
       if (Last != false) hash ^= Last.GetHashCode();
+      if (HasFailure) hash ^= Failure.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -574,6 +605,10 @@ namespace Harmos.Internal.Plugin;
         output.WriteRawTag(32);
         output.WriteBool(Last);
       }
+      if (HasFailure) {
+        output.WriteRawTag(42);
+        output.WriteString(Failure);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -600,6 +635,10 @@ namespace Harmos.Internal.Plugin;
         output.WriteRawTag(32);
         output.WriteBool(Last);
       }
+      if (HasFailure) {
+        output.WriteRawTag(42);
+        output.WriteString(Failure);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -621,6 +660,9 @@ namespace Harmos.Internal.Plugin;
       }
       if (Last != false) {
         size += 1 + 1;
+      }
+      if (HasFailure) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Failure);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -645,6 +687,9 @@ namespace Harmos.Internal.Plugin;
       }
       if (other.Last != false) {
         Last = other.Last;
+      }
+      if (other.HasFailure) {
+        Failure = other.Failure;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -681,6 +726,10 @@ namespace Harmos.Internal.Plugin;
             Last = input.ReadBool();
             break;
           }
+          case 42: {
+            Failure = input.ReadString();
+            break;
+          }
         }
       }
     #endif
@@ -714,6 +763,10 @@ namespace Harmos.Internal.Plugin;
           }
           case 32: {
             Last = input.ReadBool();
+            break;
+          }
+          case 42: {
+            Failure = input.ReadString();
             break;
           }
         }
@@ -1109,6 +1162,7 @@ namespace Harmos.Internal.Plugin;
       offset_ = other.offset_;
       streams_ = other.streams_.Clone();
       last_ = other.last_;
+      failure_ = other.failure_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1153,6 +1207,32 @@ namespace Harmos.Internal.Plugin;
       }
     }
 
+    /// <summary>Field number for the "failure" field.</summary>
+    public const int FailureFieldNumber = 4;
+    private readonly static string FailureDefaultValue = "";
+
+    private string failure_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Failure {
+      get { return failure_ ?? FailureDefaultValue; }
+      set {
+        failure_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+    /// <summary>Gets whether the "failure" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasFailure {
+      get { return failure_ != null; }
+    }
+    /// <summary>Clears the value of the "failure" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearFailure() {
+      failure_ = null;
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -1171,6 +1251,7 @@ namespace Harmos.Internal.Plugin;
       if (Offset != other.Offset) return false;
       if(!streams_.Equals(other.streams_)) return false;
       if (Last != other.Last) return false;
+      if (Failure != other.Failure) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1181,6 +1262,7 @@ namespace Harmos.Internal.Plugin;
       if (Offset != 0UL) hash ^= Offset.GetHashCode();
       hash ^= streams_.GetHashCode();
       if (Last != false) hash ^= Last.GetHashCode();
+      if (HasFailure) hash ^= Failure.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1208,6 +1290,10 @@ namespace Harmos.Internal.Plugin;
         output.WriteRawTag(24);
         output.WriteBool(Last);
       }
+      if (HasFailure) {
+        output.WriteRawTag(34);
+        output.WriteString(Failure);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1227,6 +1313,10 @@ namespace Harmos.Internal.Plugin;
         output.WriteRawTag(24);
         output.WriteBool(Last);
       }
+      if (HasFailure) {
+        output.WriteRawTag(34);
+        output.WriteString(Failure);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1243,6 +1333,9 @@ namespace Harmos.Internal.Plugin;
       size += streams_.CalculateSize(_repeated_streams_codec);
       if (Last != false) {
         size += 1 + 1;
+      }
+      if (HasFailure) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Failure);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -1262,6 +1355,9 @@ namespace Harmos.Internal.Plugin;
       streams_.Add(other.streams_);
       if (other.Last != false) {
         Last = other.Last;
+      }
+      if (other.HasFailure) {
+        Failure = other.Failure;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -1294,6 +1390,10 @@ namespace Harmos.Internal.Plugin;
             Last = input.ReadBool();
             break;
           }
+          case 34: {
+            Failure = input.ReadString();
+            break;
+          }
         }
       }
     #endif
@@ -1323,6 +1423,10 @@ namespace Harmos.Internal.Plugin;
           }
           case 24: {
             Last = input.ReadBool();
+            break;
+          }
+          case 34: {
+            Failure = input.ReadString();
             break;
           }
         }

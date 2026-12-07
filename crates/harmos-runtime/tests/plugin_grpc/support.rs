@@ -461,6 +461,7 @@ pub fn answer(count: u64, columns: Vec<u8>) -> InstanceSamplesResponse {
             count,
             columns,
             last: true,
+            failure: None,
         })),
     }
 }

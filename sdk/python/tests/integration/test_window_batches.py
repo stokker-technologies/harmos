@@ -33,6 +33,7 @@ from harmos._generated.proto.plugin.v1.stream_pb2 import SampleBatch, SamplesSel
 
 # Local Imports
 from harmos.plugin import Catalog, Context, Plugin, observer, publisher, window_observer
+from harmos.plugin import Window as Granted
 from tests.fixtures.conformance import Graph, Value, Values, plugin
 from tests.support import calls
 
@@ -169,6 +170,55 @@ class WindowBatches(IsolatedAsyncioTestCase):
             ),
         )
 
+    async def test_failed_samples_stay_holes_unless_the_observer_is_strict(self) -> None:
+        # The Second and Third of Five Samples Fail; a Strict Observer Ends Its Stream at the First.
+        for strict in (False, True):
+
+            class Sensor:
+                def __init__(self) -> None:
+                    self.sequences: list[int] = []
+
+                @observer("example.sensor", row=Value, interval=SECOND, strict=strict)
+                async def read(self, context: Context) -> Value:
+                    self.sequences.append(context.sequence)
+                    if context.sequence in (2, 3):
+                        raise RuntimeError("Sensor Offline")
+                    return Value(value=str(context.sequence).encode())
+
+            sensor = Sensor()
+            stream = await self._open(sensor)
+            await stream.write(InstanceSamplesRequest(window=Window(start=START, period=SECOND, count=5, sequence=1)))
+            if strict:
+                with self.assertRaises(AioRpcError) as raised:
+                    await stream.read()
+                self.assertEqual((raised.exception.code(), raised.exception.details()), (StatusCode.INTERNAL, "Sensor Offline"))
+                self.assertEqual(sensor.sequences, [1, 2])
+                continue
+            self.assertEqual(await _answer(stream), [(0, 1, [b"1"]), (1, 2, "Sensor Offline"), (3, 2, [b"4", b"5"])])
+
+            # Sampling Continues With the Next Window.
+            await stream.write(InstanceSamplesRequest(window=Window(start=START, period=SECOND, count=1, sequence=6)))
+            self.assertEqual(await _answer(stream), [(0, 1, [b"6"])])
+
+    async def test_a_failed_window_stays_one_hole(self) -> None:
+        # The Second of Three Windows Fails as a Whole.
+        class Sensor:
+            windows = 0
+
+            @window_observer("example.sensor", row=Value, columns=Values, interval=SECOND)
+            async def read(self, context: Context, window: Granted) -> Values:
+                self.windows += 1
+                if self.windows == 2:
+                    raise RuntimeError("Sensor Offline")
+                return Values(value=[str(window.sequence + index).encode() for index in range(window.count)])
+
+        stream = await self._open(Sensor())
+        answers = []
+        for sequence in (1, 3, 5):
+            await stream.write(InstanceSamplesRequest(window=Window(start=START, period=SECOND, count=2, sequence=sequence)))
+            answers.append(await _answer(stream))
+        self.assertEqual(answers, [[(0, 2, [b"1", b"2"])], [(0, 2, "Sensor Offline")], [(0, 2, [b"5", b"6"])]])
+
     def test_splitting_keeps_every_part_within_a_small_limit(self) -> None:
         # Mixed Rows With Wide Varints, Strings and Messages Split at Sample Boundaries.
         reading, inner, _ = _reading()
@@ -248,6 +298,17 @@ class WindowBatches(IsolatedAsyncioTestCase):
             self.assertRaises(ValueError, window_observer, "example.window", row=Value, columns=columns, interval=SECOND)
         window_observer("example.window", row=Value, columns=Values, interval=SECOND)
 
+    async def _open(self, catalog: object) -> grpc.aio.StreamStreamCall:
+        """Serve One Catalog and Open Its `example.sensor` Stream."""
+        endpoint = await Plugin(id="example", version="1.0.0", register=lambda ctx: ctx.register(Catalog(catalog))).start("127.0.0.1:0")
+        self.addAsyncCleanup(endpoint.stop)
+        channel = grpc.aio.insecure_channel(endpoint.address)
+        self.addAsyncCleanup(channel.close)
+        stream = InstanceStub(channel).Samples()
+        self.addCleanup(stream.cancel)
+        await stream.write(InstanceSamplesRequest(open=SamplesSelection(stream="example.sensor")))
+        return stream
+
     async def _refused(self, call: grpc.aio.StreamStreamCall) -> None:
         try:
             await call.read()
@@ -260,6 +321,18 @@ class WindowBatches(IsolatedAsyncioTestCase):
 # === Public Functions === #
 
 # === Private Functions === #
+
+
+async def _answer(stream: grpc.aio.StreamStreamCall) -> list[tuple[int, int, list[bytes] | str]]:
+    """Read One Window's Parts as Offset, Count and Values, or the Failure That Leaves Them a Hole."""
+    parts: list[tuple[int, int, list[bytes] | str]] = []
+    while True:
+        batch = (await stream.read()).batch
+        parts.append(
+            (batch.offset, batch.count, batch.failure if batch.HasField("failure") else list(Values.FromString(batch.columns).value))
+        )
+        if batch.last:
+            return parts
 
 
 def _reading() -> tuple[type[Message], type[Message], type[Message]]:
