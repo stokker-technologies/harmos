@@ -357,8 +357,14 @@ fn finish_build(
         };
         #[cfg(not(feature = "guest"))]
         let bytes = native_shipping_bytes(&artifact.path, cancellation)?;
-        if bytes.len() > crate::bundle::Limits::default().file_bytes {
-            return Err(Error::Settings("artifact exceeds bundle byte limit".into()));
+        let limit = crate::bundle::Limits::default().file_bytes;
+        if bytes.len() > limit {
+            return Err(crate::bundle::Error::FileBytes {
+                path: artifact.path.display().to_string(),
+                size: bytes.len(),
+                limit,
+            }
+            .into());
         }
         let permissions = std::fs::metadata(&artifact.path)?.permissions();
         artifact.sha256 = digest(&bytes);
@@ -477,7 +483,8 @@ fn native_shipping_bytes(path: &Path, cancellation: &BuildCancellation) -> Resul
     if !result.status.success() {
         return Err(Error::Cargo(format!("debug separation failed: {}", String::from_utf8_lossy(&result.stderr))));
     }
-    read_artifact(temporary.path())
+    // The Caller Bounds the Stripped Bytes and Names the Compiler Artifact, Not This Temporary File.
+    Ok(std::fs::read(temporary.path())?)
 }
 
 pub(super) fn validate_backend(settings: &BuildSettings) -> Result<(), Error> {
@@ -612,13 +619,19 @@ fn read_artifact(path: &Path) -> Result<Vec<u8>, Error> {
         return Err(Error::Settings("artifact must be a regular file".into()));
     }
     let file = std::fs::File::open(path)?;
-    if !file.metadata()?.is_file() {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
         return Err(Error::Settings("artifact must be a regular file".into()));
     }
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > limit {
-        return Err(Error::Settings("artifact exceeds bundle byte limit".into()));
+        return Err(crate::bundle::Error::FileBytes {
+            path: path.display().to_string(),
+            size: usize::try_from(metadata.len()).unwrap_or(usize::MAX).max(bytes.len()),
+            limit,
+        }
+        .into());
     }
     Ok(bytes)
 }

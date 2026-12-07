@@ -15,16 +15,15 @@
 
 /* === Imports === */
 
-use harmos_protocol::plugin::GuestRegistration;
-
-use super::{Error, invalid};
-use prost::Message;
-
 // Standard Library Imports
 
 // Third Party Imports
+use prost::Message;
 
 // Local Imports
+use harmos_protocol::plugin::GuestRegistration;
+
+use super::{Error, invalid};
 
 /* === Constants === */
 
@@ -62,7 +61,10 @@ pub fn guest_registration(component: &[u8]) -> Result<GuestRegistration, Error> 
             return Err(invalid("duplicate guest registration metadata"));
         }
         if custom.len() > harmos_protocol::guest::COMMAND_BYTES {
-            return Err(Error::Limit("guest registration bytes"));
+            return Err(Error::GuestRegistrationBytes {
+                size: custom.len(),
+                limit: harmos_protocol::guest::COMMAND_BYTES,
+            });
         }
         let value = GuestRegistration::decode(custom).map_err(|error| invalid(error.to_string()))?;
         let declarations = value.declarations.as_ref().ok_or_else(|| invalid("guest declarations is missing"))?;
