@@ -788,6 +788,7 @@ fn batch(offset: u64, columns: fixture::Values, last: bool) -> InstanceSamplesRe
             count: columns.value.len() as u64,
             columns: columns.encode_to_vec(),
             last,
+            failure: None,
         })),
     }
 }

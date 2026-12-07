@@ -38,7 +38,7 @@ use crate::{
     operation::{Handler, LocalFuture},
 };
 use harmos_protocol::model::StreamDeclaration;
-use harmos_protocol::plugin::{self, CollectionBatch, CollectionRows};
+use harmos_protocol::plugin::{self, CollectionBatch, CollectionRows, SampleBatch};
 use harmos_protocol::transfer;
 
 /* === Constants === */
@@ -110,6 +110,7 @@ struct TickScope(Arc<Mutex<Tick>>);
 struct Collect<H> {
     handler: H,
     members: Arc<Mutex<BTreeMap<String, String>>>,
+    strict: bool,
 }
 
 struct Hook<H> {
@@ -139,15 +140,24 @@ pub(crate) struct StreamDefinition {
     pub producer: Option<Arc<dyn Handler>>,
 }
 
-/// Calls a One-Sample Observer Once per Sample of the Window, Then Transposes the Rows.
+/// A Window's Answer Before Splitting: Consecutive Runs of Sampled Columns, or the Failure That Leaves Them a Hole.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct Runs {
+    #[prost(message, repeated, tag = "1")]
+    pub runs: Vec<SampleBatch>,
+}
+
+/// Calls a One-Sample Observer Once per Sample of the Window, Then Transposes Each Run of Rows.
 struct Observe<T, H> {
     handler: H,
     columns: Option<Columns>,
+    strict: bool,
     marker: PhantomData<fn() -> T>,
 }
 /// Calls a Window Observer Once per Window.
 struct ObserveWindow<C, H> {
     handler: H,
+    strict: bool,
     marker: PhantomData<fn() -> C>,
 }
 struct Produce<T, H> {
@@ -233,6 +243,7 @@ impl Observer {
             handler: Arc::new(Observe {
                 handler,
                 columns: columns.clone().ok(),
+                strict: false,
                 marker: PhantomData,
             }),
             columns: Some(columns),
@@ -254,7 +265,11 @@ impl Observer {
         let columns = Columns::of::<T>().and_then(|columns| columns.check::<C>().map(|()| columns));
         Self {
             stream: stream.definition.declaration.id.clone(),
-            handler: Arc::new(ObserveWindow { handler, marker: PhantomData }),
+            handler: Arc::new(ObserveWindow {
+                handler,
+                strict: false,
+                marker: PhantomData,
+            }),
             columns: Some(columns),
             interval: None,
             interval_setting: String::new(),
@@ -266,6 +281,12 @@ impl Observer {
 
     pub fn every(mut self, interval: Duration) -> Self {
         self.interval = Some(interval);
+        self
+    }
+
+    /// End the Stream at the First Failed Sample; by Default a Failed Sample Stays a Hole and Sampling Continues.
+    pub fn strict(mut self) -> Self {
+        Arc::get_mut(&mut self.handler).expect("unregistered observer").strict();
         self
     }
 
@@ -314,7 +335,11 @@ impl Collection {
         Self {
             observer: Observer {
                 stream: String::new(),
-                handler: Arc::new(Collect { handler, members: members.clone() }),
+                handler: Arc::new(Collect {
+                    handler,
+                    members: members.clone(),
+                    strict: false,
+                }),
                 columns: None,
                 interval: None,
                 interval_setting: String::new(),
@@ -343,6 +368,12 @@ impl Collection {
 
     pub fn interval_setting(mut self, setting: impl Into<String>) -> Self {
         self.observer.interval_setting = setting.into();
+        self
+    }
+
+    /// End the Collection at the First Failed Tick; by Default a Failed Tick Stays a Hole and Sampling Continues.
+    pub fn strict(mut self) -> Self {
+        self.observer = self.observer.strict();
         self
     }
 
@@ -418,25 +449,42 @@ where
                 };
                 let _tick = TickScope(tick.clone());
                 let result = (self.handler)(&sample, publisher).await;
-                let rows = {
+                let (rows, failure) = {
                     let mut tick = tick.lock().expect("collection output lock is healthy");
                     tick.closed = true;
-                    result?;
+                    let failure = match result {
+                        Ok(()) => None,
+                        Err(error) if self.strict => return Err(error),
+                        Err(error) => Some(error.to_string()),
+                    };
                     if let Some(error) = tick.failed.take() {
                         return Err(error.into());
                     }
-                    mem::take(&mut tick.rows)
+                    // A Failed Tick Is a Hole, So Rows Published Before the Failure Are Dropped.
+                    (
+                        if failure.is_none() {
+                            mem::take(&mut tick.rows)
+                        } else {
+                            BTreeMap::new()
+                        },
+                        failure,
+                    )
                 };
                 let batch = CollectionBatch {
                     offset,
                     last: offset + 1 == window.count,
                     streams: rows.into_iter().map(|(stream, rows)| CollectionRows { stream, rows }).collect(),
+                    failure,
                 };
                 let bytes = prost::Message::encode_to_vec(&batch);
                 output.send((bytes, None)).await.map_err(|_| Status::cancelled("Collection Demand Closed"))?;
             }
             Ok(Vec::new())
         })
+    }
+
+    fn strict(&mut self) {
+        self.strict = true;
     }
 }
 
@@ -495,13 +543,43 @@ where
             let columns =
                 self.columns.as_ref().ok_or_else(|| crate::Error::Invalid("Answer Sample Window: the row has no columns".into()))?;
             let mut sample = context.clone();
-            let mut rows = Vec::with_capacity(usize::try_from(window.count).unwrap_or_default());
+            let mut runs: Vec<(SampleBatch, Vec<Vec<u8>>)> = Vec::new();
             for index in 0..window.count {
                 sample.sequence = window.sequence + index;
-                rows.push((self.handler)(&sample).await?.encode_to_vec());
+                let (row, failure) = match (self.handler)(&sample).await {
+                    Ok(row) => (Some(row.encode_to_vec()), None),
+                    Err(error) if self.strict => return Err(error),
+                    Err(error) => (None, Some(error.to_string())),
+                };
+                match runs.last_mut() {
+                    Some((run, rows)) if run.failure.is_some() == failure.is_some() => {
+                        run.count += 1;
+                        rows.extend(row);
+                    }
+                    _ => runs.push((
+                        SampleBatch {
+                            offset: index,
+                            count: 1,
+                            failure,
+                            ..Default::default()
+                        },
+                        row.into_iter().collect(),
+                    )),
+                }
             }
-            Ok(prost::Message::encode_to_vec(&columns.transpose(&rows)?))
+            let mut answer = Runs::default();
+            for (mut run, rows) in runs {
+                if run.failure.is_none() {
+                    run.columns = prost::Message::encode_to_vec(&columns.transpose(&rows)?);
+                }
+                answer.runs.push(run);
+            }
+            Ok(prost::Message::encode_to_vec(&answer))
         })
+    }
+
+    fn strict(&mut self) {
+        self.strict = true;
     }
 }
 
@@ -516,8 +594,25 @@ where
     fn execute<'a>(&'a self, context: &'a Context, payload: Vec<u8>) -> LocalFuture<'a, Result<Vec<u8>>> {
         Box::pin(async move {
             let window = Window::decode(&payload)?;
-            Ok((self.handler)(context, &window).await?.encode_to_vec())
+            let run = match (self.handler)(context, &window).await {
+                Ok(columns) => SampleBatch {
+                    count: window.count,
+                    columns: columns.encode_to_vec(),
+                    ..Default::default()
+                },
+                Err(error) if self.strict => return Err(error),
+                Err(error) => SampleBatch {
+                    count: window.count,
+                    failure: Some(error.to_string()),
+                    ..Default::default()
+                },
+            };
+            Ok(prost::Message::encode_to_vec(&Runs { runs: vec![run] }))
         })
+    }
+
+    fn strict(&mut self) {
+        self.strict = true;
     }
 }
 

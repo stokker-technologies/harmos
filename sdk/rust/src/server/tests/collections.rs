@@ -39,7 +39,7 @@ use tonic::{Code, Streaming};
 use crate::server::{self, Job};
 use crate::{
     Error, Message,
-    plugin::{Collection, CollectionOutput, Context, Observer, Plugin, Stream},
+    plugin::{Collection, CollectionOutput, Context, Observer, Plugin, Stream, Window},
 };
 use harmos_protocol::plugin::{
     self, InstanceSamplesRequest, InstanceSamplesResponse, instance_client::InstanceClient, instance_samples_request,
@@ -58,6 +58,12 @@ use harmos_protocol::plugin::{
 #[harmos(package = "fixture", file = "fixture/columns.proto")]
 struct Reading {
     value: u64,
+}
+
+#[derive(Clone, Message)]
+#[harmos(package = "fixture", file = "fixture/columns.proto")]
+struct Readings {
+    value: Vec<u64>,
 }
 
 struct Released(Arc<AtomicUsize>);
@@ -89,6 +95,22 @@ async fn demand(output: &mpsc::Sender<InstanceSamplesRequest>, input: &mut Strea
         .unwrap();
     let frame = input.message().await.unwrap().unwrap();
     assert!(matches!(frame.frame, Some(instance_samples_response::Frame::Demand(_))));
+}
+
+/// Read One Window's Parts as Offset, Count and Values, or the Failure That Leaves Them a Hole.
+async fn answered(input: &mut Streaming<InstanceSamplesResponse>) -> Vec<(u64, u64, Result<Vec<u64>, String>)> {
+    let mut parts = Vec::new();
+    loop {
+        let Some(instance_samples_response::Frame::Batch(part)) = input.message().await.unwrap().unwrap().frame else {
+            panic!("Expected a Batch Part");
+        };
+        let values =
+            part.failure.ok_or(()).map_or_else(|()| Ok(<Readings as prost::Message>::decode(part.columns.as_slice()).unwrap().value), Err);
+        parts.push((part.offset, part.count, values));
+        if part.last {
+            return parts;
+        }
+    }
 }
 
 fn grant(count: u64) -> InstanceSamplesRequest {
@@ -532,4 +554,89 @@ async fn completed_acquisition_is_released_when_its_reply_is_lost() {
             executor.await.unwrap();
         })
         .await;
+}
+
+#[tokio::test]
+async fn failed_samples_stay_holes_unless_the_observer_is_strict() {
+    // The Second and Third of Five Samples Fail; a Strict Observer Ends Its Stream at the First.
+    for strict in [false, true] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let readings = Stream::<Reading>::new("fixture.alpha");
+        let observer = Observer::new(&readings, {
+            let calls = calls.clone();
+            async move |context: &Context| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                match context.sequence() {
+                    2 | 3 => Err(Error::Invalid("Sensor Offline".into())),
+                    value => Ok(Reading { value }),
+                }
+            }
+        })
+        .every(Duration { seconds: 1, nanos: 0 });
+        let observer = if strict {
+            observer.strict()
+        } else {
+            observer
+        };
+        let plugin = Plugin::new("fixture", "1.0.0")
+            .register(|ctx| {
+                ctx.register(readings)?;
+                ctx.register(observer)
+            })
+            .unwrap();
+        let mut listener = plugin.start("127.0.0.1:0").await.unwrap();
+        let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
+        let (output, mut input) = open(&mut client, "first").await;
+        demand(&output, &mut input, &["fixture.alpha"]).await;
+        output.send(grant(5)).await.unwrap();
+        if strict {
+            let status = input.message().await.unwrap_err();
+            assert_eq!((status.code(), status.message(), calls.load(Ordering::SeqCst)), (Code::Internal, "Sensor Offline", 2));
+        } else {
+            let hole = Err("Sensor Offline".to_owned());
+            assert_eq!(answered(&mut input).await, [(0, 1, Ok(vec![1])), (1, 2, hole), (3, 2, Ok(vec![4, 5]))]);
+
+            // Sampling Continues With the Next Window.
+            output.send(grant(1)).await.unwrap();
+            assert_eq!(answered(&mut input).await, [(0, 1, Ok(vec![1]))]);
+        }
+        drop(output);
+        listener.close().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_failed_window_stays_one_hole() {
+    // The Second of Three Windows Fails as a Whole.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let readings = Stream::<Reading>::new("fixture.alpha");
+    let observer = Observer::window(&readings, {
+        let calls = calls.clone();
+        async move |_: &Context, window: &Window| match calls.fetch_add(1, Ordering::SeqCst) {
+            1 => Err(Error::Invalid("Sensor Offline".into())),
+            _ => Ok(Readings {
+                value: (window.sequence..window.sequence + window.count).collect(),
+            }),
+        }
+    })
+    .every(Duration { seconds: 1, nanos: 0 });
+    let plugin = Plugin::new("fixture", "1.0.0")
+        .register(|ctx| {
+            ctx.register(readings)?;
+            ctx.register(observer)
+        })
+        .unwrap();
+    let mut listener = plugin.start("127.0.0.1:0").await.unwrap();
+    let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
+    let (output, mut input) = open(&mut client, "first").await;
+    demand(&output, &mut input, &["fixture.alpha"]).await;
+    let mut answers = Vec::new();
+    for _ in 0..3 {
+        output.send(grant(2)).await.unwrap();
+        answers.push(answered(&mut input).await);
+    }
+    let hole = Err("Sensor Offline".to_owned());
+    assert_eq!(answers, [vec![(0, 2, Ok(vec![1, 2]))], vec![(0, 2, hole)], vec![(0, 2, Ok(vec![1, 2]))]]);
+    drop(output);
+    listener.close().await.unwrap();
 }
