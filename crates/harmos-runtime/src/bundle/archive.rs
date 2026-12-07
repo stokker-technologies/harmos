@@ -90,7 +90,10 @@ pub fn validate_path(path: &str) -> Result<(), Error> {
 
 pub(super) fn decode(bytes: &[u8], limits: Limits) -> Result<(Manifest, Contents), Error> {
     if bytes.len() > limits.archive_bytes {
-        return Err(Error::Limit("archive bytes"));
+        return Err(Error::ArchiveBytes {
+            size: bytes.len(),
+            limit: limits.archive_bytes,
+        });
     }
     let mut archive = tar::Archive::new(bytes);
     let mut entries = archive.entries()?.raw(true);
@@ -98,28 +101,45 @@ pub(super) fn decode(bytes: &[u8], limits: Limits) -> Result<(Manifest, Contents
     if entry.path_bytes().as_ref() != b"manifest.json" {
         return Err(invalid("manifest must be first"));
     }
-    let range = entry_range(&entry, bytes.len(), limits.manifest_bytes)?;
+    let range = entry_range(&entry, bytes.len())?;
+    if range.len() > limits.manifest_bytes {
+        return Err(Error::ManifestBytes {
+            size: range.len(),
+            limit: limits.manifest_bytes,
+        });
+    }
     super::metadata::preflight(&bytes[range.clone()], limits)?;
     let manifest: Manifest = serde_json::from_slice(&bytes[range])?;
-    super::validate(&manifest, limits)?;
+    super::validate(&manifest)?;
     let mut contents = BTreeMap::new();
-    let mut total = 0usize;
     for entry in entries {
         let entry = entry?;
-        if contents.len() >= limits.files {
-            return Err(Error::Limit("file count"));
+        // The Preflighted Manifest Bounds the Entries Worth Reading.
+        if contents.len() >= manifest.files.len() {
+            return Err(invalid("archive file set differs from manifest"));
         }
         let path_bytes = entry.path_bytes();
         let name = std::str::from_utf8(&path_bytes).map_err(|_| invalid("non-UTF8 file path"))?;
         validate_path(name)?;
-        let range = entry_range(&entry, bytes.len(), limits.file_bytes)?;
-        total = total.checked_add(range.len()).ok_or(Error::Limit("total file bytes"))?;
-        if total > limits.total_file_bytes {
-            return Err(Error::Limit("total file bytes"));
+        let range = entry_range(&entry, bytes.len())?;
+        if range.len() > limits.file_bytes {
+            return Err(Error::FileBytes {
+                path: name.to_owned(),
+                size: range.len(),
+                limit: limits.file_bytes,
+            });
         }
         if contents.insert(name.to_owned(), range).is_some() {
             return Err(invalid("duplicate archive file"));
         }
+    }
+    // Entries Are Disjoint Ranges of the Archive, So Their Sum Cannot Overflow.
+    let total = contents.values().map(ExactSizeIterator::len).sum();
+    if total > limits.total_file_bytes {
+        return Err(Error::TotalBytes {
+            size: total,
+            limit: limits.total_file_bytes,
+        });
     }
     if contents.len() != manifest.files.len() {
         return Err(invalid("archive file set differs from manifest"));
@@ -177,29 +197,28 @@ fn canonical_entry(bytes: &[u8], offset: &mut usize, path: &str, content: &[u8],
     header.set_gid(0);
     header.set_mtime(0);
     header.set_cksum();
+    let noncanonical = || invalid("noncanonical archive entry");
     let data = *offset + 512;
-    let end = data.checked_add(content.len()).ok_or(Error::Limit("archive bytes"))?;
-    let padded = end.checked_add(511).ok_or(Error::Limit("archive bytes"))? / 512 * 512;
+    let end = data.checked_add(content.len()).ok_or_else(noncanonical)?;
+    let padded = end.checked_add(511).ok_or_else(noncanonical)? / 512 * 512;
     if bytes.get(*offset..data) != Some(header.as_bytes().as_slice())
         || bytes.get(data..end) != Some(content)
         || bytes.get(end..padded).is_none_or(|padding| padding.iter().any(|byte| *byte != 0))
     {
-        return Err(invalid("noncanonical archive entry"));
+        return Err(noncanonical());
     }
     *offset = padded;
     Ok(())
 }
 
-fn entry_range(entry: &tar::Entry<'_, &[u8]>, archive_len: usize, limit: usize) -> Result<Range<usize>, Error> {
+fn entry_range(entry: &tar::Entry<'_, &[u8]>, archive_len: usize) -> Result<Range<usize>, Error> {
     if entry.header().as_ustar().is_none() || entry.header().entry_type() != tar::EntryType::Regular {
         return Err(invalid("only regular USTAR files are allowed"));
     }
-    let size = usize::try_from(entry.size()).map_err(|_| Error::Limit("file bytes"))?;
-    if size > limit {
-        return Err(Error::Limit("entry bytes"));
-    }
-    let start = usize::try_from(entry.raw_file_position()).map_err(|_| Error::Limit("archive bytes"))?;
-    let end = start.checked_add(size).filter(|end| *end <= archive_len).ok_or_else(|| invalid("truncated file"))?;
+    let truncated = || invalid("truncated file");
+    let size = usize::try_from(entry.size()).map_err(|_| truncated())?;
+    let start = usize::try_from(entry.raw_file_position()).map_err(|_| truncated())?;
+    let end = start.checked_add(size).filter(|end| *end <= archive_len).ok_or_else(truncated)?;
     Ok(start..end)
 }
 
