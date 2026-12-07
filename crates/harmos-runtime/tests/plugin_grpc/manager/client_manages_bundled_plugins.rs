@@ -416,7 +416,7 @@ async fn command_bundle_installs_starts_restarts_and_restores() {
     let backends = Backends::new();
     let mut host = Host::start(root.path(), &backends).await;
     let program = format!("./bin/interpreter{}", env::consts::EXE_SUFFIX);
-    let content = host.upload("command", support::launch_bundle(&program)).await;
+    let content = host.upload("command", support::launch_bundle(&program, "serve conformance")).await;
     let mut watch = host.client.watch(PluginsWatchRequest { name: Some("command".into()), at: None }).await.unwrap().into_inner();
     host.client.create(support::managed("command", content, true)).await.unwrap();
     let ready = support::state(&mut watch, "command", PluginState::Ready, 1).await;
@@ -465,7 +465,7 @@ async fn command_bundle_reports_missing_program_at_install_and_activation() {
     let root = tempfile::tempdir().unwrap();
     let backends = Backends::new();
     let mut host = Host::start(root.path(), &backends).await;
-    let content = host.upload("missing-program", support::launch_bundle("./bin/missing-interpreter")).await;
+    let content = host.upload("missing-program", support::launch_bundle("./bin/missing-interpreter", "serve conformance")).await;
     let error = host.client.create(support::managed("missing-program", content, false)).await.unwrap_err();
     let detail = harmos_runtime::Failure::decode(error.details()).unwrap();
     let failure = Failure::from(&detail);
@@ -475,7 +475,7 @@ async fn command_bundle_reports_missing_program_at_install_and_activation() {
 
     // Removing an Installed Program Produces the Same Actionable Activation Error.
     let program = format!("./bin/interpreter{}", env::consts::EXE_SUFFIX);
-    let content = host.upload("removed-program", support::launch_bundle(&program)).await;
+    let content = host.upload("removed-program", support::launch_bundle(&program, "serve conformance")).await;
     let entry = host.client.create(support::managed("removed-program", content, false)).await.unwrap().into_inner().entry.unwrap();
     let directory = fs::read_dir(root.path().join("plugins")).unwrap().next().unwrap().unwrap().path();
     fs::remove_file(directory.join(program)).unwrap();
@@ -499,6 +499,103 @@ async fn command_bundle_reports_missing_program_at_install_and_activation() {
         })
         .await
         .unwrap();
+    drop(watch);
+    host.close().await;
+}
+
+#[tokio::test]
+async fn a_delete_that_cannot_move_the_installation_keeps_the_plugin() {
+    // Serve a Managed Plugin, Then Occupy the Name Its Installation Moves Aside To
+    let root = tempfile::tempdir().unwrap();
+    let backends = Backends::new();
+    let mut host = Host::start(root.path(), &backends).await;
+    let content = host.upload("bundle", support::bundle(true)).await;
+    let mut watch = host
+        .client
+        .watch(PluginsWatchRequest {
+            name: Some("example_plugin".into()),
+            at: None,
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    host.client.create(support::managed("example_plugin", content, true)).await.unwrap();
+    let ready = support::state(&mut watch, "example_plugin", PluginState::Ready, 1).await;
+    let installation = fs::read_dir(root.path().join("plugins")).unwrap().next().unwrap().unwrap().path();
+    let folder = installation.file_name().unwrap().to_str().unwrap().to_owned();
+    let obstacle = root.path().join("plugins").join(format!("{folder}.deleted"));
+    fs::create_dir(&obstacle).unwrap();
+    fs::write(obstacle.join("occupied"), b"").unwrap();
+
+    // The Failed Delete Names the Plugin, Its Installation and What to Do
+    let error = host
+        .client
+        .delete(PluginsDeleteRequest {
+            name: ready.name.clone(),
+            expected_revision: ready.revision.clone(),
+        })
+        .await
+        .unwrap_err();
+    let failure = Failure::from(&harmos_runtime::Failure::decode(error.details()).unwrap());
+    assert_eq!(failure.plugin, "example_plugin", "{failure:?}");
+    assert!(failure.message.contains("`example_plugin`") && failure.message.contains(&folder), "{failure:?}");
+    assert!(failure.action.contains("close every program using that folder"), "{failure:?}");
+
+    // The Entry Keeps Its Whole Installation and Serves Again
+    let revived = support::state(&mut watch, "example_plugin", PluginState::Ready, ready.activation + 1).await;
+    assert!(installation.join("manifest.json").is_file());
+    assert_eq!(host.client.list(support::list()).await.unwrap().into_inner().entries.len(), 1);
+
+    // Once the Name Is Free, Delete Removes the Entry and Its Files
+    fs::remove_dir_all(&obstacle).unwrap();
+    host.client
+        .delete(PluginsDeleteRequest {
+            name: revived.name,
+            expected_revision: revived.revision,
+        })
+        .await
+        .unwrap();
+    assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
+    assert!(host.client.list(support::list()).await.unwrap().into_inner().entries.is_empty());
+    drop(watch);
+    host.close().await;
+}
+
+#[cfg(target_os = "windows")]
+#[tokio::test]
+async fn a_killed_launcher_takes_its_serving_child_and_delete_frees_the_installation() {
+    // A Launcher Serves Through a Child Interpreter Running From the Installation
+    let root = tempfile::tempdir().unwrap();
+    let backends = Backends::new();
+    let mut host = Host::start(root.path(), &backends).await;
+    let program = format!("./bin/interpreter{}", env::consts::EXE_SUFFIX);
+    let content = host.upload("launcher", support::launch_bundle(&program, "launch conformance")).await;
+    let mut watch = host
+        .client
+        .watch(PluginsWatchRequest {
+            name: Some("example_plugin".into()),
+            at: None,
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    host.client.create(support::managed("example_plugin", content, true)).await.unwrap();
+    let ready = support::state(&mut watch, "example_plugin", PluginState::Ready, 1).await;
+
+    // Killing Only the Launcher Ends the Activation and Its Child
+    let launcher = support::Process::observe(ready.process.as_ref().unwrap().id).await;
+    assert!(launcher.kill().await.success());
+    let unavailable = support::state(&mut watch, "example_plugin", PluginState::Unavailable, ready.activation).await;
+
+    // No Process Holds the Installation, So Delete Removes It
+    host.client
+        .delete(PluginsDeleteRequest {
+            name: unavailable.name,
+            expected_revision: unavailable.revision,
+        })
+        .await
+        .unwrap();
+    assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
     drop(watch);
     host.close().await;
 }
