@@ -15,6 +15,7 @@ mod spawner;
 #[cfg(unix)]
 mod unix;
 #[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
 mod windows;
 
 /* === Re-Exports === */
@@ -47,9 +48,9 @@ use super::{Error, Launch, Launches, StartupOutput};
 use crate::{clock::Clock, runtime::StopParticipant};
 use spawner::Spawner;
 #[cfg(unix)]
-use unix::command;
+use unix::{Tree, command};
 #[cfg(target_os = "windows")]
-use windows::command;
+use windows::{Tree, command};
 
 /* === Constants === */
 
@@ -80,6 +81,7 @@ pub(super) struct Process {
     executable: PathBuf,
     participant: Option<StopParticipant>,
     pub(super) digest: [u8; 32],
+    tree: Tree,
 }
 
 /// Drains Both Output Pipes for the Child's Whole Life So Neither Can Block It.
@@ -177,18 +179,21 @@ impl Process {
         let executable = placement.executable.clone();
         let process = SPAWNER
             .spawn(command, move |mut child| {
+                let tree = Tree::own(&child)?;
                 let id = child.id();
                 let output = Output::drain(&mut child, &description(&executable, id), output);
-                Self {
+                Ok(Self {
                     child: Some(child),
                     id,
                     output,
                     executable,
                     participant: Some(participant),
                     digest,
-                }
+                    tree,
+                })
             })
             .await
+            .and_then(|owned| owned)
             .map_err(|error| Error::Invalid(format!("Start Managed Plugin: spawn {}: {error}", placement.executable.display())))?;
         Ok((process, launch))
     }
@@ -210,7 +215,8 @@ impl Process {
                 let status = exit.map_err(|error| {
                     self.reap_failure(format!("Reap Managed Plugin: process {process}: {error}; retain its installation"))
                 })?;
-                // The Child Has Exited, So Its Standard Error Ends Unless a Descendant Still Holds It.
+                self.end_tree(&process).await?;
+                // The Child and Its Descendants Have Exited, So Its Standard Error Ends.
                 self.output.closed().await;
                 let diagnostics = self.diagnostics(Some(status));
                 Err(Error::Exited { process, status, diagnostics })
@@ -245,7 +251,7 @@ impl Process {
         self.id
     }
 
-    /// Kill the Child, Then Reap It Within a Fresh `grace` Measured From the Kill.
+    /// Kill the Child, Then Reap It and Its Descendants Within a Fresh `grace` Measured From the Kill.
     pub(super) async fn terminate(&mut self, clock: &Clock, grace: Duration, action: &str) -> Result<(), Error> {
         let process = self.description();
         let exit = self
@@ -254,14 +260,14 @@ impl Process {
             .expect("managed child is owned until reaped")
             .try_wait()
             .map_err(|error| self.reap_failure(format!("{action}: inspect process {process}: {error}; retain its installation")))?;
-        if exit.is_some() {
-            return Ok(());
+        // A Child That Already Exited May Have Left Descendants, Which Its Reap Still Ends.
+        if exit.is_none() {
+            self.child
+                .as_mut()
+                .expect("managed child is owned until reaped")
+                .start_kill()
+                .map_err(|error| self.reap_failure(format!("{action}: terminate process {process}: {error}; retain its installation")))?;
         }
-        self.child
-            .as_mut()
-            .expect("managed child is owned until reaped")
-            .start_kill()
-            .map_err(|error| self.reap_failure(format!("{action}: terminate process {process}: {error}; retain its installation")))?;
         clock.timeout_at(clock.now() + grace, self.exited()).await.map_err(|_| {
             self.reap_failure(format!("{action}: process {process} outlived stop_grace after it was killed; retain its installation"))
         })??;
@@ -310,14 +316,24 @@ impl Process {
         Error::Reap(message)
     }
 
+    /// Await the Child's Exit, Then End Its Descendants, So a Reaped Plugin Holds None of Its Files.
     pub(super) async fn exited(&mut self) -> Result<ExitStatus, Error> {
         let process = self.description();
-        self.child
+        let status = self
+            .child
             .as_mut()
             .expect("managed child is owned until reaped")
             .wait()
             .await
-            .map_err(|error| self.reap_failure(format!("Reap Managed Plugin: process {process}: {error}; retain its installation")))
+            .map_err(|error| self.reap_failure(format!("Reap Managed Plugin: process {process}: {error}; retain its installation")))?;
+        self.end_tree(&process).await?;
+        Ok(status)
+    }
+
+    async fn end_tree(&self, process: &str) -> Result<(), Error> {
+        self.tree.end().await.map_err(|error| {
+            self.reap_failure(format!("Reap Managed Plugin: descendants of process {process}: {error}; retain its installation"))
+        })
     }
 }
 
@@ -327,6 +343,7 @@ impl Drop for Process {
             drain.abort();
         }
         if let Some(mut child) = self.child.take() {
+            // Dropping the Tree Ends Any Descendants Either Way.
             if matches!(child.try_wait(), Ok(Some(_))) {
                 return;
             }

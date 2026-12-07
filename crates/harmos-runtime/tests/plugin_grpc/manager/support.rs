@@ -371,7 +371,9 @@ pub fn bundle_with_startup(executable: bool, control: Option<&str>) -> Vec<u8> {
     .bytes()
     .to_vec()
 }
-pub fn launch_bundle(program: &str) -> Vec<u8> {
+/// A Command Bundle Whose Interpreter Runs `script`: "serve conformance" Serves, While
+/// "launch conformance" Starts a Second Interpreter That Serves "serve.script", as a Package Runner Would.
+pub fn launch_bundle(program: &str, script: &str) -> Vec<u8> {
     let interpreter = fs::read(support::binary("harmos-conformance-plugin")).unwrap();
     let path = format!("bin/interpreter{}", env::consts::EXE_SUFFIX);
     let sources = [
@@ -382,6 +384,11 @@ pub fn launch_bundle(program: &str) -> Vec<u8> {
         },
         Source {
             path: "main.script",
+            bytes: script.as_bytes(),
+            executable: None,
+        },
+        Source {
+            path: "serve.script",
             bytes: b"serve conformance",
             executable: None,
         },

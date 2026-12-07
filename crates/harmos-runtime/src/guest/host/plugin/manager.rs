@@ -935,6 +935,8 @@ fn classify(error: &Error) -> PluginFailureClass {
         | Error::OperationUnauthorized { .. }
         | Error::OperationDeclaration { .. }
         | Error::OperationPayload { .. }
+        | Error::HostRequirementDiffers { .. }
+        | Error::PluginRequirementDiffers { .. }
         | Error::OperationRefused(_) => PluginFailureClass::Terminal,
         Error::Closing { .. } => PluginFailureClass::Cancelled,
         Error::PluginLifecycle { source } => match source.as_ref() {

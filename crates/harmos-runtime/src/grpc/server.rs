@@ -417,7 +417,10 @@ fn leaf_code(error: &Error) -> Code {
         Error::OperationRefused(Refusal::Cancelled { .. }) => Code::Cancelled,
         Error::OperationRefused(Refusal::Unavailable) | Error::NotReady { .. } | Error::Closing { .. } => Code::Unavailable,
         Error::ResourceExhausted { .. } => Code::ResourceExhausted,
-        Error::InvalidInput { .. } | Error::OperationPayload { .. } => Code::InvalidArgument,
+        Error::InvalidInput { .. }
+        | Error::OperationPayload { .. }
+        | Error::HostRequirementDiffers { .. }
+        | Error::PluginRequirementDiffers { .. } => Code::InvalidArgument,
         Error::Unauthenticated => Code::Unauthenticated,
         Error::PermissionDenied | Error::OperationUnauthorized { .. } => Code::PermissionDenied,
         #[cfg(feature = "plugin-guest")]

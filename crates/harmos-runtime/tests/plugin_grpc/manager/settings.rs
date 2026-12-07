@@ -446,3 +446,30 @@ async fn settings_facade_dispatches_native_list_and_set() {
     drop(client);
     host.close().await;
 }
+
+#[tokio::test]
+async fn a_plugin_built_against_another_host_names_the_fix() {
+    // A Plugin Serving an Operation Requires a Host Operation Under a Declaration This Host Does Not Serve
+    let root = tempfile::tempdir().unwrap();
+    let backends = Backends::new();
+    let mut host = Host::start(root.path(), &backends).await;
+    let mut declarations = crate::plugin_grpc::support::catalog();
+    declarations.requires.push(model::Requirement {
+        id: "harmos.plugin.v1.plugins.Settings/List".into(),
+        fingerprint: vec![7; 32],
+    });
+    declarations.digest = harmos_protocol::schema::declarations_digest(&declarations);
+    let remote = Remote::start().await;
+    remote.declarations(declarations);
+    let mut watch = host.client.watch(host::PluginsWatchRequest::default()).await.unwrap().into_inner();
+    host.client.create(support::remote("example_plugin", &remote.address)).await.unwrap();
+
+    // Its Activation Failure Names the Operation, Both Versions and the Fix
+    let failed = support::state(&mut watch, "example_plugin", host::PluginState::Unavailable, 1).await;
+    let failure = failed.failure.unwrap();
+    assert!(failure.message.contains("Admit Plugin Requirement `harmos.plugin.v1.plugins.Settings/List`"), "{failure:?}");
+    assert!(failure.message.contains(&format!("Plugin SDK fixture 1.0.0, Host Runtime {}", env!("CARGO_PKG_VERSION"))), "{failure:?}");
+    assert!(failure.message.contains("Update the Host, or Rebuild the Plugin Against This Host's SDK"), "{failure:?}");
+    drop(watch);
+    host.close().await;
+}

@@ -94,19 +94,9 @@ impl Manager {
                             && !(file_service(entry) && file_service(previous) && entry.owner != previous.owner)
                     })
                 }) {
-                    let previous_owner = previous
-                        .binding
-                        .downcast_ref::<crate::plugin::grpc::invoke::Binding>()
-                        .map_or(previous.owner.as_str(), |binding| {
-                            binding.caller.name.as_deref().unwrap_or(&binding.caller.description.id)
-                        });
-                    let next_owner = entry
-                        .binding
-                        .downcast_ref::<crate::plugin::grpc::invoke::Binding>()
-                        .map_or(entry.owner.as_str(), |binding| binding.caller.name.as_deref().unwrap_or(&binding.caller.description.id));
                     return Err(Error::AlreadyRegistered {
                         domain: "operation",
-                        name: format!("{} (owners {} and {})", entry.id(), previous_owner, next_owner),
+                        name: format!("{} (owners {} and {})", entry.id(), owner(previous), owner(entry)),
                     });
                 }
             }
@@ -128,11 +118,17 @@ impl Manager {
                     // Absent Callees Do Not Impose An Arrival Order.
                     let Some(target) = target else { continue };
                     if plugin_grpc::fingerprint(target)? != required.fingerprint {
-                        return Err(Error::OperationPayload {
-                            operation: required.id.clone(),
-                            source: crate::MessageError::borrowed(
-                                "Admit Plugin Requirement: Callee Fingerprint Differs from the Declaration",
-                            ),
+                        let operation = required.id.clone();
+                        return Err(match Source::for_binding(target) {
+                            Source::Host => Error::HostRequirementDiffers {
+                                operation,
+                                sdk: format!("{} {}", binding.caller.description.sdk, binding.caller.description.sdk_version),
+                            },
+                            _ => Error::PluginRequirementDiffers {
+                                operation,
+                                caller: owner(caller).to_owned(),
+                                provider: owner(target).to_owned(),
+                            },
                         });
                     }
                 }
@@ -243,6 +239,14 @@ impl Manager {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+/// The Entry or Plugin That Owns an Operation, as Operators Name It.
+fn owner(entry: &Entry) -> &str {
+    entry
+        .binding
+        .downcast_ref::<crate::plugin::grpc::invoke::Binding>()
+        .map_or(entry.owner.as_str(), |binding| binding.caller.name.as_deref().unwrap_or(&binding.caller.description.id))
+}
 
 /// Each Plugin Entry Provides Its Own Built-In File Service Under the Shared Plugin Identity.
 fn file_service(entry: &Entry) -> bool {

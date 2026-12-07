@@ -206,7 +206,7 @@ impl Actor {
                 self.monitor(&entry.name, entry.activation, Ok(Box::pin(async move { Ok(attached) })), None);
             }
             let cleaned = stopped.and_then(|()| {
-                previous_executable.as_deref().map_or(Ok(()), |executable| super::content::remove(executable, &self.settings))
+                previous_executable.as_deref().map_or(Ok(()), |executable| super::content::remove(&entry.name, executable, &self.settings))
             });
             if let Err(error) = cleaned {
                 let failure = problem("Replace Plugin Cleanup", &error);
@@ -225,7 +225,7 @@ impl Actor {
             }
             // A Failed Reap Retains the Candidate's Installation.
             if !unreaped {
-                super::content::remove(&executable, &self.settings)?;
+                super::content::remove(&entry.name, &executable, &self.settings)?;
             }
         }
         result

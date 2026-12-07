@@ -16,10 +16,10 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::path::Path;
+use std::{io, path::Path};
 
 // Third Party Imports
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 // Local Imports
 
@@ -31,11 +31,24 @@ use tokio::process::Command;
 
 /* === Structs === */
 
+/// Unix Removes Files That Are Still Open, So a Descendant Never Blocks Removing the Installation.
+pub(super) struct Tree;
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Tree {
+    pub(super) fn own(_child: &Child) -> io::Result<Self> {
+        Ok(Self)
+    }
+
+    pub(super) async fn end(&self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 /* === Public Functions === */
 

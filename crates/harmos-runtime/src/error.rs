@@ -106,6 +106,17 @@ pub enum Error<E = Infallible> {
     #[error("operation `{operation}` panicked")]
     OperationPanicked { operation: String },
 
+    #[error(
+        "Admit Plugin Requirement `{operation}`: The Plugin Was Built Against a Different Host Version (Plugin SDK {sdk}, Host Runtime {host}); Update the Host, or Rebuild the Plugin Against This Host's SDK",
+        host = env!("CARGO_PKG_VERSION")
+    )]
+    HostRequirementDiffers { operation: String, sdk: String },
+
+    #[error(
+        "Admit Plugin Requirement `{operation}`: Plugin `{caller}` Was Built Against a Different Declaration Than Plugin `{provider}` Serves; Rebuild Both Against the Same Declaration"
+    )]
+    PluginRequirementDiffers { operation: String, caller: String, provider: String },
+
     #[error("native foundation is invalid: {source}")]
     Foundation {
         #[source]

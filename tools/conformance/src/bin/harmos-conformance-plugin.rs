@@ -55,6 +55,11 @@ async fn main() -> harmos_conformance::Result<()> {
             return Err(harmos_conformance::Error::Invalid("Pass the Script and Literal Argument to the Bundle Interpreter".into()));
         }
         let script = fs::read(&arguments[1])?;
+        if script == b"launch conformance" {
+            // A Launcher Serves Through a Child Interpreter, as a Package Runner Does.
+            let status = process::Command::new(env::current_exe()?).args(["--bundle-script", "serve.script", &arguments[2]]).status()?;
+            process::exit(status.code().unwrap_or(1));
+        }
         if script != b"serve conformance" || !Path::new("manifest.json").is_file() {
             return Err(harmos_conformance::Error::Invalid("Start the Interpreter in the Unpacked Bundle Root".into()));
         }
