@@ -120,6 +120,7 @@ class Stream:
     columns: type[Message] | None = None
     on_start: Callable[["Context"], Awaitable[None]] | None = None
     on_stop: Callable[["Context"], Awaitable[None]] | None = None
+    strict: bool = False
 
     def declaration(self) -> StreamDeclaration:
         return StreamDeclaration(
@@ -187,10 +188,11 @@ def observer[F: Callable](
     description: str = "",
     on_start: Callable[["Context"], Awaitable[None]] | None = None,
     on_stop: Callable[["Context"], Awaitable[None]] | None = None,
+    strict: bool = False,
 ) -> Callable[[F], F]:
-    """Declare a One-Sample Observer, Called Once per Sample of Each Granted Window."""
+    """Declare a One-Sample Observer, Called Once per Sample of Each Granted Window; a Failed Sample Stays a Hole Unless `strict`."""
     columns_type(row, id)
-    definition = Stream(id, row, interval, interval_setting, description, window_setting, on_start=on_start, on_stop=on_stop)
+    definition = Stream(id, row, interval, interval_setting, description, window_setting, on_start=on_start, on_stop=on_stop, strict=strict)
 
     def decorate(handler: F) -> F:
         handler.__dict__["__harmos_observer__"] = definition
@@ -210,11 +212,12 @@ def window_observer[F: Callable](
     description: str = "",
     on_start: Callable[["Context"], Awaitable[None]] | None = None,
     on_stop: Callable[["Context"], Awaitable[None]] | None = None,
+    strict: bool = False,
 ) -> Callable[[F], F]:
-    """Declare an Observer That Answers a Whole Granted Window With Its Columns."""
+    """Declare an Observer That Answers a Whole Granted Window With Its Columns; a Failed Window Stays a Hole Unless `strict`."""
     columns_type(row, id)
     check_columns(row, columns, id)
-    definition = Stream(id, row, interval, interval_setting, description, window_setting, columns, on_start, on_stop)
+    definition = Stream(id, row, interval, interval_setting, description, window_setting, columns, on_start, on_stop, strict)
 
     def decorate(handler: F) -> F:
         handler.__dict__["__harmos_observer__"] = definition

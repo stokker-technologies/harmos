@@ -57,6 +57,9 @@ struct TypedHandler<Q, R, H> {
 pub(crate) trait Handler: Send + Sync {
     fn validate(&self, payload: &[u8]) -> result::Result<(), Status>;
     fn execute<'a>(&'a self, context: &'a Context, payload: Vec<u8>) -> LocalFuture<'a, Result<Vec<u8>>>;
+
+    /// End an Observer at Its First Failed Sample Instead of Leaving a Hole; Other Handlers Take No Samples.
+    fn strict(&mut self) {}
 }
 
 /* === Implementations === */

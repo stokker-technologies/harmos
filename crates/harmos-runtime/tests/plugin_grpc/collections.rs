@@ -156,6 +156,7 @@ impl Fixture {
                                             },
                                         ]
                                     },
+                                    failure: None,
                                 };
                                 if fail && offset == window.count - 1 {
                                     let _ = output.send(Err(Status::failed_precondition("Read Device: reconnect the device"))).await;

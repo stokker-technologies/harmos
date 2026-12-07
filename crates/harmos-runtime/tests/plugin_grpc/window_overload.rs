@@ -17,8 +17,9 @@
 
 // Standard Library Imports
 use std::{
+    fmt::{self, Write},
     num::NonZeroU32,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
 
@@ -32,8 +33,8 @@ use super::{invoke_support::HostFixture, support};
 use harmos_runtime::operations::CallContext;
 use harmos_runtime::{
     clock::{Clock, Source},
-    plugin::grpc::{Attached, Error, IntervalLag, Placement, PlacementSettings},
-    streams::Item,
+    plugin::grpc::{Attached, Error, IntervalLag, ObserverReport, Placement, PlacementSettings},
+    streams::{self, Item},
 };
 
 /* === Constants === */
@@ -49,6 +50,12 @@ const SECOND: i64 = 1_000_000_000;
 /// Notifies When a Warning Is Recorded on the Story's Thread, Such as a Demand Ending With a Failure.
 struct Warned(Arc<Notify>);
 
+/// Records the Level and Fields of Each Observer Report on the Story's Thread.
+struct Reports(Arc<Mutex<Vec<(tracing::Level, String)>>>);
+
+/// An Event's Fields Other Than Its Message, Each as ` name=value`.
+struct Fields(String);
+
 /* === Enums === */
 
 /* === Traits === */
@@ -59,6 +66,24 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Warned {
     fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
         if *event.metadata().level() == tracing::Level::WARN {
             self.0.notify_one();
+        }
+    }
+}
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Reports {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        if event.metadata().target() == "harmos::observer" {
+            let mut fields = Fields(String::new());
+            event.record(&mut fields);
+            self.0.lock().unwrap().push((*event.metadata().level(), fields.0));
+        }
+    }
+}
+
+impl tracing::field::Visit for Fields {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn fmt::Debug) {
+        if field.name() != "message" {
+            write!(self.0, " {}={value:?}", field.name()).unwrap();
         }
     }
 }
@@ -303,6 +328,59 @@ async fn a_scope_reads_the_plugins_failed_window_from_stop_samples_and_close() {
     warned.notified().await;
     let closed = unit.close().await.unwrap_err();
     assert!(failed(&closed), "Return the Failed Window From close(): {closed:?}");
+    attached.stop("Story Complete").await.unwrap();
+    host.runtime.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn failed_samples_stay_a_hole_reported_once_and_the_scope_closes() {
+    // Record This Current-Thread Story's Observer Reports; the Unobserved Dispatcher Keeps Parallel Callsites Enabled.
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    let _unobserved = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let _observed = tracing::subscriber::set_default(tracing_subscriber::registry().with(Reports(reports.clone())));
+
+    // A Scope Grants One Window of Five One-Second Samples Whose Second and Third Fail.
+    let host = HostFixture::new().await;
+    let sdk = host.sdk("flaky").await;
+    let attached = host.runtime.attach_grpc(Placement::Remote(sdk.address.clone()), windows(Duration::from_secs(5))).await.unwrap();
+    let unit_time = support::Manual::new();
+    let mut unit = host
+        .runtime
+        .bind_grpc(&attached.activation().unwrap(), "unit/flaky", Clock::with_clock(unit_time.clone()), &CallContext::default())
+        .await
+        .unwrap();
+    let mut observed = unit.observer_reports().unwrap();
+    let origin = unit_time.read();
+    let origin_nanos = origin.date.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos() as i64;
+    unit.start_samples(["fixture.flaky"]).await.unwrap();
+    unit_time.registered_at(origin.instant + Duration::from_secs(5)).await;
+    unit_time.advance_by(Duration::from_secs(5));
+    stored(&host, "fixture.flaky", 3).await;
+
+    // The Run Succeeds; Storage Holds the Sampled Rows Around Exactly the Two Failed Samples.
+    unit.close().await.unwrap();
+    let batches = host.batches_of("fixture.flaky").into_iter().map(|(start, count, _)| (start, count)).collect::<Vec<_>>();
+    assert_eq!(batches, [(origin_nanos + SECOND, 1), (origin_nanos + 4 * SECOND, 2)]);
+    let gaps = host.signals.gaps.lock().unwrap().iter().map(|(_, gap)| gap.clone()).collect::<Vec<_>>();
+    let time = origin.date + Duration::from_secs(2)..origin.date + Duration::from_secs(4);
+    assert_eq!(gaps, [streams::Gap { missed: 2, time }]);
+
+    // The Product Receives One Report When the Failures Start and One When Sampling Recovers; Tracing Mirrors Them.
+    let report = |recovered| ObserverReport {
+        plugin: "fixture".into(),
+        stream: "fixture.flaky".into(),
+        scope: "unit/flaky".into(),
+        error: "Sensor Offline".into(),
+        skipped: 2,
+        recovered,
+    };
+    let mut received = Vec::new();
+    while let Ok(report) = observed.try_recv() {
+        received.push(report);
+    }
+    assert_eq!(received, [report(false), report(true)]);
+    let fields = " plugin=fixture stream=fixture.flaky scope=unit/flaky error=Sensor Offline skipped=2".to_owned();
+    assert_eq!(*reports.lock().unwrap(), [(tracing::Level::WARN, fields.clone()), (tracing::Level::INFO, fields)]);
     attached.stop("Story Complete").await.unwrap();
     host.runtime.stop().await.unwrap();
 }

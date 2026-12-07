@@ -435,11 +435,27 @@ fn main() -> Result<()> {
             })
             .expect("Register Plugin Declarations")
     } else if mode == "failing" {
-        // Every Window Fails in the Plugin's Own Observer.
+        // Every Window Fails in the Plugin's Own Strict Observer.
         let stream = Stream::<Value>::new("fixture.failing");
         let observer =
             Observer::new(&stream, async |_: &Context| -> Result<Value> { Err(harmos::Error::Invalid("Sensor Offline".into())) })
-                .every(prost_types::Duration { seconds: 1, nanos: 0 });
+                .every(prost_types::Duration { seconds: 1, nanos: 0 })
+                .strict();
+        Plugin::new("fixture", "1.0.0")
+            .register(|ctx| {
+                ctx.register(stream)?;
+                ctx.register(observer)?;
+                Ok(())
+            })
+            .expect("Register Plugin Declarations")
+    } else if mode == "flaky" {
+        // The Second and Third Samples Fail; Every Other Sample Holds Its Sequence.
+        let stream = Stream::<Value>::new("fixture.flaky");
+        let observer = Observer::new(&stream, async |context: &Context| match context.sequence() {
+            2 | 3 => Err(harmos::Error::Invalid("Sensor Offline".into())),
+            _ => observe(context).await,
+        })
+        .every(prost_types::Duration { seconds: 1, nanos: 0 });
         Plugin::new("fixture", "1.0.0")
             .register(|ctx| {
                 ctx.register(stream)?;

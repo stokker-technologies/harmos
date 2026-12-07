@@ -19,6 +19,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     error, fmt, future, mem,
+    ops::Range,
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, SystemTime},
 };
@@ -33,6 +34,7 @@ use tokio::{
 };
 
 // Local Imports
+use super::scoped::{ObserverReport, ObserverReports};
 use super::{Activation, Error, PlacementSettings, model};
 use crate::operations::Manager;
 use crate::operations::clock::{Unit, WindowCall};
@@ -136,11 +138,66 @@ struct Demand {
     selected: BTreeSet<String>,
 }
 
+/// One Demand's Consecutive Failed Samples; Its First Failure and Its Recovery Are Each Reported Once.
+struct Streak {
+    plugin: String,
+    stream: String,
+    scope: String,
+    failing: Option<(String, u64)>,
+    /// The Bound Scope's Product-Facing Reports; Unscoped Demands Only Trace.
+    reports: Option<mpsc::UnboundedSender<ObserverReport>>,
+}
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Streak {
+    /// Count Failed Samples Into the Streak, Reporting Only the Failure That Starts It.
+    fn failed(&mut self, failure: String, skipped: u64) {
+        if let Some((_, total)) = &mut self.failing {
+            *total = total.saturating_add(skipped);
+            return;
+        }
+        let Self { plugin, stream, scope, .. } = &self;
+        tracing::warn!(
+            target: "harmos::observer",
+            %plugin, %stream, %scope, error = %failure, skipped,
+            "observer samples failed and stay a hole until it recovers"
+        );
+        self.report(&failure, skipped, false);
+        self.failing = Some((failure, skipped));
+    }
+
+    /// End the Streak at the First Sampled Part After It, Reporting Its Failure and Every Sample It Skipped.
+    fn sampled(&mut self) {
+        if let Some((failure, skipped)) = self.failing.take() {
+            let Self { plugin, stream, scope, .. } = &self;
+            tracing::info!(
+                target: "harmos::observer",
+                %plugin, %stream, %scope, error = %failure, skipped,
+                "observer recovered after failed samples"
+            );
+            self.report(&failure, skipped, true);
+        }
+    }
+
+    /// Tell the Bound Scope's Product; a Product That Dropped Its Receiver Needs No Report.
+    fn report(&self, error: &str, skipped: u64, recovered: bool) {
+        if let Some(reports) = &self.reports {
+            let _ = reports.send(ObserverReport {
+                plugin: self.plugin.clone(),
+                stream: self.stream.clone(),
+                scope: self.scope.clone(),
+                error: error.to_owned(),
+                skipped,
+                recovered,
+            });
+        }
+    }
+}
 
 impl Publications {
     pub(super) async fn open<A: Application>(
@@ -633,6 +690,22 @@ fn sample_error(error: crate::Error) -> Error {
     invalid(error)
 }
 
+/// The Date of the Demand's Sample `tick`, Counted in Periods From Its Origin.
+fn tick_date(origin: SystemTime, tick: u128, period_nanos: u128) -> Result<SystemTime, Error> {
+    origin
+        .checked_add(span(tick * period_nanos)?)
+        .ok_or_else(|| invalid("Skip Sample Windows: choose a clock origin and period whose dates fit the clock range"))
+}
+
+/// Widen `id`'s Pending Gap by `missed` Samples Through `time.end`; the Member's Next Admitted Row Carries It.
+fn skip(gaps: &mut BTreeMap<String, Gap>, id: String, time: Range<SystemTime>, missed: u64) -> Result<(), Error> {
+    let pending = gaps.entry(id).or_insert(Gap { missed: 0, time: time.clone() });
+    pending.missed =
+        pending.missed.checked_add(missed).ok_or_else(|| invalid("Skip Sample Windows: reduce the lag to fit the gap extent"))?;
+    pending.time.end = time.end;
+    Ok(())
+}
+
 /// The Span of `nanos` Nanoseconds, Refused Past the Clock's Range.
 fn span(nanos: u128) -> Result<Duration, Error> {
     let seconds = u64::try_from(nanos / 1_000_000_000).map_err(|_| invalid("Grant Sample Window: the schedule left the clock's range"))?;
@@ -812,6 +885,13 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
             let mut sequence = 0_u64;
             let mut lagging = 0_u32;
             let mut gaps = BTreeMap::<String, Gap>::new();
+            let mut streak = Streak {
+                plugin: caller.description.id.clone(),
+                stream: stream.clone(),
+                scope: operations.call_context().get::<Scope>().map_or_else(String::new, |scope| scope.as_str().to_owned()),
+                failing: None,
+                reports: operations.call_context().get::<ObserverReports>().map(|reports| reports.0.clone()),
+            };
             let schedule = unit.as_ref().map(|unit| unit.windows.schedule(origin.instant + period));
             let mut active = BTreeSet::new();
             loop {
@@ -879,23 +959,10 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                         .map_err(|_| invalid("Skip Sample Windows: reduce elapsed time or the sample rate to fit the sample count"))?;
                     let end = u64::try_from(through + 1)
                         .map_err(|_| invalid("Skip Sample Windows: reduce elapsed time or the sample rate to fit the sample count"))?;
-                    let start_time = origin
-                        .date
-                        .checked_add(span(u128::from(start) * period_nanos)?)
-                        .ok_or_else(|| invalid("Skip Sample Windows: choose a clock origin and period whose dates fit the clock range"))?;
-                    let end_time = origin
-                        .date
-                        .checked_add(span(u128::from(end) * period_nanos)?)
-                        .ok_or_else(|| invalid("Skip Sample Windows: choose a clock origin and period whose dates fit the clock range"))?;
-                    let skipped = end - start;
+                    let time = tick_date(origin.date, start.into(), period_nanos)?..tick_date(origin.date, end.into(), period_nanos)?;
                     let affected = if members.is_empty() { BTreeSet::from([stream.clone()]) } else { active.clone() };
                     for id in affected {
-                        let pending = gaps.entry(id).or_insert(Gap { missed: 0, time: start_time..end_time });
-                        pending.missed = pending
-                            .missed
-                            .checked_add(skipped)
-                            .ok_or_else(|| invalid("Skip Sample Windows: reduce the lag to fit the gap extent"))?;
-                        pending.time.end = end_time;
+                        skip(&mut gaps, id, time.clone(), end - start)?;
                     }
                     granted = through;
                     if let Some(schedule) = &schedule {
@@ -989,6 +1056,17 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                     let mut staged = Vec::new();
                     let mut payload_bytes = 0_u128;
                     for tick in ticks {
+                        // A Failed Tick Leaves a Hole in Every Listened Member.
+                        if let Some(failure) = tick.failure {
+                            let first = granted + 1 + u128::from(tick.offset);
+                            let time = tick_date(origin.date, first, period_nanos)?..tick_date(origin.date, first + 1, period_nanos)?;
+                            for id in &active {
+                                skip(&mut gaps, id.clone(), time.clone(), 1)?;
+                            }
+                            streak.failed(failure, 1);
+                            continue;
+                        }
+                        streak.sampled();
                         let at = i128::from(start_nanos) + i128::from(tick.offset) * period_nanos as i128;
                         let at = i64::try_from(at).map_err(|_| invalid("Publish Collection Rows: move the clock before 2262"))?;
                         // Preserve Exact Tick Time on the Existing Source-Time Field.
@@ -1036,6 +1114,20 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                 } else if let super::samples::Answer::Columns(parts) = parts {
                     let row = row.as_ref().expect("ordinary observer row");
                     for part in parts {
+                        // A Failed Part Leaves Its Samples a Hole: No Row, a Gap Carried by the Next Row.
+                        if let Some(failure) = part.failure {
+                            let first = granted + 1 + u128::from(part.offset);
+                            let end = first + u128::from(part.count);
+                            skip(
+                                &mut gaps,
+                                stream.clone(),
+                                tick_date(origin.date, first, period_nanos)?..tick_date(origin.date, end, period_nanos)?,
+                                part.count,
+                            )?;
+                            streak.failed(failure, part.count);
+                            continue;
+                        }
+                        streak.sampled();
                         let first = i128::from(start_nanos) + i128::try_from(u128::from(part.offset) * period_nanos).map_err(invalid)?;
                         let first = i64::try_from(first).map_err(|_| invalid("Grant Sample Window: sample times must fall before 2262"))?;
                         let mut stored = Vec::with_capacity(part.columns.len() + 32);
@@ -1061,8 +1153,9 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                             ingested_through = receipt;
                         }
                     }
-                    let receipt = receipt.expect("an answered window has at least one part");
-                    lease.ingested_at(receipt).await.map_err(invalid)?;
+                    if let Some(receipt) = receipt {
+                        lease.ingested_at(receipt).await.map_err(invalid)?;
+                    }
                 }
                 granted = through;
                 sequence += count;
