@@ -204,7 +204,7 @@ impl Actor {
                 "configure capacity for the persisted entries and replay receipts",
             ));
         }
-        super::content::sweep(&registry, &settings);
+        super::content::sweep(&settings);
         let mut entries = registry.values()?;
         for (name, entry) in &mut entries {
             entry.process = None;

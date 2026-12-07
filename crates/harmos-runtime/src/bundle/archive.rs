@@ -23,9 +23,6 @@ use super::{Error, Limits, Manifest, invalid};
 
 /* === Constants === */
 
-/// Every Extracted Installation Directory Starts With This Name.
-pub(crate) const STAGING_PREFIX: &str = "harmos-plugin-";
-
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -179,7 +176,7 @@ pub(super) fn permissions(file: &std::fs::File, executable: bool) -> io::Result<
 
 pub(super) fn staging(parent: &std::path::Path) -> io::Result<tempfile::TempDir> {
     let mut builder = tempfile::Builder::new();
-    builder.prefix(STAGING_PREFIX);
+    builder.prefix("harmos-plugin-");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

@@ -16,17 +16,16 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 // Third Party Imports
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 // Local Imports
 use super::{
     Error, PluginManagerSettings,
-    persistence::{Registry, SavedEntry, problem},
+    persistence::{SavedEntry, problem},
 };
 use crate::{
     bundle::{self, Bundle, Facility, Manifest},
@@ -157,16 +156,8 @@ impl Retired {
         fs::rename(&self.aside, &self.directory).map_err(|error| problem("Restore Plugin Installation", error))
     }
 
-    /// Remove the Moved Installation; a Leftover Is Swept When the Manager Opens Again.
     pub fn purge(self) {
-        if let Err(error) = fs::remove_dir_all(&self.aside) {
-            tracing::warn!(
-                target: "harmos::plugin",
-                path = %self.aside.display(),
-                %error,
-                "plugin installation leftover stays until the manager opens again"
-            );
-        }
+        purge(&self.aside);
     }
 }
 
@@ -231,29 +222,23 @@ pub(super) fn remove(name: &str, executable: &str, settings: &PluginManagerSetti
     Ok(())
 }
 
-/// Remove Installation Folders No Entry References: Ones Moved Aside and Ones an Interrupted Change Left.
-pub(super) fn sweep(registry: &Registry, settings: &PluginManagerSettings) {
+/// Remove the Installations Earlier Deletes Moved Aside but Could Not Remove.
+pub(super) fn sweep(settings: &PluginManagerSettings) {
     let Ok(folders) = fs::read_dir(&settings.directory) else {
         return;
     };
-    let referenced = registry.entries.values().filter_map(|saved| saved.executable.as_deref()?.split('/').next()).collect::<BTreeSet<_>>();
-    for folder in folders.flatten() {
-        let name = folder.file_name();
-        let name = name.to_string_lossy();
-        if !name.starts_with(bundle::STAGING_PREFIX) || referenced.contains(name.as_ref()) {
-            continue;
-        }
-        if let Err(error) = fs::remove_dir_all(folder.path()) {
-            tracing::warn!(
-                target: "harmos::plugin",
-                path = %folder.path().display(),
-                %error,
-                "unreferenced plugin installation stays until the manager opens again"
-            );
-        }
+    for folder in folders.flatten().filter(|folder| folder.file_name().to_string_lossy().ends_with(ASIDE)) {
+        purge(&folder.path());
     }
 }
 
 /* === Private Functions === */
+
+/// Remove a Moved Installation; a Leftover Is Swept When the Manager Opens Again.
+fn purge(aside: &Path) {
+    if let Err(error) = fs::remove_dir_all(aside) {
+        tracing::warn!(target: "harmos::plugin", path = %aside.display(), %error, "plugin installation leftover stays until the manager opens again");
+    }
+}
 
 /* === Tests === */
