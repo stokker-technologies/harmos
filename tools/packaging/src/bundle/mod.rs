@@ -53,23 +53,40 @@ pub fn build(identity: Identity, sources: &[Source<'_>], launch: Option<&[String
         harmos_runtime::bundle::validate_launch(launch)?;
     }
     if sources.len() > limits.files {
-        return Err(Error::Limit("file count"));
+        return Err(Error::FileCount {
+            count: sources.len(),
+            limit: limits.files,
+        });
+    }
+    // Refuse Sizes Before Hashing; a Single Oversized File Gets the More Specific Advice.
+    if let Some(source) = sources.iter().find(|source| source.bytes.len() > limits.file_bytes) {
+        return Err(Error::FileBytes {
+            path: source.path.to_owned(),
+            size: source.bytes.len(),
+            limit: limits.file_bytes,
+        });
+    }
+    let total = sources.iter().fold(0usize, |total, source| total.saturating_add(source.bytes.len()));
+    if total > limits.total_file_bytes {
+        return Err(Error::TotalBytes {
+            size: total,
+            limit: limits.total_file_bytes,
+        });
     }
     let mut files = Vec::with_capacity(sources.len());
     let mut contents = BTreeMap::new();
-    let mut total = 0usize;
     let mut metadata_bytes = metadata::identity_size(&identity, launch, limits.manifest_bytes)?;
     for source in sources {
         harmos_runtime::bundle::validate_path(source.path)?;
-        total = total.checked_add(source.bytes.len()).ok_or(Error::Limit("total file bytes"))?;
-        if source.bytes.len() > limits.file_bytes || total > limits.total_file_bytes {
-            return Err(Error::Limit("file bytes"));
-        }
         if contents.insert(source.path.to_owned(), source.bytes).is_some() {
             return Err(invalid("duplicate file path"));
         }
-        if source.executable.as_ref().is_some_and(|value| value.registrations.len() > limits.registrations) {
-            return Err(Error::Limit("registration count"));
+        if let Some(executable) = source.executable.as_ref().filter(|value| value.registrations.len() > limits.registrations) {
+            return Err(Error::RegistrationCount {
+                path: source.path.to_owned(),
+                count: executable.registrations.len(),
+                limit: limits.registrations,
+            });
         }
         let sha256 = crate::digest(source.bytes);
         metadata::file_size(source, &sha256, !files.is_empty(), &mut metadata_bytes, limits.manifest_bytes)?;

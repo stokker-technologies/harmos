@@ -143,7 +143,8 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-fn validate(manifest: &Manifest, limits: Limits) -> Result<(), Error> {
+/// Validate a Manifest Whose File and Registration Counts `metadata::preflight` Already Bounded.
+fn validate(manifest: &Manifest) -> Result<(), Error> {
     if let Some(launch) = &manifest.launch {
         validate_launch(launch)?;
     }
@@ -156,9 +157,6 @@ fn validate(manifest: &Manifest, limits: Limits) -> Result<(), Error> {
     if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_') || (native && byte == b'.'))
     {
         return Err(invalid("invalid plugin identity"));
-    }
-    if manifest.files.len() > limits.files {
-        return Err(Error::Limit("file count"));
     }
     let mut paths = BTreeSet::new();
     let mut previous = None;
@@ -177,9 +175,6 @@ fn validate(manifest: &Manifest, limits: Limits) -> Result<(), Error> {
                 || !executable.target.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
             {
                 return Err(invalid("invalid executable target"));
-            }
-            if executable.registrations.len() > limits.registrations {
-                return Err(Error::Limit("registration count"));
             }
             let mut previous = None;
             for registration in &executable.registrations {

@@ -437,6 +437,26 @@ fn inspection_bounds_inputs() {
 }
 
 #[test]
+fn oversized_files_name_their_size_and_the_fix() {
+    let bytes = vec![0; 3 * 512 * 1024];
+    let sources = [Source {
+        path: "bin/example-plugin",
+        bytes: &bytes,
+        executable: None,
+    }];
+    let limits = Limits {
+        file_bytes: 1024 * 1024,
+        ..Limits::default()
+    };
+    let expected = "Bundle Plugin File `bin/example-plugin`: 1.5 MiB Exceeds the 1.0 MiB File Limit; \
+                    Build With `--release` or Turn Off Dependency Debug Info With `[profile.dev.package.\"*\"] debug = false`";
+    let refused = harmos_packaging::bundle::build(identity(), &sources, None, limits).err().unwrap();
+    assert_eq!(refused.to_string(), expected);
+    let bundle = harmos_packaging::bundle::build(identity(), &sources, None, Limits::default()).unwrap();
+    assert_eq!(Bundle::inspect(bundle.bytes(), limits).err().unwrap().to_string(), expected);
+}
+
+#[test]
 fn metadata_budgets_refuse_invalid_and_oversized_manifests() {
     let bundle = asset();
     let mut manifest = serde_json::to_value(bundle.manifest()).unwrap();
