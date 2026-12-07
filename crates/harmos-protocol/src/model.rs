@@ -717,15 +717,18 @@ impl UploadState {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Source {
-    /// Include globs relative to the root ("*.log" top level, "**/*.log" recursive); none: the root is one file.
+    /// Globs relative to the root that select files ("*.log" top level, "**/*.log" recursive); none: the root is one file.
     #[prost(string, repeated, tag = "5")]
-    pub globs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// Keep only the newest selected file by modification time, chosen again on every listing.
+    pub include: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Keep only the newest selected file of each include by modification time, chosen after excludes on every listing.
     #[prost(bool, tag = "6")]
     pub newest: bool,
     /// Credential identifier the product resolves; empty: none.
     #[prost(string, tag = "7")]
     pub secret: ::prost::alloc::string::String,
+    /// Globs relative to the root whose files are never listed or read, even when included; they need an include.
+    #[prost(string, repeated, tag = "8")]
+    pub exclude: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(oneof = "source::Location", tags = "1, 2, 3, 4")]
     pub location: ::core::option::Option<source::Location>,
 }

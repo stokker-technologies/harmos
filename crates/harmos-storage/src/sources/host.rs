@@ -27,6 +27,7 @@ use super::SourceFile;
 use crate::local::{io_error, validate_local_path};
 use crate::{BackendFailure, ByteRange, Error, FileRead, FileSource, Result, StorageManager};
 use harmos_domain::model::storage::{DirectoryRule, DirectorySelection};
+use harmos_protocol::source::Selection;
 
 /* === Constants === */
 
@@ -44,25 +45,23 @@ use harmos_domain::model::storage::{DirectoryRule, DirectorySelection};
 
 /* === Public Functions === */
 
-pub(super) async fn list(storage: &StorageManager, root: &str, globs: &[String]) -> Result<Vec<SourceFile>> {
-    if globs.is_empty() {
-        return Ok(stat(PathBuf::from(root), String::new()).await?.into_iter().collect());
-    }
+pub(super) async fn list(storage: &StorageManager, root: &str, include: &[String], selection: &Selection) -> Result<Vec<SourceFile>> {
     // A Missing Root Selects Nothing, as on a Plugin.
     let directory = PathBuf::from(root);
     if !blocking(move || Ok(fs::symlink_metadata(&directory).is_ok_and(|metadata| metadata.is_dir()))).await? {
         return Ok(Vec::new());
     }
-    let rules = globs.iter().map(|pattern| DirectoryRule { pattern: pattern.clone(), include: true }).collect();
-    let selection = DirectorySelection {
+    // The Scan Only Narrows to the Includes; the Source Selection Decides Before Any File Is Opened.
+    let rules = include.iter().map(|pattern| DirectoryRule { pattern: pattern.clone(), include: true }).collect();
+    let directory = DirectorySelection {
         root: root.into(),
-        recursive: harmos_protocol::source::recursive(globs),
+        recursive: selection.recursive(),
         rules,
     };
-    let mut reader = storage.list_directory(selection).await?;
+    let mut reader = storage.list_directory(directory).await?;
     let mut files = Vec::new();
     while let Some(entry) = reader.next().await? {
-        if entry.directory {
+        if entry.directory || !selection.selects(&entry.path) {
             continue;
         }
         if let Some(file) = stat(Path::new(root).join(&entry.path), entry.path.clone()).await? {
@@ -70,6 +69,10 @@ pub(super) async fn list(storage: &StorageManager, root: &str, globs: &[String])
         }
     }
     Ok(files)
+}
+
+pub(super) async fn file(path: &str) -> Result<Option<SourceFile>> {
+    stat(PathBuf::from(path), String::new()).await
 }
 
 pub(super) async fn read(storage: &StorageManager, path: &str, offset: u64, length: u64) -> Result<Vec<u8>> {

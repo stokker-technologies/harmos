@@ -55,11 +55,8 @@ impl<A: Application> Runtime<A> {
 }
 
 impl PluginFiles for Plugins {
-    fn list<'a>(&'a self, plugin: &'a str, root: &'a str, globs: &'a [String]) -> StorageFuture<'a, Vec<SourceFile>> {
-        Box::pin(async move {
-            let request = FilesListRequest { root: root.into(), globs: globs.to_vec() };
-            Ok(self.call::<FilesListResponse>(plugin, FILES_LIST, request.encode_to_vec()).await?.files)
-        })
+    fn list<'a>(&'a self, plugin: &'a str, request: FilesListRequest) -> StorageFuture<'a, Vec<SourceFile>> {
+        Box::pin(async move { Ok(self.call::<FilesListResponse>(plugin, FILES_LIST, request.encode_to_vec()).await?.files) })
     }
 
     fn read<'a>(&'a self, plugin: &'a str, path: &'a str, offset: u64, length: u64) -> StorageFuture<'a, Vec<u8>> {

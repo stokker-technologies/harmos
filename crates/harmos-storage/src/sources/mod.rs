@@ -22,6 +22,7 @@ mod ssh;
 /* === Re-Exports === */
 
 pub use harmos_protocol::model::{Source, SourceFile, SshLocation, source::Location};
+pub use harmos_protocol::plugin::FilesListRequest;
 
 /* === Imports === */
 
@@ -35,6 +36,7 @@ use bytes::Bytes;
 
 // Local Imports
 use crate::{BackendFailure, Error, Result, StorageFuture, StorageManager};
+use harmos_protocol::source::Selection;
 
 /* === Constants === */
 
@@ -124,7 +126,7 @@ pub trait Credentials: Send + Sync {
 
 /// The Built-In File Service of a Plugin, Reached Only by Its Host; `plugin` Names the Calling Plugin's Entry.
 pub trait PluginFiles: Send + Sync {
-    fn list<'a>(&'a self, plugin: &'a str, root: &'a str, globs: &'a [String]) -> StorageFuture<'a, Vec<SourceFile>>;
+    fn list<'a>(&'a self, plugin: &'a str, request: FilesListRequest) -> StorageFuture<'a, Vec<SourceFile>>;
     fn read<'a>(&'a self, plugin: &'a str, path: &'a str, offset: u64, length: u64) -> StorageFuture<'a, Vec<u8>>;
 }
 
@@ -152,25 +154,27 @@ impl Sources {
         self
     }
 
-    /// The Selected Files in Path Order; Only the Newest When the Source Asks for It.
+    /// The Selected Files in Path Order; With Newest, the Newest of Each Include, Chosen After Excludes.
     pub async fn list(&self, plugin: &str, source: &Source) -> Result<Vec<SourceFile>> {
+        let selection = selection(source)?;
         let (mut session, root) = self.open(plugin, source).await?;
-        let files = session.list(&root, &source.globs).await?;
-        if !source.newest {
-            return Ok(files);
-        }
-        let newest = files.into_iter().max_by(|left, right| (modified(left), &left.path).cmp(&(modified(right), &right.path)));
-        Ok(newest.into_iter().collect())
+        Ok(match selection {
+            // Plugin Listings Pass Through the Same Selection: a Plugin Never Widens It.
+            Some(selection) => selection.choose(session.list(&root, source, &selection).await?),
+            None => session.file(&root).await?.into_iter().collect(),
+        })
     }
 
     /// Up to `length` Bytes From `offset`; Fewer at the End of the File.
     pub async fn read(&self, plugin: &str, source: &Source, file: &SourceFile, offset: u64, length: u64) -> Result<Bytes> {
+        selected(source, file)?;
         let (mut session, root) = self.open(plugin, source).await?;
         Ok(session.read(&join(&root, &file.path), offset, length).await?.into())
     }
 
     /// The Bytes Added Since `cursor`, at Most `limit`; Truncation and Replacement Restart at Offset 0.
     pub async fn read_since(&self, plugin: &str, source: &Source, file: &SourceFile, cursor: Option<&Cursor>, limit: u64) -> Result<Chunk> {
+        selected(source, file)?;
         let (mut session, root) = self.open(plugin, source).await?;
         Ok(match session.since(&join(&root, &file.path), cursor, limit).await? {
             Some((chunk, _)) => chunk,
@@ -224,22 +228,44 @@ impl Sources {
 }
 
 impl Session<'_> {
-    async fn list(&mut self, root: &str, globs: &[String]) -> Result<Vec<SourceFile>> {
-        let mut files = match self {
-            Self::Plugin { files, plugin, .. } => files.list(plugin, root, globs).await?,
-            Self::Host(storage) => host::list(storage, root, globs).await?,
+    /// The Files Under `root` the Selection Picks, in Any Order and Before Newest.
+    async fn list(&mut self, root: &str, source: &Source, selection: &Selection) -> Result<Vec<SourceFile>> {
+        Ok(match self {
+            Self::Plugin { files, plugin, .. } => {
+                let request = FilesListRequest {
+                    root: root.into(),
+                    include: source.include.clone(),
+                    exclude: source.exclude.clone(),
+                    newest: source.newest,
+                };
+                files.list(plugin, request).await?
+            }
+            Self::Host(storage) => host::list(storage, root, &source.include, selection).await?,
             #[cfg(feature = "ftp")]
-            Self::Ftp(session) => remote::select(session.as_mut(), root, globs).await?,
+            Self::Ftp(session) => remote::select(session.as_mut(), root, selection).await?,
             #[cfg(feature = "ssh")]
-            Self::Ssh(session) => remote::select(session.as_mut(), root, globs).await?,
-        };
-        files.sort_by(|left, right| left.path.cmp(&right.path));
-        Ok(files)
+            Self::Ssh(session) => remote::select(session.as_mut(), root, selection).await?,
+        })
+    }
+
+    /// One Regular File's Row, or None When It Is Missing or Not a File.
+    async fn file(&mut self, path: &str) -> Result<Option<SourceFile>> {
+        match self {
+            Self::Plugin { files, plugin, .. } => {
+                let request = FilesListRequest { root: path.into(), ..Default::default() };
+                Ok(files.list(plugin, request).await?.pop())
+            }
+            Self::Host(_) => host::file(path).await,
+            #[cfg(feature = "ftp")]
+            Self::Ftp(session) => remote::file(session.as_mut(), path).await,
+            #[cfg(feature = "ssh")]
+            Self::Ssh(session) => remote::file(session.as_mut(), path).await,
+        }
     }
 
     /// The One Change Detector: New Bytes Since `cursor` and the File's Size, or None When It Vanished.
     async fn since(&mut self, path: &str, cursor: Option<&Cursor>, limit: u64) -> Result<Option<(Chunk, u64)>> {
-        let Some(current) = self.list(path, &[]).await?.pop() else { return Ok(None) };
+        let Some(current) = self.file(path).await? else { return Ok(None) };
         let mut identity = current.identity;
         if identity.is_empty() {
             identity = self.read(path, 0, FINGERPRINT_BYTES.min(current.size)).await?;
@@ -313,8 +339,18 @@ fn join(root: &str, path: &str) -> String {
     if path.is_empty() { root.to_owned() } else { format!("{}/{path}", root.trim_end_matches(['/', '\\'])) }
 }
 
-fn modified(file: &SourceFile) -> Option<(i64, i32)> {
-    file.modified.map(|time| (time.seconds, time.nanos))
+/// The Source's Compiled Selection, Refused Before Any Transport Connects; None When the Root Is One File.
+fn selection(source: &Source) -> Result<Option<Selection>> {
+    Selection::new(&source.include, &source.exclude, source.newest).map_err(|error| refuse(error.to_string()))
+}
+
+/// Refuse a File the Source Does Not Select, So an Excluded File Is Never Read.
+fn selected(source: &Source, file: &SourceFile) -> Result<()> {
+    let selected = match selection(source)? {
+        Some(selection) => selection.selects(&file.path),
+        None => file.path.is_empty(),
+    };
+    if selected { Ok(()) } else { Err(refuse(format!("Read Only Files the Source Lists: It Does Not Select `{}`", file.path))) }
 }
 
 fn refuse(action: impl Into<String>) -> Error {
