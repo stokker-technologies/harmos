@@ -33,7 +33,7 @@ use super::{invoke_support::HostFixture, support};
 use harmos_runtime::operations::CallContext;
 use harmos_runtime::{
     clock::{Clock, Source},
-    plugin::grpc::{Attached, Error, IntervalLag, Placement, PlacementSettings},
+    plugin::grpc::{Attached, Error, IntervalLag, ObserverReport, Placement, PlacementSettings},
     streams::{self, Item},
 };
 
@@ -344,11 +344,12 @@ async fn failed_samples_stay_a_hole_reported_once_and_the_scope_closes() {
     let sdk = host.sdk("flaky").await;
     let attached = host.runtime.attach_grpc(Placement::Remote(sdk.address.clone()), windows(Duration::from_secs(5))).await.unwrap();
     let unit_time = support::Manual::new();
-    let unit = host
+    let mut unit = host
         .runtime
         .bind_grpc(&attached.activation().unwrap(), "unit/flaky", Clock::with_clock(unit_time.clone()), &CallContext::default())
         .await
         .unwrap();
+    let mut observed = unit.observer_reports().unwrap();
     let origin = unit_time.read();
     let origin_nanos = origin.date.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos() as i64;
     unit.start_samples(["fixture.flaky"]).await.unwrap();
@@ -364,7 +365,20 @@ async fn failed_samples_stay_a_hole_reported_once_and_the_scope_closes() {
     let time = origin.date + Duration::from_secs(2)..origin.date + Duration::from_secs(4);
     assert_eq!(gaps, [streams::Gap { missed: 2, time }]);
 
-    // The Product Reads One Report When the Failures Start and One When Sampling Recovers.
+    // The Product Receives One Report When the Failures Start and One When Sampling Recovers; Tracing Mirrors Them.
+    let report = |recovered| ObserverReport {
+        plugin: "fixture".into(),
+        stream: "fixture.flaky".into(),
+        scope: "unit/flaky".into(),
+        error: "Sensor Offline".into(),
+        skipped: 2,
+        recovered,
+    };
+    let mut received = Vec::new();
+    while let Ok(report) = observed.try_recv() {
+        received.push(report);
+    }
+    assert_eq!(received, [report(false), report(true)]);
     let fields = " plugin=fixture stream=fixture.flaky scope=unit/flaky error=Sensor Offline skipped=2".to_owned();
     assert_eq!(*reports.lock().unwrap(), [(tracing::Level::WARN, fields.clone()), (tracing::Level::INFO, fields)]);
     attached.stop("Story Complete").await.unwrap();

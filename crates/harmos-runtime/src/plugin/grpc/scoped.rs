@@ -55,7 +55,24 @@ pub struct ScopedBinding {
     samples: mpsc::Sender<Samples>,
     close: watch::Sender<bool>,
     completed: watch::Receiver<Option<Outcome>>,
+    reports: Option<mpsc::UnboundedReceiver<ObserverReport>>,
 }
+
+/// An Observer Failure Streak in This Scope: Sent Once When It Starts and Once When the Observer Recovers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObserverReport {
+    pub plugin: String,
+    pub stream: String,
+    pub scope: String,
+    /// The Failure That Started the Streak.
+    pub error: String,
+    /// Samples Left as Holes: the First Failure's at Start, the Whole Streak's at Recovery.
+    pub skipped: u64,
+    pub recovered: bool,
+}
+
+/// Where the Scope's Sample Demands Send Their Observer Reports.
+pub(super) struct ObserverReports(pub mpsc::UnboundedSender<ObserverReport>);
 
 #[derive(Clone)]
 pub(super) struct Generation(Arc<()>);
@@ -104,6 +121,8 @@ impl ScopedBinding {
         context.remove::<WindDown>();
         context.insert(unit.wind_down.clone()).map_err(|error| Error::Invalid(format!("Bind Scoped Plugin: {error}")))?;
         context.insert(unit.clone()).map_err(|error| Error::Invalid(format!("Bind Scoped Plugin: {error}")))?;
+        let (reporter, reports) = mpsc::unbounded_channel();
+        context.insert(ObserverReports(reporter)).map_err(|error| Error::Invalid(format!("Bind Scoped Plugin: {error}")))?;
         let operations = operations.with_context(context);
         let (close, closing) = watch::channel(false);
         let (completed, completion) = watch::channel(None);
@@ -135,6 +154,7 @@ impl ScopedBinding {
             samples,
             close,
             completed: completion,
+            reports: Some(reports),
         })
     }
 }
@@ -287,6 +307,11 @@ impl Drop for StopUnit {
 }
 
 impl ScopedBinding {
+    /// Take the Scope's Observer Failure and Recovery Reports; Only the First Call Receives Them.
+    pub fn observer_reports(&mut self) -> Option<mpsc::UnboundedReceiver<ObserverReport>> {
+        self.reports.take()
+    }
+
     pub fn operations(&self) -> &Manager {
         &self.operations
     }

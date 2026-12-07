@@ -34,6 +34,7 @@ use tokio::{
 };
 
 // Local Imports
+use super::scoped::{ObserverReport, ObserverReports};
 use super::{Activation, Error, PlacementSettings, model};
 use crate::operations::Manager;
 use crate::operations::clock::{Unit, WindowCall};
@@ -143,6 +144,8 @@ struct Streak {
     stream: String,
     scope: String,
     failing: Option<(String, u64)>,
+    /// The Bound Scope's Product-Facing Reports; Unscoped Demands Only Trace.
+    reports: Option<mpsc::UnboundedSender<ObserverReport>>,
 }
 
 /* === Enums === */
@@ -164,6 +167,7 @@ impl Streak {
             %plugin, %stream, %scope, error = %failure, skipped,
             "observer samples failed and stay a hole until it recovers"
         );
+        self.report(&failure, skipped, false);
         self.failing = Some((failure, skipped));
     }
 
@@ -176,6 +180,21 @@ impl Streak {
                 %plugin, %stream, %scope, error = %failure, skipped,
                 "observer recovered after failed samples"
             );
+            self.report(&failure, skipped, true);
+        }
+    }
+
+    /// Tell the Bound Scope's Product; a Product That Dropped Its Receiver Needs No Report.
+    fn report(&self, error: &str, skipped: u64, recovered: bool) {
+        if let Some(reports) = &self.reports {
+            let _ = reports.send(ObserverReport {
+                plugin: self.plugin.clone(),
+                stream: self.stream.clone(),
+                scope: self.scope.clone(),
+                error: error.to_owned(),
+                skipped,
+                recovered,
+            });
         }
     }
 }
@@ -871,6 +890,7 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                 stream: stream.clone(),
                 scope: operations.call_context().get::<Scope>().map_or_else(String::new, |scope| scope.as_str().to_owned()),
                 failing: None,
+                reports: operations.call_context().get::<ObserverReports>().map(|reports| reports.0.clone()),
             };
             let schedule = unit.as_ref().map(|unit| unit.windows.schedule(origin.instant + period));
             let mut active = BTreeSet::new();
