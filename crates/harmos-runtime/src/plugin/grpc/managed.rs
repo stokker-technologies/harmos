@@ -37,8 +37,8 @@ use std::{
 use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
-    process::Child,
-    sync::watch,
+    process::{Child, Command},
+    sync::{self as asynchronous, MappedMutexGuard, MutexGuard, watch},
     task::JoinHandle,
     time::Instant,
 };
@@ -72,6 +72,19 @@ pub struct Managed {
     pub arguments: Vec<OsString>,
     pub directory: Option<PathBuf>,
     pub environment: BTreeMap<OsString, OsString>,
+}
+
+/// Where One Launch Leaves Its Process, So the Launch's Owner Reaps It However the Launch Ends.
+///
+/// The fork holds the slot while it runs, the launch while it starts the process, and the owner
+/// while it closes the slot; a slot its owner holds or closed forks nothing.
+#[derive(Clone, Default)]
+pub(super) struct Launched(Arc<asynchronous::Mutex<Slot>>);
+
+#[derive(Default)]
+struct Slot {
+    process: Option<Process>,
+    closed: bool,
 }
 
 pub(super) struct Process {
@@ -150,14 +163,41 @@ impl Managed {
     }
 }
 
+impl Launched {
+    /// Fork Into This Slot Unless Its Owner Holds or Closed It.
+    fn fork(&self, fork: impl FnOnce() -> std::io::Result<Process>) -> std::io::Result<()> {
+        let mut slot = self
+            .0
+            .try_lock()
+            .ok()
+            .filter(|slot| !slot.closed)
+            .ok_or_else(|| std::io::Error::other("the launch was interrupted before its process started; start the plugin again"))?;
+        slot.process = Some(fork()?);
+        Ok(())
+    }
+
+    /// Hold the Launched Process; Its Owner Waits Until the Launch Releases It.
+    async fn held(&self) -> Result<MappedMutexGuard<'_, Process>, Error> {
+        MutexGuard::try_map(self.0.lock().await, |slot| slot.process.as_mut())
+            .map_err(|_| Error::Invalid("Start Managed Plugin: the launch was interrupted; start the plugin again".into()))
+    }
+
+    /// Await the Launch and Any Fork in Flight, Then Take the Process to Settle; Nothing Forks Afterwards.
+    pub(super) async fn close(&self) -> Option<Process> {
+        let mut slot = self.0.lock().await;
+        slot.closed = true;
+        slot.process.take()
+    }
+}
+
 impl Process {
-    /// Reserve a Launch Credential for `owner`, Then Start the Child With It.
+    /// Reserve a Launch Credential for `owner`, Then Start the Child With It Into `launched`.
     ///
     /// The returned [`Launch`] belongs inside the load's work, so the load's end revokes it; the
-    /// process belongs to the owner that settles it afterwards.
-    pub(super) async fn spawn(
-        placement: &Managed, participant: StopParticipant, launches: &Launches, output: StartupOutput, owner: &str,
-    ) -> Result<(Self, Launch), Error> {
+    /// process stays in `launched`, whose owner settles it however the work ends.
+    pub(super) async fn spawn<'a>(
+        placement: &Managed, participant: StopParticipant, launches: &Launches, output: StartupOutput, owner: &str, launched: &'a Launched,
+    ) -> Result<(MappedMutexGuard<'a, Self>, Launch), Error> {
         let bytes = tokio::fs::read(&placement.executable)
             .await
             .map_err(|error| Error::Invalid(format!("Start Managed Plugin: read {}: {error}", placement.executable.display())))?;
@@ -177,25 +217,31 @@ impl Process {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         let executable = placement.executable.clone();
-        let process = SPAWNER
-            .spawn(command, move |mut child| {
-                let tree = Tree::own(&child)?;
-                let id = child.id();
-                let output = Output::drain(&mut child, &description(&executable, id), output);
-                Ok(Self {
-                    child: Some(child),
-                    id,
-                    output,
-                    executable,
-                    participant: Some(participant),
-                    digest,
-                    tree,
-                })
-            })
+        let slot = launched.clone();
+        SPAWNER
+            .spawn(command, move |command| slot.fork(|| Self::own(command, executable, Some(participant), digest, output)))
             .await
-            .and_then(|owned| owned)
             .map_err(|error| Error::Invalid(format!("Start Managed Plugin: spawn {}: {error}", placement.executable.display())))?;
-        Ok((process, launch))
+        Ok((launched.held().await?, launch))
+    }
+
+    /// Start `command` and Own the Child, Its Process Tree and Its Output.
+    fn own(
+        mut command: Command, executable: PathBuf, participant: Option<StopParticipant>, digest: [u8; 32], output: StartupOutput,
+    ) -> std::io::Result<Self> {
+        let mut child = command.spawn()?;
+        let tree = Tree::own(&child)?;
+        let id = child.id();
+        let output = Output::drain(&mut child, &description(&executable, id), output);
+        Ok(Self {
+            child: Some(child),
+            id,
+            output,
+            executable,
+            participant,
+            digest,
+            tree,
+        })
     }
 
     /// Await the Announcement; the Child's Own Exit Wins Over Waiting for It.
@@ -483,9 +529,62 @@ fn path_program(program: &str, root: &Path, path: &OsStr) -> Result<PathBuf, Err
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, num::NonZeroUsize};
+    use std::{
+        env, fs,
+        num::NonZeroUsize,
+        path::Path,
+        process::Stdio,
+        sync::mpsc,
+        time::{Duration, SystemTime},
+    };
 
-    use super::{StartupOutput, Tail, path_program};
+    use tokio::{runtime::Handle, sync::oneshot};
+
+    use super::{Launched, Process, StartupOutput, Tail, command, path_program};
+    use crate::clock::Clock;
+
+    #[tokio::test]
+    async fn an_interrupted_launch_hands_a_forking_process_to_its_owner_who_reaps_it() {
+        // Fork a Child That Runs in a Folder Until Killed, and Hold the Fork Open on the Spawner Side.
+        let folder = tempfile::tempdir().unwrap();
+        let launched = Launched::default();
+        let (forking, forked) = oneshot::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let (runtime, slot, directory) = (Handle::current(), launched.clone(), folder.path().to_owned());
+        let spawner = std::thread::spawn(move || {
+            let _entered = runtime.enter();
+            slot.fork(|| {
+                forking.send(()).unwrap();
+                released.recv().unwrap();
+                let program = if cfg!(windows) { "cmd" } else { "cat" };
+                let mut command = command(Path::new(program));
+                command.current_dir(directory).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+                let output = StartupOutput {
+                    lines: NonZeroUsize::new(8).unwrap(),
+                    bytes: NonZeroUsize::new(1024).unwrap(),
+                };
+                Process::own(command, program.into(), None, [0; 32], output)
+            })
+        });
+        forked.await.unwrap();
+
+        // The Launch Was Dropped; Its Owner Closes the Slot and Waits for the Fork in Flight.
+        let mut closing = Box::pin(launched.close());
+        assert!(futures_util::poll!(closing.as_mut()).is_pending(), "Wait for the Fork in Flight");
+        release.send(()).unwrap();
+        let mut process = closing.await.expect("the forked process reaches the owner");
+        spawner.join().unwrap().unwrap();
+
+        // Settling Returns Only After the Child Has Exited, So Its Folder Can Be Removed.
+        let (clock, _controller) = Clock::virtual_at(SystemTime::UNIX_EPOCH);
+        process.terminate(&clock, Duration::from_secs(1), "Settle Interrupted Launch").await.unwrap();
+        assert!(process.child.as_mut().unwrap().try_wait().unwrap().is_some());
+        drop(process);
+        folder.close().unwrap();
+
+        // A Closed Slot Forks Nothing.
+        assert!(launched.fork(|| unreachable!("a closed slot never forks")).is_err());
+    }
 
     #[test]
     fn path_resolution_and_missing_program() {

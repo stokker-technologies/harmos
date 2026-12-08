@@ -22,11 +22,7 @@ use std::{
 };
 
 // Third Party Imports
-use tokio::{
-    process::{Child, Command},
-    runtime::Handle,
-    sync::oneshot,
-};
+use tokio::{process::Command, runtime::Handle, sync::oneshot};
 
 // Local Imports
 
@@ -40,13 +36,12 @@ type Job = Box<dyn FnOnce() + Send>;
 
 /* === Structs === */
 
-/// One Thread Forks Every Managed Child and Hands It to an Owner Before Answering.
+/// One Thread Forks Every Managed Child, Running Each Request's Fork on It Before Answering.
 ///
 /// Linux delivers `PR_SET_PDEATHSIG` when the forking thread exits, and runtime workers may
 /// retire, so the spawner thread lives for the whole process. A request whose caller is gone is
-/// dropped unforked; a child forked for a caller that left meanwhile is dropped into its owner,
-/// which kills it and reaps it under the runtime stop participant. A panic answers only the
-/// request that raised it. Should the thread end anyway, Linux kills the children it forked and
+/// dropped unforked; a fork places its child where the launch's owner reaps it, so a caller that
+/// leaves meanwhile loses nothing. A panic answers only the request that raised it. Should the thread end anyway, Linux kills the children it forked and
 /// their owners report the exit; the next spawn starts a new thread.
 pub(super) struct Spawner {
     requests: Mutex<Option<mpsc::Sender<Job>>>,
@@ -63,9 +58,9 @@ impl Spawner {
         Self { requests: Mutex::new(None) }
     }
 
-    /// Fork `command` on the spawner thread and pass the child to `own` there.
+    /// Run `fork` With `command` on the Spawner Thread.
     pub(super) async fn spawn<T: Send + 'static>(
-        &self, mut command: Command, own: impl FnOnce(Child) -> T + Send + 'static,
+        &self, command: Command, fork: impl FnOnce(Command) -> std::io::Result<T> + Send + 'static,
     ) -> std::io::Result<T> {
         let runtime = Handle::current();
         let executable = command.as_std().get_program().to_owned();
@@ -75,7 +70,7 @@ impl Spawner {
                 return;
             }
             let _entered = runtime.enter();
-            let _ = reply.send(command.spawn().map(own));
+            let _ = reply.send(fork(command));
         }))?;
         tracing::debug!(process = ?executable, "waiting for managed plugin spawn reply");
         let spawned = spawned
@@ -173,9 +168,9 @@ mod tests {
         let release = occupy(&spawner).await;
         let forked = Arc::new(AtomicBool::new(false));
         let observed = forked.clone();
-        let spawn = spawner.spawn(trivial(), move |child| {
+        let spawn = spawner.spawn(trivial(), move |mut command| {
             observed.store(true, Ordering::SeqCst);
-            child
+            command.spawn()
         });
         let mut spawn = Box::pin(spawn);
         assert!(futures_util::poll!(spawn.as_mut()).is_pending(), "Queue the Request Behind the Busy Thread");
@@ -188,43 +183,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_child_forked_after_its_caller_left_is_dropped_into_its_owner() {
-        // The Caller Leaves While the Thread Forks for It.
-        static SPAWNER: Spawner = Spawner::new();
-        let spawner = &SPAWNER;
-        let (left, leaving) = std::sync::mpsc::channel::<()>();
-        let (forking, forked) = oneshot::channel();
-        let (owned, dropped) = oneshot::channel::<()>();
-        struct Owner(#[allow(dead_code)] Child, Option<oneshot::Sender<()>>);
-        impl Drop for Owner {
-            fn drop(&mut self) {
-                let _ = self.1.take().unwrap().send(());
-            }
-        }
-        let spawn = spawner.spawn(trivial(), move |child| {
-            forking.send(()).unwrap();
-            leaving.recv().unwrap();
-            Owner(child, Some(owned))
-        });
-        let caller = tokio::spawn(spawn);
-        forked.await.unwrap();
-        caller.abort();
-        assert!(caller.await.is_err_and(|error| error.is_cancelled()), "Cancel the Caller While It Awaits the Fork");
-        left.send(()).unwrap();
-
-        // The Undelivered Child Reaches Its Owner, Which the Thread Drops.
-        dropped.await.unwrap();
-    }
-
-    #[tokio::test]
     async fn a_panicking_request_answers_its_caller_and_the_thread_keeps_serving() {
-        // One Request Panics While Taking Ownership of Its Child.
+        // One Request Panics While Forking.
         let spawner = Spawner::new();
-        let error = spawner.spawn(trivial(), |_child| -> () { panic!("Story Panic") }).await.unwrap_err();
+        let error = spawner.spawn(trivial(), |_command| -> std::io::Result<()> { panic!("Story Panic") }).await.unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::Other, "Answer the Caller With an Error: {error}");
 
         // The Same Thread Serves the Next Request.
-        let mut child = spawner.spawn(trivial(), |child| child).await.unwrap();
+        let mut child = spawner.spawn(trivial(), |mut command| command.spawn()).await.unwrap();
         assert!(child.wait().await.unwrap().success());
     }
 
@@ -235,7 +201,7 @@ mod tests {
         *spawner.requests.lock().unwrap() = Some(std::sync::mpsc::channel().0);
 
         // The Next Spawn Starts a New Thread and Succeeds.
-        let mut child = spawner.spawn(trivial(), |child| child).await.unwrap();
+        let mut child = spawner.spawn(trivial(), |mut command| command.spawn()).await.unwrap();
         assert!(child.wait().await.unwrap().success());
     }
 }

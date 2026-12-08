@@ -24,7 +24,10 @@ use tokio::sync::oneshot;
 
 // Local Imports
 use super::scoped::Generation;
-use super::{Activation, Attached, Connection, Error, Placement, PlacementSettings, ScopedBinding, Startup, describe, managed::Process};
+use super::{
+    Activation, Attached, Connection, Error, Placement, PlacementSettings, ScopedBinding, Startup, describe,
+    managed::{Launched, Process},
+};
 use crate::facade::{Call, CallOptions};
 use crate::operations::{CallContext, ExecutionContext, HostContext, Manager, NativeOperation, OperationPolicy, ServingError};
 use crate::runtime::StopParticipant;
@@ -419,16 +422,16 @@ async fn inspect_owned(
     process_participant: StopParticipant, dropped: oneshot::Receiver<()>,
 ) -> Result<Inspection, Error> {
     let clock = operations.clock().clone();
-    let mut process = None;
+    let launched = Launched::default();
     let mut connection = None;
     let work = async {
         let address = match &request.placement {
             Placement::Managed(managed) => {
                 let owner = managed.executable.display().to_string();
-                let (spawned, mut launch) =
-                    Process::spawn(managed, process_participant, &operations.registry.launches, operations.registry.startup_output, &owner)
-                        .await?;
-                process.insert(spawned).ready(&mut launch).await?
+                let registry = &operations.registry;
+                let (mut process, mut launch) =
+                    Process::spawn(managed, process_participant, &registry.launches, registry.startup_output, &owner, &launched).await?;
+                process.ready(&mut launch).await?
             }
             Placement::Remote(address) => address.clone(),
         };
@@ -449,7 +452,7 @@ async fn inspect_owned(
     if let Some(connection) = connection {
         connection.closed.send_replace(true);
     }
-    match (&mut process, result) {
+    match (&mut launched.close().await, result) {
         (Some(process), Err(error)) => Err(process.fail(&clock, request.settings.stop_grace, "Settle Plugin Inspection", error).await?),
         (Some(process), Ok(inspection)) => {
             process.terminate(&clock, request.settings.stop_grace, "Settle Plugin Inspection").await?;
