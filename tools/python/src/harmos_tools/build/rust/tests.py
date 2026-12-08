@@ -94,7 +94,7 @@ def build(profile: str, scratch: Path, *, features: str | None = None, extended:
     csharp_fixture(profile, fixtures, files, binaries)
     # Run the Native Command
     command = [sys.executable, "-m", "harmos_tools.ci.tasks", "build", "--language", "cpp", "--profile", profile]
-    subprocess.run(command, cwd=Path.cwd(), check=True, creationflags=spawn_flags())
+    subprocess.run(command, cwd=Path.cwd(), check=True, stdout=sys.stdout, stderr=sys.stderr, creationflags=spawn_flags())
     suffix = ".exe" if os.name == "nt" else ""
     cpp = ROOT / "target/cpp" / ("tests" if profile == "dev" else "release")
     source = cpp / f"harmos-cpp-conformance{suffix}"
@@ -152,7 +152,7 @@ def csharp_fixture(profile: str, fixtures: Path, files: dict[str, str], binaries
     # Build the Solution Through Its SDK Task.
     # Run the Native Command
     command = [sys.executable, "-m", "harmos_tools.ci.tasks", "build", "--language", "csharp", "--profile", profile]
-    subprocess.run(command, cwd=ROOT, check=True, creationflags=spawn_flags())
+    subprocess.run(command, cwd=ROOT, check=True, stdout=sys.stdout, stderr=sys.stderr, creationflags=spawn_flags())
     # Stage the Executable and Runtime Closure from the MSBuild Output Manifest.
     plugin = csharp.executable(ROOT, profile)
     for source in plugin.parent.iterdir():

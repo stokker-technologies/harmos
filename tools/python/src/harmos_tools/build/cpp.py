@@ -20,7 +20,7 @@ import tarfile
 import time
 from argparse import ArgumentParser
 from pathlib import Path
-from subprocess import PIPE, STDOUT
+from subprocess import STDOUT
 
 # Third Party Imports
 # Local Imports
@@ -245,10 +245,8 @@ def main() -> None:
     configure = ["cmake", "--preset", selected, f"-DHARMOS_EXECUTABLE={codegen.cli().as_posix()}"]
     if options.fresh:
         configure.append("--fresh")
-    result = subprocess.run(configure, cwd=sdk, env=child_environment, stdout=PIPE, stderr=STDOUT, text=True, creationflags=spawn_flags())
-    sys.stdout.write(result.stdout)
-    (directory / "configure.log").write_text(result.stdout, encoding="utf-8")
-    result.check_returncode()
+    # Configuration Installs the vcpkg Dependencies, Which Take Over an Hour Cold; Stream Its Progress.
+    subprocess.run(configure, cwd=sdk, env=child_environment, check=True, stdout=sys.stdout, stderr=sys.stderr, creationflags=spawn_flags())
     command = ["cmake", "--build", "--preset", selected, "--parallel", os.environ.get("CARGO_BUILD_JOBS", "3")]
     if options.target:
         command += ["--target", *options.target]

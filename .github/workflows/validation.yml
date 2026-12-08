@@ -247,6 +247,11 @@ jobs:
         CI_OUTPUT_ARCHIVES: '[{"archive":"target/ci/build_rust_tests-fixtures-${{ env.PROFILE }}-${{ matrix.platform }}.tar.zst","paths":["target/build/{profile}/{target}/fixtures"],"profile":"${{
           env.PROFILE }}"},{"archive":"target/ci/build-tests-${{ env.PROFILE }}-${{ matrix.platform }}.tar.zst","paths":["target/build/{profile}/{target}/tests/archive.tar.zst","target/build/{profile}/{target}/tests/compiler.json"],"profile":"${{
           env.PROFILE }}"}]'
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: always() && steps.setup.outputs.vcpkg-cache-primary-key != '' && steps.setup.outputs.vcpkg-cache-hit != 'true'
+      with:
+        key: ${{ steps.setup.outputs.vcpkg-cache-primary-key }}
+        path: .cache/vcpkg/archives
     - name: Test C++ SDK Units
       if: github.event_name != 'push'
       run: mise -C sdk/cpp run test -- --layer unit --profile ${{ env.PROFILE }}

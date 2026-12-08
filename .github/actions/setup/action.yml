@@ -106,6 +106,12 @@ outputs:
   uv-outcome:
     description: Observed uv outcome
     value: ${{ steps.uv.outcome }}
+  vcpkg-cache-hit:
+    description: Observed vcpkg cache-hit
+    value: ${{ steps.vcpkg.outputs.cache-hit }}
+  vcpkg-cache-primary-key:
+    description: Observed vcpkg cache-primary-key
+    value: ${{ steps.vcpkg.outputs.cache-primary-key }}
 runs:
   using: composite
   steps:
@@ -221,9 +227,11 @@ runs:
     run: mise run ci:cpp-cache --
     env:
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.cache/vcpkg/archives
-  - name: Cache / C++ Dependencies
+  # The Job Saves This Cache Even When It Fails or Times Out, So a Cold Dependency Build Resumes Instead of Restarting.
+  - id: vcpkg
+    name: Cache / C++ Dependencies
     if: contains(inputs.sdk-tools, 'cpp')
-    uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
     with:
       path: .cache/vcpkg/archives
       key: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sdk/cpp/vcpkg.json', 'sdk/cpp/mise.lock') }}-${{ github.run_id }}
