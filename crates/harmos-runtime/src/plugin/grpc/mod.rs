@@ -48,7 +48,7 @@ use std::{
 
 // Third Party Imports
 use prost_types::Timestamp;
-use tokio::sync::{self, oneshot, watch};
+use tokio::sync::{oneshot, watch};
 use tonic::transport::Channel;
 
 // Local Imports
@@ -60,7 +60,7 @@ use connection::Connection;
 use harmos_protocol::model::SettingValues;
 use harmos_protocol::plugin::instance_client::InstanceClient;
 use harmos_protocol::plugin::{InstanceGetRequest, InstanceGetResponse, InstanceStopRequest};
-use managed::Process;
+use managed::{Launched, Process};
 use publish::{PreparedPublications, Publications};
 
 /* === Constants === */
@@ -351,23 +351,20 @@ impl<A: Application> Runtime<A> {
         if participant.is_settling() || participant.is_stopping() {
             return Err(Error::Invalid("Replace Plugin Startup: host is shutting down".into()));
         }
-        // Spawning Is Part of the Load. The Load Keeps the Process Here, So One Its Deadline Ends Returns It to This
-        // Owner; a Child Forked After the Load Ended Is Killed and Reaped Where the Spawner Drops It.
-        let spawned = Arc::new(sync::Mutex::new(None));
+        // Spawning Is Part of the Load. The Process Lives in `launched`, So However the Load Ends This Owner Reaps It.
+        let launched = Launched::default();
         let process_participant = self.stop_participant();
         let launches = operations.registry.launches.clone();
         let output = operations.registry.startup_output;
         let stage = {
-            let spawned = spawned.clone();
+            let launched = launched.clone();
             let operations = operations.clone();
             let streams = self.streams.clone();
             let clock = clock.clone();
             let settings = settings.clone();
             let name = name.clone();
             async move {
-                let mut held = spawned.lock().await;
-                let (process, mut launch) = Process::spawn(&managed, process_participant, &launches, output, &name).await?;
-                let process = held.insert(process);
+                let (mut process, mut launch) = Process::spawn(&managed, process_participant, &launches, output, &name, &launched).await?;
                 let address = process.ready(&mut launch).await?;
                 let mut activation = connect(&clock, &address, 1, None, Some(process.digest), operations.transfer_message_bytes().get())
                     .await
@@ -390,7 +387,7 @@ impl<A: Application> Runtime<A> {
             result = load::load(&operations, &name, LoadOptions::default(), stage) => result,
         };
         // An Ended Load Has Released the Process, Whether It Finished, Missed Its Deadline or Was Cancelled.
-        let mut process = spawned.lock().await.take();
+        let mut process = launched.close().await;
         match result {
             Ok((address, activation, admission, publications)) => {
                 if let Some(process) = &process {
@@ -581,15 +578,14 @@ impl Attached {
             (None, Placement::Managed(managed)) => managed.executable.display().to_string(),
             (None, Placement::Remote(address)) => address.clone(),
         };
-        // Spawning Is Part of the Load. The Load Keeps the Process Here, So One Its Deadline Ends Returns It to This
-        // Owner; a Child Forked After the Load Ended Is Killed and Reaped Where the Spawner Drops It.
-        let spawned = Arc::new(sync::Mutex::new(None));
+        // Spawning Is Part of the Load. The Process Lives in `launched`, So However the Load Ends This Owner Reaps It.
+        let launched = Launched::default();
         let admitted = Arc::new(Mutex::new(None));
         let launches = operations.registry.launches.clone();
         let output = operations.registry.startup_output;
         let owner = plugin.clone();
         let setup = {
-            let spawned = spawned.clone();
+            let launched = launched.clone();
             let operations = operations.clone();
             let streams = streams.clone();
             let clock = clock.clone();
@@ -597,14 +593,14 @@ impl Attached {
             let placement = placement.clone();
             let admitted = admitted.clone();
             async move {
-                let mut process = spawned.lock().await;
-                let address = match &placement {
+                let (process, address) = match &placement {
                     Placement::Managed(managed) => {
                         let participant = process_participant.take().expect("managed process participant");
-                        let (spawned, mut launch) = Process::spawn(managed, participant, &launches, output, &owner).await?;
-                        process.insert(spawned).ready(&mut launch).await?
+                        let (mut process, mut launch) = Process::spawn(managed, participant, &launches, output, &owner, &launched).await?;
+                        let address = process.ready(&mut launch).await?;
+                        (Some(process), address)
                     }
-                    Placement::Remote(address) => address.clone(),
+                    Placement::Remote(address) => (None, address.clone()),
                 };
                 let mut activation = connect(
                     &clock,
@@ -625,7 +621,7 @@ impl Attached {
                     values,
                 )
                 .map_err(|error| Error::Invalid(error.to_string()))?;
-                activation.process_id = process.as_ref().and_then(Process::id);
+                activation.process_id = process.as_ref().and_then(|process| process.id());
                 let admission = operations.admit_grpc(&activation).inspect_err(|_| {
                     activation.connection.closed.send_replace(true);
                 })?;
@@ -662,7 +658,7 @@ impl Attached {
             result = setup => result,
         };
         // An Ended Load Has Released the Process, Whether It Finished, Missed Its Deadline or Was Cancelled.
-        let mut process = spawned.lock().await.take();
+        let mut process = launched.close().await;
         let admitted = admitted.lock().expect("startup activation lock is healthy").take();
         let (address, activation, publications) = match result {
             Ok(connected) => connected,
