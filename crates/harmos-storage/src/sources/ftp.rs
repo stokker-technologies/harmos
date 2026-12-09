@@ -8,6 +8,8 @@
  */
 
 // The FTP Transport: One Logged-In Control Connection per Call, FTPS Through rustls.
+//
+// Listings Use MLSD and MLST; a Server Without Them Is Listed With LIST, Whose Lines Are Parsed as POSIX or DOS.
 
 /* === Modules === */
 
@@ -16,7 +18,10 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::future::Future;
+use std::io;
 use std::sync::Arc;
+use std::time::Duration;
 
 // Third Party Imports
 use suppaftp::list::{File, ListParser};
@@ -33,6 +38,9 @@ use crate::Result;
 
 /* === Constants === */
 
+/// The Longest One FTP Step May Take; a Stalled Server Then Fails the Call Instead of Holding Its Caller.
+const STEP_TIMEOUT: Duration = Duration::from_secs(10);
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -46,6 +54,8 @@ pub(super) struct Session {
     password: String,
     trust: Trust,
     server: String,
+    /// The Server Refused MLSD or MLST, So This Session Lists With LIST.
+    legacy: bool,
 }
 
 struct Location {
@@ -80,6 +90,7 @@ impl Session {
             password,
             trust: trust.clone(),
             server,
+            legacy: false,
         };
         session.stream().await?;
         Ok((session, root))
@@ -88,21 +99,30 @@ impl Session {
     pub(super) async fn read(&mut self, path: &str, offset: u64, length: u64) -> Result<Vec<u8>> {
         let offset = usize::try_from(offset).map_err(|_| refuse("Read FTP Source: Choose an Offset This Host Can Address"))?;
         let stream = self.stream().await?;
-        let started = match stream.resume_transfer(offset).await {
-            Ok(()) => stream.retr_as_stream(path).await,
-            Err(error) => Err(error),
+        let started = bounded(async {
+            stream.resume_transfer(offset).await?;
+            stream.retr_as_stream(path).await
+        })
+        .await;
+        let mut transfer = match started {
+            Ok(transfer) => transfer,
+            Err(error) => return Err(self.failed("Read", path, error)),
         };
-        let mut transfer = started.map_err(|error| self.failed("Read", path, error))?;
         // One Byte Past the Range Tells Whether the File Continues.
         let mut data = Vec::new();
-        let read = (&mut transfer).take(length.saturating_add(1)).read_to_end(&mut data).await;
-        read.map_err(|error| self.failed("Read", path, FtpError::ConnectionError(error)))?;
+        let read = bounded(async {
+            (&mut transfer).take(length.saturating_add(1)).read_to_end(&mut data).await.map_err(FtpError::ConnectionError)
+        });
+        if let Err(error) = read.await {
+            return Err(self.failed("Read", path, error));
+        }
         if data.len() as u64 > length {
             data.truncate(length as usize);
             self.stream = None;
             return Ok(data);
         }
-        transfer.finish().await.map_err(|error| self.failed("Read", path, error))?;
+        let finished = bounded(transfer.finish()).await;
+        finished.map_err(|error| self.failed("Read", path, error))?;
         Ok(data)
     }
 
@@ -112,12 +132,13 @@ impl Session {
             let failed = |step: &str, error: FtpError| {
                 unreachable(format!("{step} FTP Server {}: {error}; Check the URL and That the Server Runs", self.server))
             };
-            let mut stream = AsyncRustlsFtpStream::connect((host.as_str(), *port)).await.map_err(|error| failed("Connect", error))?;
+            let mut stream =
+                bounded(AsyncRustlsFtpStream::connect((host.as_str(), *port))).await.map_err(|error| failed("Connect", error))?;
             if *secure {
-                stream = stream.into_secure(connector(&self.trust)?, host).await.map_err(|error| failed("Secure", error))?;
+                stream = bounded(stream.into_secure(connector(&self.trust)?, host)).await.map_err(|error| failed("Secure", error))?;
             }
-            stream.login(user.as_str(), self.password.as_str()).await.map_err(|error| failed("Log In to", error))?;
-            stream.transfer_type(FileType::Binary).await.map_err(|error| failed("Select Binary Transfers on", error))?;
+            bounded(stream.login(user.as_str(), self.password.as_str())).await.map_err(|error| failed("Log In to", error))?;
+            bounded(stream.transfer_type(FileType::Binary)).await.map_err(|error| failed("Select Binary Transfers on", error))?;
             self.stream = Some(stream);
         }
         Ok(self.stream.as_mut().expect("FTP session holds a logged-in stream"))
@@ -130,30 +151,39 @@ impl Session {
 
 impl Remote for Session {
     async fn entries(&mut self, directory: &str) -> Result<Option<Vec<Entry>>> {
-        let lines = match self.stream().await?.mlsd(Some(directory)).await {
-            Ok(lines) => lines,
-            Err(error) if missing(&error) => return Ok(None),
-            Err(error) => return Err(self.failed("List", directory, error)),
-        };
-        // Skip the Listed Directory, Its Parent and Entries Without Standard Facts.
-        let listed = |line: &String| {
-            let facts = line.split_once("; ").map_or(line.as_str(), |(facts, _)| facts).to_ascii_lowercase();
-            !facts.split(';').any(|fact| matches!(fact, "type=cdir" | "type=pdir"))
-        };
-        let files = lines.iter().filter(|line| listed(line)).filter_map(|line| ListParser::parse_mlsd(line).ok());
-        Ok(Some(files.filter(|file| !matches!(file.name(), "." | "..") && !file.name().contains('/')).map(|file| entry(&file)).collect()))
+        if !self.legacy {
+            match bounded(self.stream().await?.mlsd(Some(directory))).await {
+                Ok(lines) => return Ok(Some(machine(&lines))),
+                Err(error) if missing(&error) => return Ok(None),
+                Err(error) if unsupported(&error) => self.legacy = true,
+                Err(error) => return Err(self.failed("List", directory, error)),
+            }
+        }
+        match bounded(self.stream().await?.list(Some(directory))).await {
+            Ok(lines) => Ok(Some(listed(&lines))),
+            Err(error) if missing(&error) => Ok(None),
+            Err(error) => Err(self.failed("List", directory, error)),
+        }
     }
 
     async fn stat(&mut self, path: &str) -> Result<Option<Entry>> {
-        match self.stream().await?.mlst(Some(path)).await {
-            Ok(line) => {
-                let file = ListParser::parse_mlst(&line)
-                    .map_err(|error| refuse(format!("Inspect {path} on FTP Server {}: {error}", self.server)))?;
-                Ok(Some(entry(&file)))
+        if !self.legacy {
+            match bounded(self.stream().await?.mlst(Some(path))).await {
+                Ok(line) => {
+                    let file = ListParser::parse_mlst(&line)
+                        .map_err(|error| refuse(format!("Inspect {path} on FTP Server {}: {error}", self.server)))?;
+                    return Ok(Some(entry(&file)));
+                }
+                Err(error) if missing(&error) => return Ok(None),
+                Err(error) if unsupported(&error) => self.legacy = true,
+                Err(error) => return Err(self.failed("Inspect", path, error)),
             }
-            Err(error) if missing(&error) => Ok(None),
-            Err(error) => Err(self.failed("Inspect", path, error)),
         }
+        // Without MLST, a Path's Entry Is Its Line in the Parent's Listing.
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let parent = if parent.is_empty() && path.starts_with('/') { "/" } else { parent };
+        let entries = self.entries(parent).await?;
+        Ok(entries.and_then(|entries| entries.into_iter().find(|entry| entry.name == name)))
     }
 }
 
@@ -179,8 +209,43 @@ fn entry(file: &File) -> Entry {
     }
 }
 
+/// MLSD Lines, Without the Listed Directory, Its Parent and Entries Lacking Standard Facts.
+fn machine(lines: &[String]) -> Vec<Entry> {
+    let listed = |line: &&String| {
+        let facts = line.split_once("; ").map_or(line.as_str(), |(facts, _)| facts).to_ascii_lowercase();
+        !facts.split(';').any(|fact| matches!(fact, "type=cdir" | "type=pdir"))
+    };
+    let files = lines.iter().filter(listed).filter_map(|line| ListParser::parse_mlsd(line).ok());
+    children(files)
+}
+
+/// LIST Lines in POSIX or DOS Form; a Summary Line Such as `total 8` Parses as Neither.
+fn listed(lines: &[String]) -> Vec<Entry> {
+    children(lines.iter().filter_map(|line| ListParser::parse_posix(line).or_else(|_| ListParser::parse_dos(line)).ok()))
+}
+
+fn children(files: impl Iterator<Item = File>) -> Vec<Entry> {
+    files.filter(|file| !matches!(file.name(), "." | "..") && !file.name().contains('/')).map(|file| entry(&file)).collect()
+}
+
 fn missing(error: &FtpError) -> bool {
     matches!(error, FtpError::UnexpectedResponse(response) if response.status == Status::FileUnavailable)
+}
+
+/// The Server Does Not Know the Command, as Servers Without MLSD and MLST Answer.
+fn unsupported(error: &FtpError) -> bool {
+    matches!(
+        error,
+        FtpError::UnexpectedResponse(response)
+            if matches!(response.status, Status::BadCommand | Status::NotImplemented | Status::NotImplementedParameter)
+    )
+}
+
+/// Fails a Step the Server Did Not Finish Within `STEP_TIMEOUT`.
+async fn bounded<T>(step: impl Future<Output = std::result::Result<T, FtpError>>) -> std::result::Result<T, FtpError> {
+    tokio::time::timeout(STEP_TIMEOUT, step).await.unwrap_or_else(|_| {
+        Err(FtpError::ConnectionError(io::Error::new(io::ErrorKind::TimedOut, format!("no answer within {STEP_TIMEOUT:?}"))))
+    })
 }
 
 /// FTPS Trusts Only the Certificate Authorities the Product Supplies.
