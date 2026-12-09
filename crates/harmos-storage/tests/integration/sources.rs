@@ -103,6 +103,17 @@ async fn ftp_sources_select_read_and_follow_served_files() {
     story(&sources, PLUGIN, Source::ftp(format!("ftp://reader@{address}/logs")).secret("lab"), &logs).await;
 }
 
+#[cfg(feature = "ftp")]
+#[tokio::test]
+async fn ftp_sources_list_servers_without_mlsd() {
+    let directory = tempfile::tempdir().unwrap();
+    let logs = directory.path().join("logs");
+    fs::create_dir(&logs).unwrap();
+    let address = ftp_server::start_without_machine_listings(directory.path()).await;
+    let (_fixture, sources) = sources().await;
+    story(&sources, PLUGIN, Source::ftp(format!("ftp://reader@{address}/logs")).secret("lab"), &logs).await;
+}
+
 #[cfg(feature = "ssh")]
 #[tokio::test]
 async fn ssh_sources_select_read_and_follow_served_files() {
