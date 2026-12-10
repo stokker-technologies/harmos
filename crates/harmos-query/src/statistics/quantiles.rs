@@ -90,7 +90,7 @@ impl Quantiles {
             self.memory.push(bits);
         } else {
             if self.file.is_none() {
-                let mut file = BufWriter::with_capacity(self.buffer_capacity, tempfile::tempfile().map_err(failure)?);
+                let mut file = BufWriter::with_capacity(self.buffer_capacity, crate::config::spill_file().map_err(failure)?);
                 for bits in &self.memory {
                     file.write_all(&bits.to_le_bytes()).map_err(failure)?;
                 }
