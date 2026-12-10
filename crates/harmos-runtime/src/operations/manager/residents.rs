@@ -177,10 +177,6 @@ impl Manager {
         self.resident.definition(id)
     }
 
-    pub fn resident_definitions(&self) -> Vec<Definition> {
-        self.resident.definitions()
-    }
-
     pub fn resident(&self, key: &Key) -> Option<Snapshot> {
         self.resident.status(key)
     }

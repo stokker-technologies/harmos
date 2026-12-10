@@ -534,12 +534,6 @@ impl OperationFactory {
         Ok(prepared)
     }
 
-    pub fn prepare_encoded(&self, resources: ResourceSet, payload: &[u8]) -> Result<PreparedNative, ServingError> {
-        let mut prepared = (self.encoded)(&self.definition, resources, payload, false, None)?;
-        prepared.grant = self.grant(prepared.grant);
-        Ok(prepared)
-    }
-
     #[cfg(all(feature = "grpc", feature = "streaming"))]
     pub fn prepare_grpc(
         &self, resources: ResourceSet, payload: &[u8], limits: super::WireStreamLimits,

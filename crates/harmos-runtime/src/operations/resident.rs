@@ -458,10 +458,6 @@ impl Registry {
         self.state().definitions.get(id).filter(|item| item.is_published()).map(|item| item.definition.clone())
     }
 
-    pub(crate) fn definitions(&self) -> Vec<Definition> {
-        self.state().definitions.values().filter(|item| item.is_published()).map(|item| item.definition.clone()).collect()
-    }
-
     // The scope that shares these resources, opened on first use.
     #[cfg(feature = "grpc")]
     pub(crate) fn scope<R: Send + Sync + 'static>(&self, resources: Arc<R>) -> Result<Arc<Scope>> {

@@ -53,7 +53,6 @@ pub struct Follower<T: Entry> {
     history: Option<Snapshot>,
     after: u64,
     saved: StorageCursor,
-    accepted: StorageCursor,
 }
 
 pub struct FollowPage<T> {
@@ -88,12 +87,11 @@ impl StorageManager {
         let id = NEXT_FOLLOWER.fetch_add(1, Ordering::Relaxed);
 
         // Register Queue Retention From The Saved Frontier Atomically.
-        let (saved, accepted) = {
+        let saved = {
             let mut state = self.inner.state.lock().unwrap();
             super::capacity::admitting(&state, false)?;
             let saved = state.status.saved.clone();
-            let accepted = state.status.accepted.clone();
-            if requested > accepted.sequence {
+            if requested > state.status.accepted.sequence {
                 return Err(Error::InvalidInput {
                     field: "storage follow",
                     reason: "start exceeds accepted boundary",
@@ -106,7 +104,7 @@ impl StorageManager {
                     failure: None,
                 },
             );
-            (saved, accepted)
+            saved
         };
         let mut follower = Follower {
             context: Context::current(),
@@ -116,7 +114,6 @@ impl StorageManager {
             history: None,
             after,
             saved,
-            accepted,
         };
         if after < follower.saved.sequence {
             follower.history = Some(self.snapshot(&follower.saved).await?);
@@ -138,14 +135,6 @@ impl StorageManager {
 }
 
 impl<T: Entry> Follower<T> {
-    pub fn saved_boundary(&self) -> &StorageCursor {
-        &self.saved
-    }
-
-    pub fn accepted_boundary(&self) -> &StorageCursor {
-        &self.accepted
-    }
-
     pub async fn next(&mut self) -> Result<FollowPage<T>> {
         let context = self.context.clone();
         let span = context.sync(|| tracing::trace_span!("storage.reader.page"));
