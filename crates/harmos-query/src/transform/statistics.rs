@@ -87,7 +87,7 @@ pub(crate) fn bucket_schema(plan: &BucketSummary, input: &Schema) -> Result<Sche
 }
 
 pub(crate) fn apply(plan: &Transform, input: &RecordBatch, check: &mut impl FnMut() -> Result<()>) -> Result<RecordBatch> {
-    let mut builder = Builder::cached(input.schema())?;
+    let mut builder = Builder::new(input.schema())?;
     builder.push(input, check)?;
     reduce(builder.finish()?, plan, check)
 }

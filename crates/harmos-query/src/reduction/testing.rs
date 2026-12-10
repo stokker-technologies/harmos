@@ -40,10 +40,10 @@ pub struct Coordinates(super::Coordinates);
 
 impl Coordinates {
     pub fn new(batch: &RecordBatch, plan: &Downsample, cached: bool) -> Result<Self> {
-        let mut builder = Builder::cached(batch.schema())?;
+        let mut builder = Builder::new(batch.schema())?;
         builder.push(batch, &mut || Ok(()))?;
         let spool = builder.finish()?;
-        let budget = if cached { COORDINATE_CACHE_BYTES } else { 0 };
+        let budget = if cached { coordinate_cache_bytes() } else { 0 };
         super::coordinates(&spool, plan, budget, &mut || Ok(())).map(Self)
     }
 

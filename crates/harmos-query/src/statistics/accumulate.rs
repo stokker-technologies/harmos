@@ -53,7 +53,12 @@ pub struct Accumulator {
 
 impl Accumulator {
     pub fn new(agg: Agg) -> Self {
-        Self::with_settings(agg, QueryAccumulatorSettings::default())
+        Self::with_settings(
+            agg,
+            QueryAccumulatorSettings {
+                memory_bytes: crate::config::workspace().accumulator_bytes,
+            },
+        )
     }
 
     pub fn with_settings(agg: Agg, settings: QueryAccumulatorSettings) -> Self {
