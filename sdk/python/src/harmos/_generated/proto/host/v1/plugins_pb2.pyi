@@ -23,12 +23,14 @@ class PluginState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PLUGIN_STATE_UNAVAILABLE: _ClassVar[PluginState]
     PLUGIN_STATE_STOPPED: _ClassVar[PluginState]
     PLUGIN_STATE_STOPPING: _ClassVar[PluginState]
+    PLUGIN_STATE_OFFLINE: _ClassVar[PluginState]
 PLUGIN_STATE_UNSPECIFIED: PluginState
 PLUGIN_STATE_CONNECTING: PluginState
 PLUGIN_STATE_READY: PluginState
 PLUGIN_STATE_UNAVAILABLE: PluginState
 PLUGIN_STATE_STOPPED: PluginState
 PLUGIN_STATE_STOPPING: PluginState
+PLUGIN_STATE_OFFLINE: PluginState
 
 class PluginsGetRequest(_message.Message):
     __slots__ = ("name", "at")

@@ -94,6 +94,7 @@ using ::harmos::detail::payloads::client::PAYLOAD_ENCODING_POSTCARD_V1;
 using ::harmos::detail::payloads::client::PAYLOAD_ENCODING_UNSPECIFIED;
 using ::harmos::detail::payloads::client::PayloadEncoding;
 using ::harmos::detail::payloads::client::PLUGIN_STATE_CONNECTING;
+using ::harmos::detail::payloads::client::PLUGIN_STATE_OFFLINE;
 using ::harmos::detail::payloads::client::PLUGIN_STATE_READY;
 using ::harmos::detail::payloads::client::PLUGIN_STATE_STOPPED;
 using ::harmos::detail::payloads::client::PLUGIN_STATE_STOPPING;
