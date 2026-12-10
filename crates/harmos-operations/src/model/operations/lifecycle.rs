@@ -93,14 +93,6 @@ impl Descriptor {
         Ok(Self { action, contract })
     }
 
-    pub fn of_initialize<P: Policy>() -> Result<Self, Error> {
-        Self::new(Action::Initialize, P::INITIALIZATION_POLICY)
-    }
-
-    pub fn of_shutdown<P: Policy>() -> Result<Self, Error> {
-        Self::new(Action::Shutdown, P::SHUTDOWN_POLICY)
-    }
-
     pub fn action(&self) -> Action {
         self.action
     }

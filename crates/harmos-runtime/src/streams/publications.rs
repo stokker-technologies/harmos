@@ -214,13 +214,6 @@ impl StreamWriter {
         }
     }
 
-    // An ordered batch takes contiguous sequences from `first_wire_sequence`;
-    // `missed` applies before the first row only.
-    #[cfg(feature = "plugin-guest")]
-    pub fn stage_rows(&self, rows: Vec<PublicationRow>, first_wire_sequence: u64, missed: u64) -> super::StagedRows {
-        self.stage_sequence(rows, Some(first_wire_sequence), missed, None)
-    }
-
     #[cfg(feature = "plugin-guest")]
     pub fn stage_derived_row(&self, row: PublicationRow, missed: u64) -> Result<super::StagedPublication, StreamPublicationError> {
         self.stage_sequence(vec![row], None, missed, None).single()

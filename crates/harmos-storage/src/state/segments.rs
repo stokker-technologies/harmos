@@ -142,15 +142,6 @@ impl SnapshotPayload {
         &self.manifest
     }
 
-    pub fn manifest_digest(&self) -> [u8; 32] {
-        let mut digest = Sha256::new();
-        for segment in &self.manifest.segments {
-            digest.update((segment.bytes as u64).to_le_bytes());
-            digest.update(segment.digest);
-        }
-        digest.finalize().into()
-    }
-
     pub fn len(&self) -> usize {
         self.manifest.total_bytes
     }

@@ -239,22 +239,10 @@ impl<A: Application> PluginHost<A> {
         self.embedded(definition, restart, crate::operations::Registration::catalog(catalog, lane)?, false).await
     }
 
-    pub async fn reload_embedded(
-        &self, catalog: crate::operations::Catalog, definition: PluginDefinition, restart: crate::config::PluginRestartSettings, lane: Lane,
-    ) -> Result<()> {
-        self.embedded(definition, restart, crate::operations::Registration::catalog(catalog, lane)?, true).await
-    }
-
     pub async fn register_embedded_batch(
         &self, definition: PluginDefinition, restart: crate::config::PluginRestartSettings, registration: crate::operations::Registration,
     ) -> Result<()> {
         self.embedded(definition, restart, registration, false).await
-    }
-
-    pub async fn reload_embedded_batch(
-        &self, definition: PluginDefinition, restart: crate::config::PluginRestartSettings, registration: crate::operations::Registration,
-    ) -> Result<()> {
-        self.embedded(definition, restart, registration, true).await
     }
 
     async fn embedded(
