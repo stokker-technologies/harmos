@@ -146,13 +146,6 @@ impl Aggregate {
         }
     }
 
-    // Whether a running summary of count, sum, extremes and spread answers this
-    // member, so partial answers merge without the values. Median and
-    // percentiles need the ordered values themselves.
-    pub fn mergeable(&self) -> bool {
-        !matches!(self, Self::Median | Self::Percentile(_))
-    }
-
     fn ordinal(&self) -> u32 {
         match self {
             Self::Count => 0,

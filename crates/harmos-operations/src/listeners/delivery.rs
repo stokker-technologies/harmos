@@ -140,10 +140,6 @@ impl<R: harmos_domain::Portable> Delivery<R> {
     pub fn row(&self) -> &R {
         &self.row
     }
-
-    pub fn into_row(self) -> R {
-        self.row
-    }
 }
 
 impl<R: harmos_domain::Portable> Clone for Delivery<R>

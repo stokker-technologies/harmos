@@ -98,13 +98,6 @@ impl Plan {
         self.slice.limit.is_some_and(|limit| self.emitted >= limit)
     }
 
-    pub fn source_limit(&self) -> Option<u64> {
-        if !self.global.is_empty() || !self.prefix.iter().all(|transform| matches!(transform, Transform::Project(_))) {
-            return None;
-        }
-        self.slice.limit.map(|limit| self.slice.offset.saturating_sub(self.skipped).saturating_add(limit.saturating_sub(self.emitted)))
-    }
-
     pub fn is_inline(&self) -> bool {
         self.global.is_empty() && self.prefix.iter().all(|transform| matches!(transform, Transform::Project(_)))
     }

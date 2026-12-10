@@ -97,16 +97,6 @@ impl Drop for CancelWork {
 }
 
 impl QueryArrow {
-    // Bounds The Transport Value Before IPC Conversion.
-    // One Maximum Protobuf Field Key and Length Prefix Cover the IPC Bytes.
-    pub fn output_memory_size(&self) -> usize {
-        let capacity = match self {
-            Self::Schema(schema) => schema.ipc_capacity(),
-            Self::Batch(batch) => batch.ipc_capacity(),
-        };
-        std::mem::size_of::<Vec<u8>>().saturating_add(capacity).saturating_add(15)
-    }
-
     #[tracing::instrument(name = "storage.query.reader.output", level = "trace", skip_all)]
     pub fn output(self) -> QueryOutput {
         match self {

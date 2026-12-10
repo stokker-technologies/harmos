@@ -168,10 +168,6 @@ impl<R> StreamEntry<R> {
 }
 
 impl<R: crate::schema::Described + crate::RowMetadata + 'static> StreamEntry<R> {
-    pub const fn presentation_value(self) -> Presentation {
-        self.presentation
-    }
-
     pub fn build(self) -> Result<Definition, Error> {
         if !crate::stream_subset(self.id) {
             return Err(Error::InvalidId { id: self.id.to_owned() });

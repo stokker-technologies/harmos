@@ -151,33 +151,6 @@ impl OperationAssignments {
         self.entries.set(entries).map_err(|_| super::ServingError::Catalog)
     }
 
-    pub fn resolve_dependency(
-        &self, id: &str, fingerprint: crate::execution::Fingerprint,
-    ) -> Result<&AssignedOperation, super::ServingError> {
-        let entry = self
-            .entries
-            .get()
-            .and_then(|entries| entries.iter().find(|entry| entry.operation.split_once('.').is_some_and(|(_, local)| local == id)))
-            .ok_or_else(|| super::ServingError::Unassigned { operation: id.into() })?;
-        if entry.fingerprint != fingerprint.0 {
-            return Err(super::ServingError::Identity { operation: entry.operation.clone() });
-        }
-        Ok(entry)
-    }
-
-    pub fn resolve_contract(&self, contract: &super::Contract) -> Result<&AssignedOperation, super::ServingError> {
-        let id = contract.operation().id.as_str();
-        let entry = self
-            .entries
-            .get()
-            .and_then(|entries| entries.iter().find(|entry| entry.operation.split_once('.').is_some_and(|(_, local)| local == id)))
-            .ok_or_else(|| super::ServingError::Unknown { operation: id.to_owned() })?;
-        if entry.fingerprint != contract.fingerprint().0 {
-            return Err(super::ServingError::Identity { operation: entry.operation.clone() });
-        }
-        Ok(entry)
-    }
-
     pub fn resolve<O: super::RequestShape>(&self) -> Result<&AssignedOperation, super::ServingError> {
         let mut matches = self.entries.get().into_iter().flatten().filter(|entry| {
             let Some((_, local)) = entry.operation.split_once('.') else {
@@ -188,19 +161,6 @@ impl OperationAssignments {
         let entry = matches.next().ok_or(super::ServingError::Catalog)?;
         if matches.next().is_some() {
             return Err(super::ServingError::Catalog);
-        }
-        Ok(entry)
-    }
-
-    pub fn resolve_target(&self, target: &super::Target) -> Result<&AssignedOperation, super::ServingError> {
-        let local = |entry: &&AssignedOperation| entry.operation.split_once('.').is_some_and(|(_, local)| local == target.id);
-        let entry = self
-            .entries
-            .get()
-            .and_then(|entries| entries.iter().find(local))
-            .ok_or(super::ServingError::Unassigned { operation: target.id.into() })?;
-        if entry.fingerprint != target.definition.fingerprint.0 {
-            return Err(super::ServingError::Identity { operation: entry.operation.clone() });
         }
         Ok(entry)
     }

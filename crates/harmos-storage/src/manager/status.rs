@@ -110,10 +110,6 @@ impl StorageManager {
         true
     }
 
-    pub fn write_receipt_capacity(&self) -> usize {
-        self.inner.settings.request.max_pending_write_batches.get()
-    }
-
     #[tracing::instrument(name = "storage.manager.status.await_durable", level = "debug", skip_all)]
     pub async fn await_durable(&self, cursor: &StorageCursor) -> Result<()> {
         self.inner.primary.get_history().check(&cursor.history)?;
