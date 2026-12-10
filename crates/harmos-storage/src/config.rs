@@ -30,10 +30,10 @@ use serde::{Deserialize, Serialize};
 
 /* === Constants === */
 
-// Persistence Cadence And Batching Are Private Storage Algorithm Choices.
-pub(super) const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
+// Commit Sizing Is a Private Storage Algorithm Choice; Consumers Own the Flush Cadence (StoragePolicy).
 pub(super) const MAX_BATCH_BYTES: usize = 16 * 1024 * 1024;
-pub(super) const TARGET_BATCH_BYTES: usize = 1024 * 1024;
+const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
+const FLUSH_BYTES: NonZeroUsize = NonZeroUsize::new(1024 * 1024).unwrap();
 pub(super) const OBJECT_PRUNE_ENTRIES: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 pub(super) const SNAPSHOT_BYTES: usize = 1024 * 1024;
 
@@ -68,6 +68,12 @@ pub struct StoragePolicy {
     pub retries: RetryPolicy,
     pub file_session_timeout: Duration,
     pub mutation_retention: Duration,
+    /// Queued Appends Persist at Least This Often.
+    #[serde(default = "flush_interval")]
+    pub flush_interval: Duration,
+    /// Queued Appends Persist Early Once Their Encoded Size Reaches This, Within the Atomic Batch Ceiling.
+    #[serde(default = "flush_bytes")]
+    pub flush_bytes: NonZeroUsize,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -118,6 +124,8 @@ impl Default for StoragePolicy {
             },
             file_session_timeout: Duration::from_secs(60),
             mutation_retention: Duration::from_secs(300),
+            flush_interval: FLUSH_INTERVAL,
+            flush_bytes: FLUSH_BYTES,
         }
     }
 }
@@ -134,10 +142,11 @@ impl StorageSettings {
             || self.policy.recovery_timeout.is_zero()
             || self.policy.file_session_timeout.is_zero()
             || self.policy.mutation_retention.is_zero()
+            || self.policy.flush_interval.is_zero()
         {
             return Err(crate::Error::InvalidInput {
                 field: "Storage policy",
-                reason: "I/O and session durations must be positive",
+                reason: "I/O, session and flush durations must be positive",
             });
         }
         self.policy
@@ -179,7 +188,7 @@ impl StorageSettings {
     /// Request an early flush at this queued encoded size. Each commit retains
     /// the existing atomic admission ceiling returned by `max_batch_bytes`.
     pub fn flush_trigger_bytes(&self) -> usize {
-        TARGET_BATCH_BYTES.min(self.max_batch_bytes().get())
+        self.policy.flush_bytes.min(self.max_batch_bytes()).get()
     }
 
     pub(super) fn scan_bytes(&self) -> NonZeroUsize {
@@ -190,6 +199,13 @@ impl StorageSettings {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+fn flush_interval() -> Duration {
+    FLUSH_INTERVAL
+}
+fn flush_bytes() -> NonZeroUsize {
+    FLUSH_BYTES
+}
 
 /* === Tests === */
 
@@ -233,5 +249,16 @@ mod tests {
         settings.request.max_active_queries = NonZeroUsize::MIN;
         settings.request.max_pending_queries = NonZeroUsize::MIN;
         settings.validate().unwrap();
+    }
+
+    #[test]
+    fn flush_cadence_is_consumer_policy_within_the_batch_ceiling() {
+        let mut settings = settings();
+        settings.policy.flush_bytes = NonZeroUsize::new(4096).unwrap();
+        assert_eq!(settings.flush_trigger_bytes(), 4096);
+        settings.policy.flush_bytes = NonZeroUsize::new(usize::MAX).unwrap();
+        assert_eq!(settings.flush_trigger_bytes(), settings.max_batch_bytes().get());
+        settings.policy.flush_interval = std::time::Duration::ZERO;
+        assert!(settings.validate().is_err());
     }
 }
