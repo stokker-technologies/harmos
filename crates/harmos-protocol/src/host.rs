@@ -443,6 +443,8 @@ pub enum PluginState {
     Unavailable = 3,
     Stopped = 4,
     Stopping = 5,
+    /// A Remote Placement Whose Endpoint Is Not Reachable; Its Entry and Last Description Stay Until an Explicit Delete.
+    Offline = 6,
 }
 impl PluginState {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -457,6 +459,7 @@ impl PluginState {
             Self::Unavailable => "PLUGIN_STATE_UNAVAILABLE",
             Self::Stopped => "PLUGIN_STATE_STOPPED",
             Self::Stopping => "PLUGIN_STATE_STOPPING",
+            Self::Offline => "PLUGIN_STATE_OFFLINE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -468,6 +471,7 @@ impl PluginState {
             "PLUGIN_STATE_UNAVAILABLE" => Some(Self::Unavailable),
             "PLUGIN_STATE_STOPPED" => Some(Self::Stopped),
             "PLUGIN_STATE_STOPPING" => Some(Self::Stopping),
+            "PLUGIN_STATE_OFFLINE" => Some(Self::Offline),
             _ => None,
         }
     }

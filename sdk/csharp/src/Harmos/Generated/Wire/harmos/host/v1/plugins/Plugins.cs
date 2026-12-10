@@ -108,11 +108,12 @@ namespace Harmos.Clients;
             "ASADKAsyGy5oYXJtb3MuaG9zdC52MS5QbHVnaW5FbnRyeVIHZW50cmllcyJn",
             "CgxQbHVnaW5DaGFuZ2USMwoFZW50cnkYASABKAsyGy5oYXJtb3MuaG9zdC52",
             "MS5QbHVnaW5FbnRyeUgAUgVlbnRyeRIaCgdkZWxldGVkGAIgASgJSABSB2Rl",
-            "bGV0ZWRCBgoEa2luZCqzAQoLUGx1Z2luU3RhdGUSHAoYUExVR0lOX1NUQVRF",
+            "bGV0ZWRCBgoEa2luZCrNAQoLUGx1Z2luU3RhdGUSHAoYUExVR0lOX1NUQVRF",
             "X1VOU1BFQ0lGSUVEEAASGwoXUExVR0lOX1NUQVRFX0NPTk5FQ1RJTkcQARIW",
             "ChJQTFVHSU5fU1RBVEVfUkVBRFkQAhIcChhQTFVHSU5fU1RBVEVfVU5BVkFJ",
             "TEFCTEUQAxIYChRQTFVHSU5fU1RBVEVfU1RPUFBFRBAEEhkKFVBMVUdJTl9T",
-            "VEFURV9TVE9QUElORxAFYgZwcm90bzM="));
+            "VEFURV9TVE9QUElORxAFEhgKFFBMVUdJTl9TVEFURV9PRkZMSU5FEAZiBnBy",
+            "b3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, global::Harmos.DescriptionReflection.Descriptor, global::Harmos.FailureReflection.Descriptor, global::Harmos.FileReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, global::Harmos.ReceiptReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Harmos.Clients.PluginState), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -155,6 +156,7 @@ namespace Harmos.Clients;
     [pbr::OriginalName("PLUGIN_STATE_UNAVAILABLE")] Unavailable = 3,
     [pbr::OriginalName("PLUGIN_STATE_STOPPED")] Stopped = 4,
     [pbr::OriginalName("PLUGIN_STATE_STOPPING")] Stopping = 5,
+    [pbr::OriginalName("PLUGIN_STATE_OFFLINE")] Offline = 6,
   }
 
   #endregion

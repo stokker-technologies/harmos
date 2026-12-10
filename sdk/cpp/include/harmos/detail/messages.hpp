@@ -134,6 +134,7 @@ inline constexpr auto PLUGIN_STATE_READY = static_cast<::harmos::host::v1::Plugi
 inline constexpr auto PLUGIN_STATE_UNAVAILABLE = static_cast<::harmos::host::v1::PluginState>(3);
 inline constexpr auto PLUGIN_STATE_STOPPED = static_cast<::harmos::host::v1::PluginState>(4);
 inline constexpr auto PLUGIN_STATE_STOPPING = static_cast<::harmos::host::v1::PluginState>(5);
+inline constexpr auto PLUGIN_STATE_OFFLINE = static_cast<::harmos::host::v1::PluginState>(6);
 using ::harmos::host::v1::PayloadEncoding;
 using ::harmos::host::v1::SchemaCardinality;
 using ::harmos::host::v1::SchemaDefinition;
