@@ -88,7 +88,8 @@ def notes(directory: Path, tag: str, *, tagged: bool | None = None) -> str:
         tags = policy.execute(directory, ["git", "tag", "--points-at", "HEAD"], capture=True).splitlines()
         tagged = tag in tags
     command = ["git-cliff", "--config", "tools/config/cliff.toml", "--strip", "header"]
-    command += ["--current"] if tagged else ["--unreleased", "--tag", tag]
+    # The Nightly Tag Can Share The Release Commit; --current Then Picks It And Finds No Release Tag.
+    command += ["--latest"] if tagged else ["--unreleased", "--tag", tag]
     return policy.execute(directory, command, capture=True).strip() + "\n"
 
 
