@@ -82,13 +82,13 @@ class StagedNotes:
 # === Public Functions === #
 
 
-def notes(directory: Path, tag: str, *, tagged: bool | None = None) -> str:
+def notes(directory: Path, tag: str) -> str:
     """Render Only This Release's Changes, Never A Cumulative Tracked Changelog."""
-    if tagged is None:
-        tags = policy.execute(directory, ["git", "tag", "--points-at", "HEAD"], capture=True).splitlines()
-        tagged = tag in tags
-    command = ["git-cliff", "--config", "tools/config/cliff.toml", "--strip", "header"]
-    command += ["--current"] if tagged else ["--unreleased", "--tag", tag]
+    # Range From The Previous Release Tag, So Other Tags On HEAD (nightly) Never Stand In For This One.
+    listing = ["git", "tag", "--merged", "HEAD^", "--list", "v[0-9]*", "--sort=-v:refname"]
+    previous = policy.execute(directory, listing, capture=True).split()
+    command = ["git-cliff", "--config", "tools/config/cliff.toml", "--strip", "header", "--tag", tag]
+    command += [previous[0] + "..HEAD"] if previous else []
     return policy.execute(directory, command, capture=True).strip() + "\n"
 
 

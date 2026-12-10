@@ -63,7 +63,7 @@ def run(directory: Path, settings: dict) -> None:
     commit(directory, settings, branch, title)
     body = policy.inside(directory, "target/release-notes.md")
     body.parent.mkdir(parents=True, exist_ok=True)
-    body.write_text(notes(directory, tag, tagged=False), encoding="utf-8")
+    body.write_text(notes(directory, tag), encoding="utf-8")
     if settings["provider"] == "github":
         command = ["gh", "pr", "create", "--base", "dev", "--head", branch, "--title", title, "--body-file", str(body)]
         environment = {**os.environ, "GH_TOKEN": token}
