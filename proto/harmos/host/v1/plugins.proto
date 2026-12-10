@@ -269,4 +269,6 @@ enum PluginState {
   PLUGIN_STATE_UNAVAILABLE = 3;
   PLUGIN_STATE_STOPPED = 4;
   PLUGIN_STATE_STOPPING = 5;
+  // A Remote Placement Whose Endpoint Is Not Reachable; Its Entry and Last Description Stay Until an Explicit Delete.
+  PLUGIN_STATE_OFFLINE = 6;
 }

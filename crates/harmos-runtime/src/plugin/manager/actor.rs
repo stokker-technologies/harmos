@@ -1028,19 +1028,17 @@ impl Actor {
                     record_failure(&mut entry, failure);
                     self.describe(&mut entry, current)?;
                 } else {
-                    entry.state = PluginState::Unavailable as i32;
                     entry.process = None;
                     let failure = match status.failure {
                         Some(failure) => activation_failure(&name, &failure),
                         None => unavailable(&name, "plugin activation stopped".into()),
                     };
-                    record_failure(&mut entry, Some(failure));
+                    lost(&mut entry, failure);
                 }
             }
             Err(error) => {
-                entry.state = PluginState::Unavailable as i32;
                 entry.process = None;
-                record_failure(&mut entry, Some(activation_failure(&name, &error)));
+                lost(&mut entry, activation_failure(&name, &error));
             }
         }
         let mut registry = self.registry.clone();
@@ -1078,6 +1076,21 @@ pub(super) fn changed(entry: PluginEntry) -> PluginChange {
         kind: Some(host::plugin_change::Kind::Entry(entry)),
     }
 }
+/// An Entry Whose Activation Ended Is Unavailable With Its Failure, but an Unreachable Remote Endpoint Is Offline.
+///
+/// Remote plugins are started and stopped outside the host, so an endpoint that does not answer is not a failure.
+fn lost(entry: &mut PluginEntry, failure: model::Failure) {
+    let remote =
+        matches!(entry.placement.as_ref().and_then(|placement| placement.kind.as_ref()), Some(host::plugin_placement::Kind::Remote(_)));
+    if remote && failure.code == "plugin_unavailable" {
+        entry.state = PluginState::Offline as i32;
+        entry.failure = None;
+    } else {
+        entry.state = PluginState::Unavailable as i32;
+        record_failure(entry, Some(failure));
+    }
+}
+
 /// The Failure an Entry Reports for an Ended or Failed Activation, With Any Startup Diagnostics.
 fn activation_failure(name: &str, error: &grpc::Error) -> model::Failure {
     error.lifecycle_failure(name).unwrap_or_else(|| model::Failure {

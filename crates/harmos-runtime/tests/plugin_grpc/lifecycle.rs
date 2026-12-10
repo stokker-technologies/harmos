@@ -455,3 +455,22 @@ async fn host_failure_activation() {
     host.close().await;
     plugin.close().await;
 }
+
+#[tokio::test]
+async fn unreachable_remote_plugins_are_offline_without_a_failure() {
+    // Remote Plugins Start and Stop Outside the Host; an Endpoint That Does Not Answer Is Offline, Not Failed.
+    let root = tempfile::tempdir().unwrap();
+    let backends = manager::support::Backends::new();
+    let mut host = manager::support::Host::start(root.path(), &backends).await;
+    let address = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", listener.local_addr().unwrap())
+    };
+    let mut watch = host.client.watch(PluginsWatchRequest::default()).await.unwrap().into_inner();
+    host.client.create(manager::support::remote("offline", &address)).await.unwrap();
+    let entry = manager::support::state(&mut watch, "offline", PluginState::Offline, 1).await;
+    assert!(entry.failure.is_none());
+    assert!(host.manager.activation("offline").await.is_err());
+    drop(watch);
+    host.close().await;
+}

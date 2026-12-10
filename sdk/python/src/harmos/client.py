@@ -29,6 +29,7 @@ PairingsListResponse = pairings_pb2.PairingsListResponse
 InvocationsCreateResponse = invocations_pb2.InvocationsCreateResponse
 SettingsSetResponse = settings_pb2.SettingsSetResponse
 PLUGIN_STATE_CONNECTING = plugins_pb2.PLUGIN_STATE_CONNECTING
+PLUGIN_STATE_OFFLINE = plugins_pb2.PLUGIN_STATE_OFFLINE
 PLUGIN_STATE_READY = plugins_pb2.PLUGIN_STATE_READY
 PLUGIN_STATE_STOPPED = plugins_pb2.PLUGIN_STATE_STOPPED
 PLUGIN_STATE_STOPPING = plugins_pb2.PLUGIN_STATE_STOPPING
