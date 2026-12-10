@@ -23,7 +23,6 @@ use std::num::NonZeroU128;
 use std::sync::{Arc, Mutex};
 
 // Third Party Imports
-use tempfile::NamedTempFile;
 
 // Local Imports
 use crate::Result;
@@ -85,13 +84,13 @@ impl Values {
             let mut source = self.file.as_ref().unwrap().lock().map_err(|_| invalid("recreate the poisoned order statistic spool"))?;
             source.flush().map_err(spill::io)?;
             source.get_mut().seek(SeekFrom::Start(0)).map_err(spill::io)?;
-            let mut replacement = BufWriter::with_capacity(self.buffer_capacity(), tempfile::tempfile().map_err(spill::io)?);
+            let mut replacement = BufWriter::with_capacity(self.buffer_capacity(), crate::config::spill_file().map_err(spill::io)?);
             io::copy(source.get_mut(), &mut replacement).map_err(spill::io)?;
             drop(source);
             self.file = Some(Arc::new(Mutex::new(replacement)));
         }
         if self.file.is_none() {
-            let mut file = BufWriter::with_capacity(self.buffer_capacity(), tempfile::tempfile().map_err(spill::io)?);
+            let mut file = BufWriter::with_capacity(self.buffer_capacity(), crate::config::spill_file().map_err(spill::io)?);
             for slot in &self.memory {
                 file.write_all(slot).map_err(spill::io)?;
             }
@@ -124,7 +123,7 @@ impl Values {
         // Sort Budget-Sized Runs Before Merging Sequentially.
         let buffer_capacity = self.buffer_capacity();
         let width = ((self.memory_bytes - 3 * buffer_capacity) / SLOT).max(1);
-        let mut source = NamedTempFile::new().map_err(spill::io)?;
+        let mut source = crate::config::named_spill_file().map_err(spill::io)?;
         let mut original = self.file.as_ref().unwrap().lock().map_err(|_| invalid("recreate the poisoned order statistic spool"))?;
         original.flush().map_err(spill::io)?;
         original.get_mut().seek(SeekFrom::Start(0)).map_err(spill::io)?;
@@ -153,7 +152,7 @@ impl Values {
         let mut width = width;
         while width < self.length {
             check()?;
-            let next = NamedTempFile::new().map_err(spill::io)?;
+            let next = crate::config::named_spill_file().map_err(spill::io)?;
             let mut writer = BufWriter::with_capacity(buffer_capacity, next.reopen().map_err(spill::io)?);
             let mut left = BufReader::with_capacity(buffer_capacity, source.reopen().map_err(spill::io)?);
             let mut right = BufReader::with_capacity(buffer_capacity, source.reopen().map_err(spill::io)?);

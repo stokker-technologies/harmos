@@ -42,7 +42,6 @@ use crate::Result;
 /* === Constants === */
 
 const COORDINATES: usize = 4096;
-const COORDINATE_CACHE_BYTES: usize = 32 * 1024 * 1024;
 
 /* === Macros === */
 
@@ -182,7 +181,7 @@ pub(super) fn downsample(input: Spool, plan: &Downsample, check: &mut impl FnMut
         return Ok(input);
     }
     let mut selected = Selection {
-        file: tempfile::tempfile().map_err(io)?,
+        file: crate::config::spill_file().map_err(io)?,
         last: None,
     };
     if matches!(plan.algorithm, Algorithm::Decimate) {
@@ -192,7 +191,7 @@ pub(super) fn downsample(input: Spool, plan: &Downsample, check: &mut impl FnMut
             selected.push(index)?;
         }
     } else {
-        let mut coordinates = coordinates(&input, plan, COORDINATE_CACHE_BYTES, check)?;
+        let mut coordinates = coordinates(&input, plan, coordinate_cache_bytes(), check)?;
         let length = coordinates.length;
         if length <= plan.max_rows {
             for index in 0..length {
@@ -226,7 +225,7 @@ pub(super) fn downsample(input: Spool, plan: &Downsample, check: &mut impl FnMut
     selected.file.seek(SeekFrom::Start(0)).map_err(io)?;
     let mut indices = BufReader::new(selected.file);
     let mut next = read_index(&mut indices)?;
-    let mut output = Builder::cached(input.schema.clone())?;
+    let mut output = Builder::new(input.schema.clone())?;
     let mut offset = 0usize;
     for batch in input.reader()? {
         check()?;
@@ -303,9 +302,14 @@ fn compare_keys(left: &[ScalarValue], right: &[ScalarValue]) -> Result<Ordering>
     Ok(Ordering::Equal)
 }
 
+/// Downsampling Keeps Coordinates in Memory up to a Quarter of the Query Workspace.
+fn coordinate_cache_bytes() -> usize {
+    crate::config::workspace().memory_bytes / 4
+}
+
 fn coordinates(input: &Spool, plan: &Downsample, cache_bytes: usize, check: &mut impl FnMut() -> Result<()>) -> Result<Coordinates> {
     let cached = input.rows <= cache_bytes / 24;
-    let mut writer = if cached { None } else { Some(BufWriter::with_capacity(1024 * 1024, tempfile::tempfile().map_err(io)?)) };
+    let mut writer = if cached { None } else { Some(BufWriter::with_capacity(1024 * 1024, crate::config::spill_file().map_err(io)?)) };
     let mut cache = Vec::with_capacity(if cached { input.rows } else { 0 });
     let mut first_time = None;
     let mut previous = None;
