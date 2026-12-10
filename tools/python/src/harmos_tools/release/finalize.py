@@ -97,7 +97,7 @@ def run(directory: Path, settings: dict) -> None:
             "tag_name": state["tag"],
             "ref": state["sha"],
             "name": state["tag"],
-            "description": notes(directory, state["tag"], tagged=True),
+            "description": notes(directory, state["tag"]),
             "assets": {"links": [item["link"] for item in state["files"].values()]},
         },
     )

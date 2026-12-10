@@ -57,7 +57,7 @@ def run(directory: Path, settings: dict) -> None:
     files = layout.uploads(directory, staged=True)
     state = {"sha": sha, "tag": tag, "name": tag, "files": {}}
     if settings["provider"] == "github":
-        release = registry.draft(settings, tag, sha, notes(directory, tag, tagged=True))
+        release = registry.draft(settings, tag, sha, notes(directory, tag))
         state["release_id"] = (release or {})["id"]
         for item in files:
             data = harmos_tools.release.assets.read(directory, item)
