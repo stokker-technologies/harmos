@@ -98,7 +98,7 @@ impl Worker {
         let inner = &self.0.inner;
         let _running = Running(Arc::clone(inner));
         let mut changed = inner.changed.subscribe();
-        let mut next_flush = inner.execution.now() + super::config::FLUSH_INTERVAL;
+        let mut next_flush = inner.execution.now() + inner.settings.policy.flush_interval;
         let mut retry_generation = 0;
         let mut failures = BTreeMap::<u64, Failed>::new();
         let mut next_failure = 0u64;
@@ -127,7 +127,7 @@ impl Worker {
                 }
                 if now >= next_flush {
                     state.request_flush();
-                    next_flush = now + super::config::FLUSH_INTERVAL;
+                    next_flush = now + inner.settings.policy.flush_interval;
                 }
                 state.expire_files();
                 state.request_deletions();
