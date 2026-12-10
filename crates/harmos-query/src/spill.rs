@@ -26,6 +26,8 @@ use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use arrow_schema::Schema;
 use tempfile::NamedTempFile;
 
+use crate::config::{self, Held};
+
 // Local Imports
 use super::transform::invalid;
 use crate::{BackendFailure, Error, Result};
@@ -33,11 +35,8 @@ use crate::{BackendFailure, Error, Result};
 /* === Constants === */
 
 pub(super) const PAGE_ROWS: usize = 16_384;
-// Leave Room For Two Merge Inputs, Compact Output, IPC Buffers And Conversions.
-const WORKSPACE_BYTES: usize = 128 * 1024 * 1024;
-pub(super) const PAGE_BYTES: usize = WORKSPACE_BYTES / 16;
-// A Million Two-Column Samples Fit Without IPC; Larger Inputs Spill As Before.
-const CACHE_BYTES: usize = WORKSPACE_BYTES / 4;
+// One Output Page Stays Small Enough for Two Merge Inputs, Compact Output, IPC Buffers and Conversions.
+pub(super) const PAGE_BYTES: usize = 8 * 1024 * 1024;
 
 /* === Macros === */
 
@@ -49,6 +48,8 @@ const CACHE_BYTES: usize = WORKSPACE_BYTES / 4;
 pub(super) struct Spool {
     file: Option<Arc<NamedTempFile>>,
     batches: Arc<Vec<RecordBatch>>,
+    /// Workspace Memory the Cached Batches Hold, Returned When the Last Clone Drops.
+    held: Arc<Held>,
     pub schema: Arc<Schema>,
     pub rows: usize,
 
@@ -62,8 +63,8 @@ pub(super) struct Spool {
 pub(super) struct Builder {
     spool: Spool,
     writer: Option<StreamWriter<File>>,
-    bytes: usize,
-    cache_bytes: usize,
+    held: Held,
+    limit: usize,
 }
 
 // Selected Rows Wait As Source Indices; One Interleave Writes Each Output Page.
@@ -100,19 +101,17 @@ pub(super) enum Reader {
 /* === Implementations === */
 
 impl Builder {
+    /// Pages Stay in Memory While the Workspace Has Room, up to a Quarter of It per Spool; Then the Spool Spills.
     pub fn new(schema: Arc<Schema>) -> Result<Self> {
-        Self::with_cache(schema, 0)
+        Self::with_cache(schema, config::workspace().memory_bytes / 4)
     }
 
-    pub fn cached(schema: Arc<Schema>) -> Result<Self> {
-        Self::with_cache(schema, CACHE_BYTES)
-    }
-
-    fn with_cache(schema: Arc<Schema>, cache_bytes: usize) -> Result<Self> {
+    fn with_cache(schema: Arc<Schema>, limit: usize) -> Result<Self> {
         Ok(Self {
             spool: Spool {
                 file: None,
                 batches: Arc::new(Vec::new()),
+                held: Arc::default(),
                 schema,
                 rows: 0,
                 #[cfg(test)]
@@ -121,8 +120,8 @@ impl Builder {
                 peak_page_rows: 0,
             },
             writer: None,
-            bytes: 0,
-            cache_bytes,
+            held: Held::default(),
+            limit,
         })
     }
 
@@ -156,18 +155,18 @@ impl Builder {
             writer.finish().map_err(|_| invalid("spill termination failed"))?;
         }
         drop(self.writer);
+        self.spool.held = Arc::new(self.held);
         Ok(self.spool)
     }
 
     fn store(&mut self, page: RecordBatch, check: &mut impl FnMut() -> Result<()>) -> Result<()> {
         let bytes = page.get_array_memory_size();
-        if self.writer.is_none() && bytes <= self.cache_bytes.saturating_sub(self.bytes) {
-            self.bytes += bytes;
+        if self.writer.is_none() && self.held.held().saturating_add(bytes) <= self.limit && self.held.grow(bytes) {
             Arc::get_mut(&mut self.spool.batches).expect("unpublished spool").push(page);
             return Ok(());
         }
         if self.writer.is_none() {
-            let file = NamedTempFile::new().map_err(io)?;
+            let file = config::named_spill_file().map_err(io)?;
             let mut writer = StreamWriter::try_new(file.reopen().map_err(io)?, &self.spool.schema)
                 .map_err(|_| invalid("spill schema encoding failed"))?;
             for batch in Arc::get_mut(&mut self.spool.batches).expect("unpublished spool").drain(..) {
@@ -176,7 +175,7 @@ impl Builder {
             }
             self.spool.file = Some(Arc::new(file));
             self.writer = Some(writer);
-            self.bytes = 0;
+            self.held.release();
         }
         self.writer.as_mut().unwrap().write(&page).map_err(|_| invalid("spill page encoding failed"))
     }
@@ -323,7 +322,7 @@ mod tests {
     #[test]
     fn page_boundary_keeps_bounded_pages_and_releases_spill() {
         let schema = Arc::new(Schema::new(vec![Field::new("value", DataType::UInt64, false)]));
-        let mut builder = Builder::new(schema.clone()).unwrap();
+        let mut builder = Builder::with_cache(schema.clone(), 0).unwrap();
         let count = PAGE_ROWS + 1;
         let page = RecordBatch::try_new(schema, vec![Arc::new(UInt64Array::from((0..count as u64).collect::<Vec<_>>()))]).unwrap();
         builder.push(&page, &mut || Ok(())).unwrap();
@@ -349,7 +348,7 @@ mod tests {
         let schema = Arc::new(Schema::new(vec![Field::new("value", DataType::UInt64, false)]));
         let array = UInt64Array::from((0..19).collect::<Vec<u64>>());
         let batch = RecordBatch::try_new(schema.clone(), vec![Arc::new(array)]).unwrap();
-        let mut memory = Builder::cached(schema.clone()).unwrap();
+        let mut memory = Builder::new(schema.clone()).unwrap();
         memory.push(&batch, &mut || Ok(())).unwrap();
         let memory = memory.finish().unwrap();
         assert!(memory.file.is_none());

@@ -75,7 +75,7 @@ impl Plan {
         let mut prefix = transforms;
         let (global, spool) = match stage {
             None => (Vec::new(), None),
-            Some((index, schema)) => (prefix.split_off(index), Some(Builder::cached(schema)?)),
+            Some((index, schema)) => (prefix.split_off(index), Some(Builder::new(schema)?)),
         };
         Ok(Self {
             input,
