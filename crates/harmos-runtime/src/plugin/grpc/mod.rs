@@ -30,7 +30,7 @@ pub use harmos_protocol::model;
 pub use invoke::CallError;
 pub use launches::{HOST_ENDPOINT, LAUNCH_TOKEN, Launch, Launches};
 pub use load::{Load, LoadOptions};
-pub use managed::Managed;
+pub use managed::{Managed, Started};
 pub use scoped::{ObserverReport, ScopedBinding};
 
 /* === Imports === */
@@ -364,7 +364,8 @@ impl<A: Application> Runtime<A> {
             let settings = settings.clone();
             let name = name.clone();
             async move {
-                let (mut process, mut launch) = Process::spawn(&managed, process_participant, &launches, output, &name, &launched).await?;
+                let (mut process, mut launch) =
+                    Process::spawn(&managed, Some(process_participant), &launches, output, &name, &launched).await?;
                 let address = process.ready(&mut launch).await?;
                 let mut activation = connect(&clock, &address, 1, None, Some(process.digest), operations.transfer_message_bytes().get())
                     .await
@@ -596,7 +597,8 @@ impl Attached {
                 let (process, address) = match &placement {
                     Placement::Managed(managed) => {
                         let participant = process_participant.take().expect("managed process participant");
-                        let (mut process, mut launch) = Process::spawn(managed, participant, &launches, output, &owner, &launched).await?;
+                        let (mut process, mut launch) =
+                            Process::spawn(managed, Some(participant), &launches, output, &owner, &launched).await?;
                         let address = process.ready(&mut launch).await?;
                         (Some(process), address)
                     }

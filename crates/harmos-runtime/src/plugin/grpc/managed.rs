@@ -34,6 +34,7 @@ use std::{
 };
 
 // Third Party Imports
+use harmos_protocol::plugin::{InstanceStopRequest, instance_client::InstanceClient};
 use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
@@ -72,6 +73,15 @@ pub struct Managed {
     pub arguments: Vec<OsString>,
     pub directory: Option<PathBuf>,
     pub environment: BTreeMap<OsString, OsString>,
+}
+
+/// A Managed Plugin Started Outside the Plugin Manager, Such as a Development Server or a Bundle Inspection.
+///
+/// The child is owned like a manager's: one process tree, ended with the host on Linux, killed and reaped on drop.
+/// Its output is forwarded to the host log like a managed plugin's.
+pub struct Started {
+    process: Process,
+    endpoint: String,
 }
 
 /// Where One Launch Leaves Its Process, So the Launch's Owner Reaps It However the Launch Ends.
@@ -163,6 +173,75 @@ impl Managed {
     }
 }
 
+impl Managed {
+    /// Start the Program and Await Its Listener Announcement Within `load`; an Earlier Exit Fails With Its Diagnostics.
+    ///
+    /// `owner` names the plugin in errors and the launch credential; `grace` bounds reaping a start that failed.
+    pub async fn start(&self, owner: &str, output: StartupOutput, load: Duration, grace: Duration) -> Result<Started, Error> {
+        let clock = Clock::default();
+        let launches = Launches::new();
+        let launched = Launched::default();
+        let started = clock
+            .timeout(load, async {
+                let (mut process, mut launch) = Process::spawn(self, None, &launches, output, owner, &launched).await?;
+                process.ready(&mut launch).await
+            })
+            .await
+            .unwrap_or_else(|_| {
+                Err(Error::LoadDeadline {
+                    plugin: owner.to_owned(),
+                    timeout: load,
+                    configured_by: "Managed::start",
+                    diagnostics: String::new(),
+                })
+            });
+        launches.shutdown().await;
+        match (started, launched.close().await) {
+            (Ok(address), Some(process)) => {
+                process.settled();
+                Ok(Started {
+                    process,
+                    endpoint: format!("http://{address}"),
+                })
+            }
+            (Ok(_), None) => Err(Error::Invalid(format!("Start Plugin {owner}: the launch was interrupted; start the plugin again"))),
+            (Err(error), Some(mut process)) => Err(process.fail(&clock, grace, "Stop Failed Plugin Start", error).await?),
+            (Err(error), None) => Err(error),
+        }
+    }
+}
+
+impl Started {
+    /// The Announced Plain-HTTP Endpoint Clients Connect To.
+    pub fn endpoint(&self) -> &str {
+        &self.endpoint
+    }
+
+    pub fn id(&self) -> Option<u32> {
+        self.process.id()
+    }
+
+    /// Ask the Plugin to Stop, Await Its Exit for `exit`, Then Kill and Reap Its Process Tree Within `grace`.
+    ///
+    /// A plugin serving remote placements may keep listening after Stop; a zero `exit` kills it once Stop returns.
+    pub async fn close(mut self, exit: Duration, grace: Duration) -> Result<(), Error> {
+        let clock = Clock::default();
+        let stop = async {
+            let mut client = InstanceClient::connect(self.endpoint.clone()).await.map_err(|error| Error::Transport(error.to_string()))?;
+            client
+                .stop(InstanceStopRequest { reason: "Host Closed the Plugin".into() })
+                .await
+                .map_err(|error| Error::Transport(error.to_string()))
+        };
+        // A Plugin That Cannot Take Stop Is Killed: Its Exit Wait Starts Once Stop Has Ended or Spent Its Grace.
+        let _ = clock.timeout(grace, stop).await;
+        match self.process.stop(&clock, clock.now() + exit, grace, "Close Plugin").await {
+            Ok(_) | Err(Error::Deadline { .. }) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+}
+
 impl Launched {
     /// Fork Into This Slot Unless Its Owner Holds or Closed It.
     fn fork(&self, fork: impl FnOnce() -> std::io::Result<Process>) -> std::io::Result<()> {
@@ -196,7 +275,8 @@ impl Process {
     /// The returned [`Launch`] belongs inside the load's work, so the load's end revokes it; the
     /// process stays in `launched`, whose owner settles it however the work ends.
     pub(super) async fn spawn<'a>(
-        placement: &Managed, participant: StopParticipant, launches: &Launches, output: StartupOutput, owner: &str, launched: &'a Launched,
+        placement: &Managed, participant: Option<StopParticipant>, launches: &Launches, output: StartupOutput, owner: &str,
+        launched: &'a Launched,
     ) -> Result<(MappedMutexGuard<'a, Self>, Launch), Error> {
         let bytes = tokio::fs::read(&placement.executable)
             .await
@@ -219,7 +299,7 @@ impl Process {
         let executable = placement.executable.clone();
         let slot = launched.clone();
         SPAWNER
-            .spawn(command, move |command| slot.fork(|| Self::own(command, executable, Some(participant), digest, output)))
+            .spawn(command, move |command| slot.fork(|| Self::own(command, executable, participant, digest, output)))
             .await
             .map_err(|error| Error::Invalid(format!("Start Managed Plugin: spawn {}: {error}", placement.executable.display())))?;
         Ok((launched.held().await?, launch))
