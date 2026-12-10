@@ -277,7 +277,7 @@ dependencies = [
 
 [[package]]
 name = "harmos"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "bytes",
  "futures-core",
@@ -299,7 +299,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-protocol"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "globset",
  "prost",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-sandbox-guest"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "harmos",
  "harmos-protocol",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-sdk-derive"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
