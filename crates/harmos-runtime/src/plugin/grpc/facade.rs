@@ -430,7 +430,8 @@ async fn inspect_owned(
                 let owner = managed.executable.display().to_string();
                 let registry = &operations.registry;
                 let (mut process, mut launch) =
-                    Process::spawn(managed, process_participant, &registry.launches, registry.startup_output, &owner, &launched).await?;
+                    Process::spawn(managed, Some(process_participant), &registry.launches, registry.startup_output, &owner, &launched)
+                        .await?;
                 process.ready(&mut launch).await?
             }
             Placement::Remote(address) => address.clone(),
