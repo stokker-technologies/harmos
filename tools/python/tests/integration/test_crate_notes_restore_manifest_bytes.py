@@ -36,6 +36,13 @@ from harmos_tools.package import changelog
 
 
 class ReleasePackage(unittest.TestCase):
+    def test_tagged_notes_render_the_latest_release_tag(self) -> None:
+        with patch.object(changelog.policy, "execute", return_value="notes") as execute:
+            changelog.notes(Path("."), "v1.0.0", tagged=True)
+        command = execute.call_args.args[1]
+        self.assertIn("--latest", command)
+        self.assertNotIn("--current", command)
+
     def test_crate_notes_stage_and_restore_manifest_bytes(self) -> None:
         temporary_directory = tempfile.TemporaryDirectory()
         temporary = temporary_directory.name
