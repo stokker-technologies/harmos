@@ -80,6 +80,7 @@ fn buckets(sequence: u64, max_buckets: usize) -> BucketSummary {
         value: "value".into(),
         width_ns: NonZeroU64::new(1).unwrap(),
         max_buckets: NonZeroUsize::new(max_buckets).unwrap(),
+        histogram: None,
         source_cut: cut(sequence),
         prior: None,
     }

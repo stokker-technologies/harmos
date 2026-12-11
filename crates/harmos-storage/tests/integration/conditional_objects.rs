@@ -266,6 +266,7 @@ async fn conditional_objects_keep_conflicts_indexes_and_receipts_atomic_across_r
         let mut scan = ArrowScan {
             source: definition.source.clone(),
             columns: vec!["payload.value".into()],
+            scope: None,
             predicate: None,
             time: None,
             start: 0,

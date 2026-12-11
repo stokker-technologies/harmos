@@ -41,9 +41,9 @@ pub use reader::{QueryArrow, QueryOutput, QueryReader, QueryResponse, QueryStep}
 pub use reduction::testing::Coordinates;
 #[cfg(feature = "testing")]
 pub use source::testing::PayloadDecoder;
-pub use statistics::Accumulator;
 #[cfg(feature = "testing")]
 pub use statistics::Quantiles;
+pub use statistics::{Accumulator, Buckets, Grid, GridBin, Number, OrderedSummary, Point, Totals};
 pub use table::{Table, TableReader, TableWriter};
 
 /* === Imports === */
