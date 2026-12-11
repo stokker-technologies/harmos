@@ -656,3 +656,35 @@ async fn durable_compound_watch_pages_only_complete_frontiers_and_resyncs_deleti
     primary.snapshots_released().await;
     storage.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn latest_snapshot_waits_out_an_unacknowledged_scope_deletion() {
+    // The Backend Has Committed the Deletion, but the Manager Has Not Recorded Its Acknowledgement.
+    let (storage, primary) = start().await;
+    let scope = Identifier::new("pending-scope").unwrap();
+    let mut value = compound_value(1, 20);
+    value.scope = Some(scope.clone());
+    storage.mutate_once(&mutation(&storage, "scoped-data"), vec![MutationItem::Create(value)]).await.unwrap();
+    let acknowledged = storage.get_saved_position();
+    primary.control.block_compound_reply.store(true, Ordering::SeqCst);
+    let identity = mutation(&storage, "delete-scope");
+    let deleting = storage.mutate_once(&identity, vec![MutationItem::DeleteScope(scope)]);
+    let reading = async {
+        primary.control.compound_reply_entered.notified().await;
+        assert_eq!(storage.get_saved_position(), acknowledged);
+        assert!(storage.snapshot(&acknowledged).await.is_err());
+
+        // The Latest Read Starts From the Stale Cut and Opens the Acknowledged One Instead.
+        let release = async {
+            tokio::task::yield_now().await;
+            primary.control.block_compound_reply.store(false, Ordering::SeqCst);
+            primary.control.compound_reply_release.notify_one();
+        };
+        let (latest, ()) = tokio::join!(storage.latest_snapshot(), release);
+        latest.unwrap().at().clone()
+    };
+    let (deleted, at) = tokio::join!(deleting, reading);
+    deleted.unwrap();
+    assert!(at.sequence > acknowledged.sequence);
+    storage.close().await.unwrap();
+}

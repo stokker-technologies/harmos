@@ -206,7 +206,7 @@ impl SavedSnapshots {
             cut.revisions.retain(|revision| revision.name != "storage.snapshot");
             (read.retain(scope).await?, cut, read.snapshot.observation.clone())
         } else {
-            let snapshot = storage.snapshot(&storage.get_saved_position()).await?;
+            let snapshot = storage.latest_snapshot().await?;
             let cut = super::transfers::cut(snapshot.at().clone());
             (snapshot.retain(scope).await?, cut, None)
         };
@@ -230,7 +230,7 @@ impl SavedSnapshots {
     pub(crate) async fn resolve(&self, storage: &StorageManager, at: Option<model::ReadCut>) -> crate::Result<SnapshotRead> {
         let _issuance = self.issuance.lock().await;
         let explicit = at.is_some();
-        let cut = at.unwrap_or_else(|| super::transfers::cut(storage.get_saved_position()));
+        let mut cut = at.unwrap_or_else(|| super::transfers::cut(storage.get_saved_position()));
         let found = {
             let registry = self.registry.lock().unwrap();
             registry
@@ -266,7 +266,13 @@ impl SavedSnapshots {
                 if explicit && !storage.check_receipt_position(&position)? {
                     return Err(expired().into());
                 }
-                (storage.snapshot(&position).await?, None)
+                if explicit {
+                    (storage.snapshot(&position).await?, None)
+                } else {
+                    let snapshot = storage.latest_snapshot().await?;
+                    cut = super::transfers::cut(snapshot.at().clone());
+                    (snapshot, None)
+                }
             };
             self.insert_cut(Arc::new(snapshot), cut, false, permit, None, identity)?
         };
