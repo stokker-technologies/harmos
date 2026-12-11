@@ -314,6 +314,7 @@ async fn late_samples_and_corrections_replace_grouped_buckets_at_saved_cuts() {
             "payload.group".into(),
             "payload.value".into(),
         ],
+        scope: None,
         predicate: None,
         time: None,
         start: 0,

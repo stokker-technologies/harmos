@@ -147,6 +147,7 @@ async fn text_prefix_pages_match_filter_after_read_at_saved_object_revisions() {
                 schema: key.clone(),
             },
             columns: vec!["_storage.position".into(), "_storage.item".into(), "payload.value".into()],
+            scope: None,
             predicate: None,
             time: None,
             start: 0,
@@ -301,6 +302,7 @@ async fn key_prefix_rejects_rows_before_decoding_their_payloads() {
     let mut read = ArrowScan {
         source: ColumnSource { kind: ColumnKind::Records, schema: key },
         columns: vec!["payload.value".into()],
+        scope: None,
         predicate: Some(ColumnPredicate {
             column: "_storage.item".into(),
             lower: None,
@@ -382,6 +384,7 @@ async fn saved_windows_match_fallback_while_live_writes_and_cancellation_advance
     let read = ArrowScan {
         source: ColumnSource { kind: ColumnKind::Records, schema: key },
         columns: vec!["_storage.position".into(), "payload.value".into()],
+        scope: None,
         predicate: Some(ColumnPredicate {
             column: "payload.value".into(),
             lower: Some(3.0),

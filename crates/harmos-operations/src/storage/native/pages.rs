@@ -307,6 +307,7 @@ mod tests {
             value: "value".into(),
             width_ns: NonZeroU64::new(1).unwrap(),
             max_buckets: NonZeroUsize::new(16).unwrap(),
+            histogram: None,
             source_cut: cut.clone(),
             prior: None,
         };

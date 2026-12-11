@@ -26,6 +26,7 @@ mod replayed_file_bytes_preserve_the_accepted_prefix;
 mod schema_exchange;
 mod sources;
 mod state;
+mod stream_queries_select_scope_item_stream_and_time;
 mod time_bucket_replacement;
 mod time_merge;
 

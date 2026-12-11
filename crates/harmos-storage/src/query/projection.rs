@@ -133,6 +133,7 @@ impl ProjectionDefinition {
         ArrowScan {
             source: self.source.clone(),
             columns,
+            scope: None,
             predicate: None,
             time: None,
             start: 0,
@@ -354,6 +355,7 @@ pub async fn advance_projection(
     let mut scan = ArrowScan {
         source: definition.source.clone(),
         columns,
+        scope: None,
         predicate: None,
         time: None,
         start: 0,

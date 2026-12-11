@@ -122,6 +122,7 @@ impl Workload {
         ArrowScan {
             source: self.source.clone(),
             columns: vec!["payload.value".into()],
+            scope: None,
             predicate: None,
             time: None,
             start: offset as u64 + 1,

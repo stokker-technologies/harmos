@@ -16,10 +16,12 @@
 // Standard Library Imports
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 // Third Party Imports
-use arrow_array::RecordBatch;
+use arrow_array::{BooleanArray, RecordBatch, StringArray};
 use arrow_schema::SchemaRef;
+use arrow_select::filter::filter_record_batch;
 
 // Local Imports
 use super::object_schemas::NormalizedObjects;
@@ -29,11 +31,12 @@ use crate::backend::ScanPage;
 use crate::config::SCAN_ROWS;
 use crate::manager::Inner;
 use crate::selection::Entry;
-use crate::{Error, FileReference, ObjectEntry, Result, Snapshot, StorageManager, StorageSchema, StoredRecord, StoredRow};
-use harmos_domain::model::storage::query::{Query, Source};
+use crate::{Error, FileReference, Identifier, ObjectEntry, Result, Snapshot, StorageManager, StorageSchema, StoredRecord, StoredRow};
+use harmos_domain::model::storage::query::{Query, Source, StreamSelection};
 use harmos_query::Error as QueryError;
 use harmos_query::QueryResponse;
 use harmos_query::batches::{BatchPage, BatchReader, BatchScan, BatchSource, QueryFuture};
+use harmos_query::columnar::{self, ArrowScan, Cancellation, ColumnKind, ColumnSource, TimeBounds};
 use harmos_query::transform::{ProjectExecution, Transform, project::Project};
 
 /* === Constants === */
@@ -62,6 +65,15 @@ pub(super) struct StoredBatches {
     rows: NonZeroUsize,
     bytes: NonZeroUsize,
     done: bool,
+    columns: Option<StreamColumns>,
+}
+
+/// A Stream Read Through Its Backend's Column Scan, Rebuilt Into the Stream Layout a Page at a Time.
+struct StreamColumns {
+    read: ArrowScan,
+    layout: SchemaRef,
+    item: Option<Identifier>,
+    stream: Option<Identifier>,
 }
 
 /* === Enums === */
@@ -179,6 +191,7 @@ impl StoredBatches {
             rows: scan.limits.rows.min(SCAN_ROWS),
             bytes: scan.limits.bytes,
             done: false,
+            columns: None,
         };
         let mut transforms = scan.projection.clone().map(Transform::Project).into_iter().collect::<Vec<_>>();
         match &reader.selection {
@@ -201,6 +214,17 @@ impl StoredBatches {
             }
         }
         reader.output = empty.schema();
+        if let Source::Stream(selection) = &reader.selection {
+            reader.columns = Some(StreamColumns::new(
+                reader.schema.as_ref().expect("stream schema"),
+                selection,
+                reader.projection.as_ref().map(|(project, _)| project).or(reader.final_projection.as_ref()),
+            )?);
+            // Native Pages Follow the Backend's Own Chunks Unless a Slice Bounds the Rows.
+            if reader.inner.primary.capabilities().native_arrow {
+                reader.rows = NonZeroUsize::MAX;
+            }
+        }
         Ok(reader)
     }
 
@@ -217,6 +241,19 @@ impl StoredBatches {
             bytes: self.bytes.min(self.inner.settings.scan_bytes()),
         };
         let snapshot = &self.snapshot;
+        if let Some(columns) = &mut self.columns {
+            let page = columns.next(snapshot, self.rows, self.bytes.min(self.inner.settings.scan_bytes())).await?;
+            self.done = page.complete;
+            let batch = match &self.projection {
+                Some((project, _)) => project.apply(&page.batch, &mut || Ok(()))?,
+                None => page.batch,
+            };
+            let batch = match &self.final_projection {
+                Some(project) => project.apply(&batch, &mut || Ok(()))?,
+                None => batch,
+            };
+            return Ok(BatchPage { batch, complete: false });
+        }
         let (rows, _) = match &self.selection {
             Source::Objects(selection) => scan(snapshot, selection, page, Rows::Objects).await?,
             Source::Records(selection) => match snapshot.record_views(selection, page).await? {
@@ -284,6 +321,82 @@ impl StoredBatches {
     }
 }
 
+impl StreamColumns {
+    fn new(schema: &StorageSchema, selection: &StreamSelection, projection: Option<&Project>) -> Result<Self> {
+        let layout = harmos_query::source::stream(schema, &[])?.schema();
+        let flat = columnar::flatten(&RecordBatch::new_empty(Arc::clone(&layout)))?;
+        let selected = |name: &str| match projection {
+            // A Projection Reads Only Its Own Fields.
+            Some(project) => project.fields.iter().any(|field| {
+                let path = field.field.fields.join(".");
+                name == path || name.starts_with(&format!("{path}."))
+            }),
+            None => true,
+        };
+        let mut columns = flat.schema().fields().iter().map(|field| field.name().clone()).filter(|name| selected(name)).collect::<Vec<_>>();
+        for (filter, name) in [(selection.item.is_some(), "_storage.item"), (selection.stream.is_some(), "_storage.stream")] {
+            if filter && !columns.iter().any(|column| column == name) {
+                columns.push(name.into());
+            }
+        }
+        let time = match (selection.source_start, selection.source_end) {
+            (Some(start), Some(end)) => Some(TimeBounds {
+                column: "_storage.source_time".into(),
+                lower_ns: nanoseconds(start),
+                upper_ns: nanoseconds(end),
+            }),
+            _ => None,
+        };
+        Ok(Self {
+            read: ArrowScan {
+                source: ColumnSource {
+                    kind: ColumnKind::Stream,
+                    schema: selection.schema.clone(),
+                },
+                columns,
+                scope: selection.scope.clone(),
+                predicate: None,
+                time,
+                start: selection.after,
+                after: None,
+                limits: crate::ReadLimits {
+                    rows: NonZeroUsize::MAX,
+                    bytes: NonZeroUsize::MAX,
+                },
+                work: crate::ReadLimits {
+                    rows: NonZeroUsize::MAX,
+                    bytes: NonZeroUsize::MAX,
+                },
+            },
+            layout,
+            item: selection.item.clone(),
+            stream: selection.stream.clone(),
+        })
+    }
+
+    /// The Next Page of Selected Rows in Stream Layout, Holding Only the Columns Read; Item and Stream Filter Here.
+    async fn next(&mut self, snapshot: &Snapshot, rows: NonZeroUsize, bytes: NonZeroUsize) -> Result<harmos_query::columnar::ArrowPage> {
+        self.read.limits = crate::ReadLimits { rows, bytes };
+        let mut page = snapshot.list_column_rows(&self.read, &Cancellation::default()).await?;
+        self.read.after = page.next.clone();
+        for (name, value) in [("_storage.item", &self.item), ("_storage.stream", &self.stream)] {
+            let Some(value) = value else { continue };
+            let column = page.batch.column_by_name(name).and_then(|column| column.as_any().downcast_ref::<StringArray>());
+            let column = column.ok_or(Error::InvalidInput {
+                field: "stream query",
+                reason: "stream identity columns differ",
+            })?;
+            let selected = column.iter().map(|row| Some(row == Some(value.as_str()))).collect::<BooleanArray>();
+            page.batch = filter_record_batch(&page.batch, &selected).map_err(|_| Error::InvalidInput {
+                field: "stream query",
+                reason: "stream identity filter failed",
+            })?;
+        }
+        page.batch = columnar::nest(&page.batch, &self.layout)?;
+        Ok(page)
+    }
+}
+
 impl Rows {
     fn last(&self) -> Option<u64> {
         let position = match self {
@@ -332,6 +445,13 @@ impl BatchReader for AdmittedBatches {
 async fn scan<T: Entry>(snapshot: &Snapshot, selection: &T::Selection, page: ScanPage, wrap: fn(Vec<T>) -> Rows) -> Result<(Rows, usize)> {
     let (entries, bytes) = snapshot.scan::<T>(selection, page).await?;
     Ok((wrap(entries), bytes))
+}
+
+fn nanoseconds(time: SystemTime) -> i64 {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_nanos()).unwrap_or(i64::MAX),
+        Err(before) => i64::try_from(before.duration().as_nanos()).map_or(i64::MIN, |nanoseconds| -nanoseconds),
+    }
 }
 
 fn source_error(error: Error) -> QueryError {

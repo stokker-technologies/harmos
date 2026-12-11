@@ -151,20 +151,7 @@ fn bucket_summary(input: Spool, plan: &BucketSummary, check: &mut impl FnMut() -
     for batch in input.reader()? {
         check()?;
         let batch = batch.map_err(|_| invalid("recreate the unreadable bucket-summary input"))?;
-        for row in 0..batch.num_rows() {
-            check()?;
-            let time_ns = match plan.time.value(&batch, row)? {
-                ScalarValue::Signed(value) => value,
-                ScalarValue::Datetime(value) => i64::try_from(value).map_err(|_| invalid("supply a time within Int64 nanoseconds"))?,
-                _ => return Err(invalid("supply non-null sample times")),
-            };
-            let ScalarValue::Unsigned(position) = plan.position.value(&batch, row)? else {
-                return Err(invalid("supply non-null source positions"));
-            };
-            let value = plan.value.value(&batch, row)?;
-            let value = if matches!(value, ScalarValue::Missing | ScalarValue::Null) { f64::NAN } else { number(&value)? };
-            buckets.push(Point { time_ns, position, value }, check)?;
-        }
+        buckets.extend(&batch, check)?;
     }
     let continuation = buckets.continuation()?;
     if continuation.len() > i32::MAX as usize {

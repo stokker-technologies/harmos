@@ -166,7 +166,7 @@ async fn fallback(backend: &dyn StorageBackend, snapshot: &BackendSnapshot, read
         ColumnKind::Records => {
             let selection = RecordSelection {
                 schema: read.source.schema.clone(),
-                scope: None,
+                scope: read.scope.clone(),
                 item: None,
                 source_start: None,
                 source_end: None,
@@ -181,7 +181,7 @@ async fn fallback(backend: &dyn StorageBackend, snapshot: &BackendSnapshot, read
         ColumnKind::Stream => {
             let selection = StreamSelection {
                 schema: read.source.schema.clone(),
-                scope: None,
+                scope: read.scope.clone(),
                 item: None,
                 stream: None,
                 source_start: None,
@@ -228,12 +228,7 @@ fn scan(
     }
     let columns = Columns { schema, metadata, payloads, template };
     let mut names = vec!["_storage.position".to_owned()];
-    if let Some(predicate) = &read.predicate {
-        names.push(predicate.column.clone());
-    }
-    if let Some(time) = &read.time {
-        names.push(time.column.clone());
-    }
+    names.extend(read.filter_columns());
     names.sort();
     names.dedup();
     let indices = (0..count as u64).collect::<Vec<_>>();

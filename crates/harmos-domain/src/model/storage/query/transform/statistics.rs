@@ -52,6 +52,8 @@ pub struct BucketSummary {
     pub value: FieldPath,
     pub width_ns: NonZeroU64,
     pub max_buckets: NonZeroUsize,
+    /// The Most Bins of an Adaptive Value Histogram Kept Alongside the Buckets; None Keeps No Histogram.
+    pub histogram: Option<NonZeroUsize>,
     pub source_cut: StorageCursor,
     pub prior: Option<Vec<u8>>,
 }
