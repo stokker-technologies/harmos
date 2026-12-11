@@ -70,6 +70,9 @@ def main(arguments: list[str] | None = None) -> int:
             stage_only=options.stage_only,
             channel=options.channel,
         )
+    except prepare.Unwarranted as error:
+        print(f"release: {error}", file=sys.stderr)
+        return prepare.UNWARRANTED
     except (policy.ToolError, OSError, ValueError, KeyError, TypeError) as error:
         print(f"release: {error}", file=sys.stderr)
         return 1

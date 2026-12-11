@@ -131,6 +131,12 @@ class ImpactPlanning(unittest.TestCase):
             with self.subTest(name=name, event=event):
                 self.assertEqual(impact._event(name, event), expected)
 
+    def test_only_release_reviews_rehearse_publication(self) -> None:
+        self.assertEqual(impact.plan(frozenset(), "release")["selected"], sorted(impact.JOBS))
+        for event in ("review", "push", "nightly", "full", "draft", "closed"):
+            with self.subTest(event=event):
+                self.assertIn("rehearsal", impact.plan(frozenset({"all"}), event)["skipped"])
+
     def test_diff_parser_retains_deleted_and_both_renamed_paths(self) -> None:
         data = b"M\0docs/guide.md\0D\0sdk/python/deleted.py\0R100\0docs/old.md\0crates/new.rs\0C075\0sdk/cpp/a.cpp\0sdk/cpp/b.cpp\0"
         self.assertEqual(
