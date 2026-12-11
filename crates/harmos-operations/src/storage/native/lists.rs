@@ -65,6 +65,7 @@ pub(super) async fn columns(
             let read = columnar::ArrowScan {
                 source: source.clone(),
                 columns: selection.columns,
+                scope: None,
                 predicate: selection.predicate.map(|value| columnar::ColumnPredicate {
                     column: value.column,
                     lower: value.lower,

@@ -23,9 +23,11 @@ use std::sync::{
 use std::{iter, mem};
 
 // Third Party Imports
-use arrow_array::{Array, LargeStringArray, RecordBatch, RecordBatchOptions, StringArray, StringViewArray, UInt64Array};
-use arrow_schema::Field;
+use arrow_array::{
+    Array, ArrayRef, LargeStringArray, RecordBatch, RecordBatchOptions, StringArray, StringViewArray, StructArray, UInt64Array,
+};
 use arrow_schema::{DataType, TimeUnit};
+use arrow_schema::{Field, FieldRef, Fields, Schema};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -94,6 +96,9 @@ pub struct ArrowSeek {
 pub struct ArrowScan {
     pub source: ColumnSource,
     pub columns: Vec<String>,
+
+    /// Only Rows of This Scope; Backends Keeping Scopes Apart Can Skip the Others Unread.
+    pub scope: Option<crate::Identifier>,
     pub predicate: Option<ColumnPredicate>,
     pub time: Option<TimeBounds>,
     pub start: u64,
@@ -213,7 +218,7 @@ impl Cancellation {
 
 impl ArrowScan {
     pub fn identity(&self) -> Result<[u8; 32]> {
-        let encoded = serde_json::to_vec(&(&self.source, &self.columns, &self.predicate, &self.time, self.start))
+        let encoded = serde_json::to_vec(&(&self.source, &self.columns, &self.scope, &self.predicate, &self.time, self.start))
             .map_err(|source| Error::backend("encode column plan", BackendFailure::Permanent, source))?;
         Ok(Sha256::digest(encoded).into())
     }
@@ -268,14 +273,24 @@ impl ArrowScan {
     pub fn required_columns(&self) -> Vec<String> {
         let mut names = self.columns.clone();
         names.push("_storage.position".into());
+        names.extend(self.filter_columns());
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// The Columns Deciding Whether a Row Belongs to the Scan, Besides Its Position.
+    pub fn filter_columns(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        if self.scope.is_some() {
+            names.push("_storage.scope".into());
+        }
         if let Some(predicate) = &self.predicate {
             names.push(predicate.column.clone());
         }
         if let Some(time) = &self.time {
             names.push(time.column.clone());
         }
-        names.sort();
-        names.dedup();
         names
     }
 }
@@ -299,6 +314,43 @@ pub fn flatten(batch: &RecordBatch) -> Result<RecordBatch> {
             .collect(),
     };
     project.apply(batch, &mut || Ok(()))
+}
+
+/// Rebuild a Flattened Batch Into Its Nested Layout, Keeping Only the Layout Fields Whose Leaves the Batch Holds.
+///
+/// Flat columns carry no struct-level nulls, so a rebuilt struct is present wherever its row is.
+pub fn nest(flat: &RecordBatch, layout: &Schema) -> Result<RecordBatch> {
+    let (fields, columns) = nested(flat, layout.fields(), "")?;
+    RecordBatch::try_new_with_options(
+        Arc::new(Schema::new(fields)),
+        columns,
+        &RecordBatchOptions::new().with_row_count(Some(flat.num_rows())),
+    )
+    .map_err(|_| invalid("nested column layout differs"))
+}
+
+fn nested(flat: &RecordBatch, fields: &Fields, parent: &str) -> Result<(Vec<FieldRef>, Vec<ArrayRef>)> {
+    let mut output = (Vec::new(), Vec::new());
+    for field in fields {
+        let name = if parent.is_empty() { field.name().clone() } else { format!("{parent}.{}", field.name()) };
+        let column = match field.data_type() {
+            DataType::Struct(children) if children.is_empty() => {
+                Some(Arc::new(StructArray::new_empty_fields(flat.num_rows(), None)) as ArrayRef)
+            }
+            DataType::Struct(children) => {
+                let (children, columns) = nested(flat, children, &name)?;
+                (!children.is_empty()).then(|| Arc::new(StructArray::new(children.into(), columns, None)) as ArrayRef)
+            }
+            _ => flat.column_by_name(&name).cloned(),
+        };
+        if let Some(column) = column {
+            let field = Field::new(field.name(), column.data_type().clone(), field.is_nullable() || column.null_count() > 0)
+                .with_metadata(field.metadata().clone());
+            output.0.push(Arc::new(field));
+            output.1.push(column);
+        }
+    }
+    Ok(output)
 }
 
 fn leaves(field: &Field, parent: String, paths: &mut Vec<String>) {
@@ -448,6 +500,12 @@ pub fn page_bytes(batch: &RecordBatch) -> Result<usize> {
 }
 
 fn matches_row(batch: &RecordBatch, row: usize, read: &ArrowScan) -> Result<bool> {
+    if let Some(scope) = &read.scope {
+        let array = batch.column_by_name("_storage.scope").ok_or_else(|| invalid("scope column is unavailable"))?;
+        if array.is_null(row) || text(array.as_ref(), row)? != scope.as_str() {
+            return Ok(false);
+        }
+    }
     if let Some(time) = &read.time {
         let array = batch.column_by_name(&time.column).ok_or_else(|| invalid("time column is unavailable"))?;
         let value = super::transform::scalar(array.as_ref(), row)?;
@@ -467,13 +525,7 @@ fn matches_row(batch: &RecordBatch, row: usize, read: &ArrowScan) -> Result<bool
             if array.is_null(row) {
                 return Ok(false);
             }
-            let value = match array.data_type() {
-                DataType::Utf8 => array.as_any().downcast_ref::<StringArray>().expect("validated text column").value(row),
-                DataType::LargeUtf8 => array.as_any().downcast_ref::<LargeStringArray>().expect("validated text column").value(row),
-                DataType::Utf8View => array.as_any().downcast_ref::<StringViewArray>().expect("validated text column").value(row),
-                _ => return Err(invalid("select a TEXT column for a text prefix, or use numeric bounds")),
-            };
-            return Ok(value.starts_with(prefix));
+            return Ok(text(array.as_ref(), row)?.starts_with(prefix));
         }
         let value = super::transform::scalar(array.as_ref(), row)?;
         if matches!(value, ScalarValue::Null | ScalarValue::Missing) {
@@ -495,6 +547,15 @@ fn matches_row(batch: &RecordBatch, row: usize, read: &ArrowScan) -> Result<bool
         }
     }
     Ok(true)
+}
+
+fn text(array: &dyn Array, row: usize) -> Result<&str> {
+    Ok(match array.data_type() {
+        DataType::Utf8 => array.as_any().downcast_ref::<StringArray>().expect("validated text column").value(row),
+        DataType::LargeUtf8 => array.as_any().downcast_ref::<LargeStringArray>().expect("validated text column").value(row),
+        DataType::Utf8View => array.as_any().downcast_ref::<StringViewArray>().expect("validated text column").value(row),
+        _ => return Err(invalid("select a TEXT column for a text prefix, or use numeric bounds")),
+    })
 }
 
 fn compare_bound(value: &ScalarValue, bound: f64) -> Result<cmp::Ordering> {
@@ -582,6 +643,7 @@ mod tests {
                 },
             },
             columns: vec!["key".into()],
+            scope: None,
             predicate: Some(ColumnPredicate {
                 column: "key".into(),
                 lower: None,

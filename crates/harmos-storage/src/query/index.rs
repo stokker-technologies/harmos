@@ -70,6 +70,7 @@ pub async fn list_index_entries(
     let mut scan = ArrowScan {
         source: definition.source.clone(),
         columns: definition.columns.clone(),
+        scope: None,
         predicate: None,
         time: None,
         start: 0,
