@@ -396,9 +396,7 @@ run = [
 hide = true
 description = "Test Unit Rust"
 usage = 'flag "--profile <profile>" default="dev"'
-run = [
-  "{{vars.tools}} harmos_tools.test.run test --category unit --language rust --profile {{usage.profile}}",
-]
+run = ["{{vars.tools}} harmos_tools.test.run test --category unit --language rust --profile {{usage.profile}}"]
 
 [tasks."test:rust:integration"]
 hide = true
