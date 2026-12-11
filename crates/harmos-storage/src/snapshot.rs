@@ -84,6 +84,28 @@ impl StorageManager {
         self.open_snapshot(at, None).await
     }
 
+    /// Open the Current Durable Cut. The Backend Commits a Scope Deletion Before the Manager Records Its
+    /// Acknowledgement, So the Acknowledged Cut Can Already Lie Below the Retained Floor; Open the Next One.
+    pub async fn latest_snapshot(&self) -> Result<Snapshot> {
+        let at = self.get_saved_position();
+        match self.snapshot(&at).await {
+            Err(error) if below_floor(&error) => {
+                let saved = self
+                    .inner
+                    .wait(None, |state| {
+                        if let Err(error) = super::capacity::admitting(state, false) {
+                            return Attempt::Refuse(Refusal::Failed(error));
+                        }
+                        if state.status.saved.sequence > at.sequence { Attempt::Ready(state.status.saved.clone()) } else { Attempt::Wait }
+                    })
+                    .await
+                    .map_err(Refusal::into_error)?;
+                self.snapshot(&saved).await
+            }
+            result => result,
+        }
+    }
+
     pub async fn open_retained_snapshot(&self, retained: &BackendSnapshot) -> Result<Snapshot> {
         self.open_snapshot(&retained.at, Some(retained.clone())).await
     }
@@ -416,6 +438,14 @@ impl State {
 
 fn invalid(reason: &'static str) -> Error {
     Error::InvalidInput { field: "read snapshot", reason }
+}
+
+fn below_floor(error: &Error) -> bool {
+    match error {
+        Error::Gap { .. } => true,
+        Error::Persistence { source } => below_floor(source),
+        _ => false,
+    }
 }
 
 /* === Tests === */
