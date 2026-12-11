@@ -51,10 +51,6 @@ jobs:
       with:
         fetch-depth: 0
         ref: ${{ inputs.ref }}
-    # Publication Runs The Tag's Workflows, So A Rehearsal Proves Them Only When Dev's Match The Release Commit.
-    - name: Require the Release Commit's Workflows
-      if: inputs.rehearse
-      run: git diff --quiet "$GITHUB_SHA" HEAD -- .github || { echo "::error::dev changed .github after the release commit; prepare the release again"; exit 1; }
     - id: setup
       uses: ./.github/actions/setup
       with:
@@ -179,8 +175,8 @@ jobs:
       RELEASE_BUILD_RUN_ID: ${{ inputs.build-run }}
       RELEASE_BUILD_SHA: ${{ inputs.build-sha }}
       RELEASE_BUILD_VERSION: ${{ inputs.build-version }}
-    # The Rehearsal Holds No Publishing Credentials, So It Never Waits For The Release Environment's Approval.
-    environment: ${{ inputs.channel == 'stable' && !inputs.rehearse && 'release' || 'nightly' }}
+    # The Rehearsal Holds No Publishing Credentials, So It Runs On The Release Review Outside Any Environment.
+    environment: ${{ !inputs.rehearse && (inputs.channel == 'stable' && 'release' || 'nightly') || '' }}
     permissions:
       checks: read
       contents: write

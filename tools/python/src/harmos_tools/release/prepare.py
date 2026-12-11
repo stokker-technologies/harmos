@@ -28,6 +28,9 @@ from . import policy, screenshots, version
 
 # === Constants === #
 
+# release.run's Exit Status When Nothing Warrants A Release, So Refreshing The Standing Review Skips Instead Of Failing.
+UNWARRANTED = 3
+
 
 # === Types === #
 

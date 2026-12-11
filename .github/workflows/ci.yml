@@ -46,6 +46,7 @@ jobs:
       prepare_test_fixtures: ${{ steps.impact.outputs.prepare_test_fixtures }}
       test_unit: ${{ steps.impact.outputs.test_unit }}
       test: ${{ steps.impact.outputs.test }}
+      rehearsal: ${{ steps.impact.outputs.rehearsal }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -157,6 +158,7 @@ jobs:
     - check_product
     - test
     - test_unit
+    - rehearsal
   check_product:
     needs:
     - impact
@@ -187,6 +189,27 @@ jobs:
       test-matrix: ${{ needs.impact.outputs.test_matrix }}
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
 
+  rehearsal:
+    # Stages Exactly What Publication Uploads And Dry-Runs Every Registry On The Release Review, So Merging It Is The Release.
+    name: Release / Rehearsal
+    needs:
+    - impact
+    - docs
+    - package_rust
+    if: always() && needs.impact.result == 'success' && needs.impact.outputs.rehearsal == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/publish.yml
+    with:
+      channel: stable
+      profile: release
+      build-run: ${{ github.run_id }}
+      build-sha: ${{ github.event.pull_request.head.sha }}
+      rehearse: true
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      id-token: write
+      attestations: write
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.event.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !(github.event.action == 'closed' && github.event.pull_request.merged && startsWith(github.head_ref, 'release/v')) }}

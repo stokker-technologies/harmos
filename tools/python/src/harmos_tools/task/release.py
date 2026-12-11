@@ -14,6 +14,7 @@
 # Standard Library Imports
 import argparse
 import os
+import subprocess
 from pathlib import Path
 
 # Third Party Imports
@@ -63,7 +64,15 @@ def run(options: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         execute.task("release:publish:assets")
         return execute.task("release:publish:finalize")
     if operation == "prepare" and options.review:
-        execute.module("release.run", "prepare")
+        from ..release.prepare import UNWARRANTED
+
+        try:
+            execute.module("release.run", "prepare")
+        except subprocess.CalledProcessError as error:
+            if error.returncode != UNWARRANTED:
+                raise
+            print("Nothing warrants a release since the last tag; the release review is left as it is", flush=True)
+            return 0
         if os.environ.get("GITHUB_RUNNER_WORKFLOWS"):
             previous = os.environ.get("GH_TOKEN")
             os.environ["GH_TOKEN"] = os.environ.get("RUNNER_GROUP_READ_TOKEN", previous or "")

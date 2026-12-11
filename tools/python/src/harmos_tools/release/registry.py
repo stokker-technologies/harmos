@@ -21,7 +21,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Literal, overload
 
@@ -260,76 +259,39 @@ def pages(settings: dict, endpoint: str, key: str | None = None, *, channel: boo
         page += 1
 
 
-def arm_auto_merge(settings: dict, branch: str, title: str, *, sleep: Callable[[float], None] = time.sleep) -> None:
-    """Arm Native Squash Auto-Merge After Opening The Release Review, Waiting Briefly For GitLab's Pipeline."""
+def open_releases(settings: dict) -> list[dict]:
+    """The Open Release Reviews Into dev From This Repository."""
     if settings["provider"] == "github":
         repository = settings.get("repository", os.environ.get("GITHUB_REPOSITORY", ""))
-        head = urllib.parse.quote(repository.split("/")[0] + ":" + branch, safe="")
-        reviews = pages(settings, f"pulls?state=open&base=dev&head={head}")
-    else:
-        source = urllib.parse.quote(branch, safe="")
-        reviews = pages(settings, f"merge_requests?state=opened&target_branch=dev&source_branch={source}")
-    if len(reviews) != 1:
-        raise policy.ToolError(
-            f"expected one open release review for {branch}; auto-merge was not armed; "
-            "Inspect the release provider response and correct its revision, workflow evidence or credentials"
-        )
-    review = reviews[0]
-    if settings["provider"] == "github":
-        payload = {
-            "query": (
-                "mutation($input: EnablePullRequestAutoMergeInput!) { enablePullRequestAutoMerge(input: $input) "
-                "{ pullRequest { autoMergeRequest { mergeMethod commitHeadline } } } }"
-            ),
-            "variables": {"input": {"pullRequestId": review["node_id"], "mergeMethod": "SQUASH", "commitHeadline": title}},
-        }
-        response = json.loads(request(settings, "graphql", "POST", json.dumps(payload).encode(), graphql=True) or b"{}")
-        if response.get("errors"):
-            raise policy.ToolError("enablePullRequestAutoMerge failed: " + json.dumps(response["errors"]))
-        result = ((response.get("data") or {}).get("enablePullRequestAutoMerge") or {}).get("pullRequest") or {}
-        if result.get("autoMergeRequest") != {"mergeMethod": "SQUASH", "commitHeadline": title}:
-            raise policy.ToolError(
-                f"GitHub did not confirm squash auto-merge for {branch}; "
-                "Inspect the release provider response and correct its revision, workflow evidence or credentials"
-            )
-        return
+        return [
+            review
+            for review in pages(settings, "pulls?state=open&base=dev")
+            if review.get("head", {}).get("ref", "").startswith(RELEASE_BRANCH + "v")
+            and review.get("head", {}).get("repo", {}).get("full_name") == repository
+        ]
+    return [
+        review
+        for review in pages(settings, "merge_requests?state=opened&target_branch=dev")
+        if review.get("source_branch", "").startswith(RELEASE_BRANCH + "v") and review.get("source_project_id") == review.get("project_id")
+    ]
 
-    endpoint = f"merge_requests/{review['iid']}"
-    for attempt in range(12):
-        current = document(settings, endpoint) or {}
-        if current.get("head_pipeline"):
-            try:
-                result = (
-                    document(
-                        settings,
-                        endpoint + "/merge",
-                        "PUT",
-                        {
-                            "merge_when_pipeline_succeeds": True,
-                            "squash": True,
-                            "squash_commit_message": title,
-                            "should_remove_source_branch": True,
-                        },
-                    )
-                    or {}
-                )
-            except policy.ToolError as error:
-                # GitLab can still be computing mergeability after creating the head pipeline.
-                if not isinstance(error.__cause__, urllib.error.HTTPError) or error.__cause__.code != 405:
-                    raise
-            else:
-                if result.get("merge_when_pipeline_succeeds") or result.get("state") == "merged":
-                    return
-                raise policy.ToolError(
-                    f"GitLab did not confirm auto-merge for {branch}; "
-                    "Inspect the release provider response and correct its revision, workflow evidence or credentials"
-                )
-        if attempt < 11:
-            sleep(5)
-    raise policy.ToolError(
-        f"GitLab release review for {branch} was not ready for auto-merge after 12 attempts; the review remains open; "
-        "Inspect the release provider response and correct its revision, workflow evidence or credentials"
-    )
+
+def review_branch(settings: dict, review: dict) -> str:
+    return review["head"]["ref"] if settings["provider"] == "github" else review["source_branch"]
+
+
+def close_review(settings: dict, review: dict) -> None:
+    if settings["provider"] == "github":
+        document(settings, f"pulls/{review['number']}", "PATCH", {"state": "closed"})
+    else:
+        document(settings, f"merge_requests/{review['iid']}", "PUT", {"state_event": "close"})
+
+
+def update_review(settings: dict, review: dict, title: str, body: str) -> None:
+    if settings["provider"] == "github":
+        document(settings, f"pulls/{review['number']}", "PATCH", {"title": title, "body": body})
+    else:
+        document(settings, f"merge_requests/{review['iid']}", "PUT", {"title": title, "description": body})
 
 
 def verify_duplicate_policy(settings: dict) -> None:
