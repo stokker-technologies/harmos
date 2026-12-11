@@ -42,6 +42,7 @@ JOBS = (
     "prepare_test_fixtures",
     "test_unit",
     "test",
+    "rehearsal",
 )
 DEVELOPMENT = {"docs", "check", "build_product"}
 CLASSES = {"docs", "rust", "rust_tests", "python", "csharp", "cpp", "package", "all"}
@@ -51,6 +52,7 @@ PRODUCERS = {
     "prepare_test_fixtures": {"build_product", "build_tests"},
     "test_unit": {"build_tests"},
     "test": {"prepare_test_fixtures"},
+    "rehearsal": {"docs", "package_rust"},
 }
 
 # === Types === #
@@ -140,6 +142,9 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         if expanded == selected:
             break
         selected = expanded
+    if event != "release":
+        # Only A Release Review Rehearses Publication, So Its Merge Is All That Remains Before Publishing.
+        selected.discard("rehearsal")
     if event == "push":
         selected &= DEVELOPMENT
     if event in {"draft", "closed"}:

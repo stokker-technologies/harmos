@@ -188,7 +188,18 @@ def github_release_mode() -> dict[str, str]:
             "release decision checkout differs from event revision; "
             "Inspect the review revision and restore its complete successful validation evidence"
         )
-    fallback = {"mode": "prepare" if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" else "skip", "sha": ""}
+    event = os.environ["GITHUB_EVENT_NAME"]
+    completion = (
+        json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))["workflow_run"] if event == "workflow_run" else {}
+    )
+    # dev's Own Green Validation Refreshes The Standing Release Review; A Dispatch Refreshes It On Demand.
+    refresh = event == "workflow_dispatch" or (
+        completion.get("event") == "push"
+        and completion.get("head_sha") == sha
+        and completion.get("display_title") == VALIDATION
+        and completion.get("conclusion") == "success"
+    )
+    fallback = {"mode": "prepare" if refresh else "skip", "sha": ""}
     stream = (policy.root() / "tools/project.toml").open("rb")
     try:
         version = tomllib.load(stream)["version"]["value"]
@@ -220,10 +231,11 @@ def github_release_mode() -> dict[str, str]:
     target_version = tomllib.loads(command("git", "show", f"{target}:tools/project.toml"))["version"]["value"]
     if target_version != version:
         return fallback
-    if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
+    if completion.get("event") == "pull_request":
         # The Closed Review Run On The Same Head Completes Too; Only The Validation Run Carries Evidence.
-        runs = [json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))["workflow_run"]]
+        runs = [completion]
     else:
+        # A Dispatch Or dev's Validation After The Merge Looks Up The Review's Own Validation.
         runs = pages(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={review['head']['sha']}", "workflow_runs")
     runs = [run for run in runs if validation(run, review)]
     if any(run.get("status") == "completed" and run.get("conclusion") == "success" for run in runs):
