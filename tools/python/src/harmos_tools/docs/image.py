@@ -12,13 +12,13 @@
 
 # Standard Library Imports
 import argparse
+import html
 import json
 import re
 import shutil
 import sys
-from html import escape
+import zipfile
 from pathlib import Path
-from zipfile import BadZipFile, ZipFile
 
 # isort: split
 
@@ -40,7 +40,6 @@ OUTPUT = "target/docs/image"
 DOWNLOADS = "target/docs/archives"
 IMAGE = "harmos-docs-site.zip"
 LATEST = "latest"
-NIGHTLY = "nightly"
 STABLE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 # === Types === #
@@ -51,16 +50,13 @@ STABLE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 
 def download(directory: Path) -> list[Path]:
-    """Fetch the Newest Archive of Each Stable Release Line and the Nightly Archive."""
+    """Fetch the Newest Archive of Each Published Stable Release Line."""
     settings = policy.policy(directory, "release")
     selected: dict[str, tuple[tuple[int, ...], str, str]] = {}
     for release in registry.pages(settings, "releases"):
         names = {asset.get("name") for asset in release.get("assets", [])}
         tag = release.get("tag_name", "")
         if release.get("draft"):
-            continue
-        if tag == NIGHTLY and f"harmos-docs-{NIGHTLY}.zip" in names:
-            selected[site.DEVELOPMENT] = ((), tag, f"harmos-docs-{NIGHTLY}.zip")
             continue
         matched = STABLE.fullmatch(tag.removeprefix("v"))
         name = f"harmos-docs-{tag.removeprefix('v')}.zip"
@@ -90,7 +86,7 @@ def assemble(archives: list[Path], output: Path) -> list[dict]:
     releases: dict[str, tuple[int, ...]] = {}
     development = None
     for archive in archives:
-        source = ZipFile(archive)
+        source = zipfile.ZipFile(archive)
         try:
             stamp = json.loads(source.read(site.STAMP))
             entry, version = stamp["entry"], stamp["version"]
@@ -131,12 +127,27 @@ def main(arguments: list[str] | None = None) -> int:
     options = parser.parse_args(arguments)
     directory = policy.root()
     try:
-        archives = [directory / path for path in options.archive] or download(directory)
+        archives = [directory / path for path in options.archive]
+        if not archives:
+            current = policy.inside(directory, f"{site.OUTPUT}/{site.ARCHIVE}")
+            if not current.is_file():
+                raise policy.ToolError("Assemble Documentation: Build the Current Entry With mise run docs:build -- --archive")
+            source = zipfile.ZipFile(current)
+            try:
+                stamp = json.loads(source.read(site.STAMP))
+            finally:
+                source.close()
+            revision = policy.execute(directory, ["git", "rev-parse", "HEAD"], capture=True).strip()
+            if stamp["entry"] != site.DEVELOPMENT or stamp["revision"] != revision:
+                raise policy.ToolError(
+                    "Assemble Documentation: Rebuild the Current Development Entry With mise run docs:build -- --archive"
+                )
+            archives = [current, *download(directory)]
         output = policy.inside(directory, OUTPUT)
         for entry in assemble(archives, output):
             print(f"{entry['entry']}: {entry['label']}")
         site.pack(output, policy.inside(directory, f"{site.OUTPUT}/{IMAGE}"))
-    except (policy.ToolError, OSError, ValueError, KeyError, BadZipFile) as error:
+    except (policy.ToolError, OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
         print(f"Documentation Image: {error}", file=sys.stderr)
         return 1
     return 0
@@ -145,7 +156,7 @@ def main(arguments: list[str] | None = None) -> int:
 # === Private Functions === #
 
 
-def _extract(source: ZipFile, destination: Path) -> None:
+def _extract(source: zipfile.ZipFile, destination: Path) -> None:
     for member in source.infolist():
         target = (destination / member.filename).resolve()
         if not target.is_relative_to(destination.resolve()) or member.filename.startswith("/") or "\\" in member.filename:
@@ -164,7 +175,7 @@ def _redirects(entry: Path, latest: Path, target: str) -> None:
 
 
 def _redirect(location: str) -> str:
-    escaped = escape(location, quote=True)
+    escaped = html.escape(location, quote=True)
     return (
         "<!doctype html>\n"
         '<html lang="en"><head><meta charset="utf-8">'
