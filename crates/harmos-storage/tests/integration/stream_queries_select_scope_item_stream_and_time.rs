@@ -244,18 +244,21 @@ async fn stream_queries_select_scope_item_stream_position_and_time() {
         };
         let nested = read(&fixture, Source::Stream(selection.clone()), Vec::new()).await;
         assert_eq!(nested.iter().flat_map(|batch| column(batch, &["payload", "value"])).collect::<Vec<_>>(), expected);
-        let projected = read(
-            &fixture,
-            Source::Stream(selection),
-            vec![Transform::Project(Project {
-                fields: vec![Projection {
-                    field: FieldPath::from("payload.value"),
-                    name: "value".into(),
-                }],
-            })],
-        )
-        .await;
-        assert_eq!(projected.iter().flat_map(|batch| column(batch, &["value"])).collect::<Vec<_>>(), expected);
+        // A Payload-Only Projection and One Mixing Storage Fields Both Read Only Their Columns.
+        for metadata in [false, true] {
+            let mut fields = vec![Projection {
+                field: FieldPath::from("payload.value"),
+                name: "value".into(),
+            }];
+            if metadata {
+                fields.push(Projection {
+                    field: FieldPath::from("_storage.sequence"),
+                    name: "sequence".into(),
+                });
+            }
+            let projected = read(&fixture, Source::Stream(selection.clone()), vec![Transform::Project(Project { fields })]).await;
+            assert_eq!(projected.iter().flat_map(|batch| column(batch, &["value"])).collect::<Vec<_>>(), expected);
+        }
     }
     fixture.finish().await;
 }

@@ -215,8 +215,11 @@ impl StoredBatches {
         }
         reader.output = empty.schema();
         if let Source::Stream(selection) = &reader.selection {
-            reader.columns =
-                Some(StreamColumns::new(reader.schema.as_ref().expect("stream schema"), selection, reader.projection.as_ref())?);
+            reader.columns = Some(StreamColumns::new(
+                reader.schema.as_ref().expect("stream schema"),
+                selection,
+                reader.projection.as_ref().map(|(project, _)| project).or(reader.final_projection.as_ref()),
+            )?);
             // Native Pages Follow the Backend's Own Chunks Unless a Slice Bounds the Rows.
             if reader.inner.primary.capabilities().native_arrow {
                 reader.rows = NonZeroUsize::MAX;
@@ -319,12 +322,12 @@ impl StoredBatches {
 }
 
 impl StreamColumns {
-    fn new(schema: &StorageSchema, selection: &StreamSelection, projection: Option<&(Project, SchemaRef)>) -> Result<Self> {
+    fn new(schema: &StorageSchema, selection: &StreamSelection, projection: Option<&Project>) -> Result<Self> {
         let layout = harmos_query::source::stream(schema, &[])?.schema();
         let flat = columnar::flatten(&RecordBatch::new_empty(Arc::clone(&layout)))?;
         let selected = |name: &str| match projection {
-            // A Payload Projection Reads Only Its Own Fields.
-            Some((project, _)) => project.fields.iter().any(|field| {
+            // A Projection Reads Only Its Own Fields.
+            Some(project) => project.fields.iter().any(|field| {
                 let path = field.field.fields.join(".");
                 name == path || name.starts_with(&format!("{path}."))
             }),
