@@ -197,7 +197,7 @@ class DocumentationSiteTests(unittest.TestCase):
         finally:
             directory_directory.cleanup()
 
-    def test_download_selects_the_newest_stable_patch_per_line_and_the_nightly(self) -> None:
+    def test_download_selects_the_newest_stable_patch_per_line(self) -> None:
         def release(tag: str, *, prerelease: bool = False, draft: bool = False, name: str | None = None) -> dict:
             asset = name or f"harmos-docs-{tag.removeprefix('v')}.zip"
             return {"tag_name": tag, "prerelease": prerelease, "draft": draft, "assets": [{"name": asset}]}
@@ -220,10 +220,8 @@ class DocumentationSiteTests(unittest.TestCase):
                 mock.patch.object(image.notices, "download", return_value=b"archive") as download,
             ):
                 archives = image.download(Path(directory))
-                self.assertEqual(
-                    sorted(path.name for path in archives), ["harmos-docs-0.1.6.zip", "harmos-docs-0.2.10.zip", "harmos-docs-nightly.zip"]
-                )
-                self.assertEqual(download.call_count, 3)
+                self.assertEqual(sorted(path.name for path in archives), ["harmos-docs-0.1.6.zip", "harmos-docs-0.2.10.zip"])
+                self.assertEqual(download.call_count, 2)
         finally:
             directory_directory.cleanup()
 
