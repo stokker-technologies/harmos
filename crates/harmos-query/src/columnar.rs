@@ -319,9 +319,11 @@ pub fn flatten(batch: &RecordBatch) -> Result<RecordBatch> {
 /// Rebuild a Flattened Batch Into Its Nested Layout, Keeping Only the Layout Fields Whose Leaves, or Whole Structs, the
 /// Batch Holds.
 ///
-/// Flat columns carry no struct-level nulls, so a rebuilt struct is present wherever its row is.
+/// Flat columns carry no struct-level nulls, so a rebuilt struct is present wherever its row is, and a field under a
+/// nullable struct is nullable, since flattening moved that struct's nulls into it. The rebuilt schema depends only on
+/// the layout and the columns present, so every page of one selection shares it.
 pub fn nest(flat: &RecordBatch, layout: &Schema) -> Result<RecordBatch> {
-    let (fields, columns) = nested(flat, layout.fields(), "")?;
+    let (fields, columns) = nested(flat, layout.fields(), "", false)?;
     RecordBatch::try_new_with_options(
         Arc::new(Schema::new(fields)),
         columns,
@@ -330,7 +332,7 @@ pub fn nest(flat: &RecordBatch, layout: &Schema) -> Result<RecordBatch> {
     .map_err(|_| invalid("nested column layout differs"))
 }
 
-fn nested(flat: &RecordBatch, fields: &Fields, parent: &str) -> Result<(Vec<FieldRef>, Vec<ArrayRef>)> {
+fn nested(flat: &RecordBatch, fields: &Fields, parent: &str, optional: bool) -> Result<(Vec<FieldRef>, Vec<ArrayRef>)> {
     let mut output = (Vec::new(), Vec::new());
     for field in fields {
         let name = if parent.is_empty() { field.name().clone() } else { format!("{parent}.{}", field.name()) };
@@ -341,14 +343,14 @@ fn nested(flat: &RecordBatch, fields: &Fields, parent: &str) -> Result<(Vec<Fiel
                 Some(Arc::new(StructArray::new_empty_fields(flat.num_rows(), None)) as ArrayRef)
             }
             DataType::Struct(children) => {
-                let (children, columns) = nested(flat, children, &name)?;
+                let (children, columns) = nested(flat, children, &name, optional || field.is_nullable())?;
                 (!children.is_empty()).then(|| Arc::new(StructArray::new(children.into(), columns, None)) as ArrayRef)
             }
             _ => flat.column_by_name(&name).cloned(),
         };
         if let Some(column) = column {
-            let field = Field::new(field.name(), column.data_type().clone(), field.is_nullable() || column.null_count() > 0)
-                .with_metadata(field.metadata().clone());
+            let nullable = optional || field.is_nullable() || column.null_count() > 0;
+            let field = Field::new(field.name(), column.data_type().clone(), nullable).with_metadata(field.metadata().clone());
             output.0.push(Arc::new(field));
             output.1.push(column);
         }
@@ -792,5 +794,31 @@ mod tests {
         assert_eq!(payload.column_by_name("a").unwrap().as_any().downcast_ref::<StructArray>().unwrap(), &a);
         let meta = nested.column(0).as_any().downcast_ref::<StructArray>().unwrap();
         assert_eq!((meta.num_columns(), meta.column_by_name("id").is_some()), (1, true));
+    }
+
+    #[test]
+    fn nest_schema_depends_only_on_the_layout_when_a_nested_struct_is_null() {
+        // A Nullable Struct of Required Leaves, Null in One Row, Flattens Into Leaves Holding Its Nulls
+        let inner = Fields::from(vec![Field::new("store", DataType::Utf8, false)]);
+        let layout = Schema::new(vec![Field::new(
+            "payload",
+            DataType::Struct(Fields::from(vec![
+                Field::new("history", DataType::Struct(inner.clone()), true),
+                Field::new("sequence", DataType::UInt64, false),
+            ])),
+            false,
+        )]);
+        let history = StructArray::new(inner, vec![Arc::new(StringArray::from(vec!["s", ""])) as ArrayRef], Some(vec![true, false].into()));
+        let payload = StructArray::from(vec![
+            (Arc::new(Field::new("history", history.data_type().clone(), true)), Arc::new(history) as ArrayRef),
+            (Arc::new(Field::new("sequence", DataType::UInt64, false)), Arc::new(UInt64Array::from(vec![1, 2])) as ArrayRef),
+        ]);
+        let rows = RecordBatch::try_new(Arc::new(layout.clone()), vec![Arc::new(payload)]).unwrap();
+        let empty = RecordBatch::new_empty(Arc::new(layout.clone()));
+
+        // Rows and an Empty Page Nest to One Schema
+        let nested = nest(&flatten(&rows).unwrap(), &layout).unwrap();
+        assert_eq!(nested.schema(), nest(&flatten(&empty).unwrap(), &layout).unwrap().schema());
+        assert_eq!(nested.num_rows(), 2);
     }
 }

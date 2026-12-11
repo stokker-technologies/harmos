@@ -203,6 +203,10 @@ impl StoredBatches {
             Source::Files(_) | Source::Schemas(_) => {}
         }
         let mut empty = reader.convert(None)?;
+        if matches!(reader.selection, Source::Stream(_)) {
+            // Stream Pages Nest From Flat Columns, So the Empty Page Takes the Shape Nesting Gives Them.
+            empty = columnar::nest(&columnar::flatten(&empty)?, &empty.schema())?;
+        }
         if let Some(Transform::Project(project)) = transforms.pop() {
             empty = project.apply(&empty, &mut || Ok(()))?;
             if matches!(reader.selection, Source::Records(_) | Source::Stream(_))
