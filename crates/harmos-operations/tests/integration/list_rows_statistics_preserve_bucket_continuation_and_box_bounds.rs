@@ -230,6 +230,7 @@ async fn list_rows_statistics_preserve_bucket_continuation_and_box_bounds() {
         value: "payload.value".into(),
         width_ns: NonZeroU64::new(1).unwrap(),
         max_buckets: NonZeroUsize::new(4).unwrap(),
+        histogram: None,
         source_cut: cut,
         prior: None,
     };
