@@ -116,7 +116,7 @@ impl OrderedSummary {
     }
 
     /// Add One Point Without Building a Summary for It.
-    fn push(&mut self, point: Point) {
+    pub fn push(&mut self, point: Point) {
         self.moments.push(point.value);
         let order = |point: &Point| (point.time_ns, point.position);
         if order(&point) < order(&self.first) {

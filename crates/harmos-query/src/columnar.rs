@@ -316,7 +316,8 @@ pub fn flatten(batch: &RecordBatch) -> Result<RecordBatch> {
     project.apply(batch, &mut || Ok(()))
 }
 
-/// Rebuild a Flattened Batch Into Its Nested Layout, Keeping Only the Layout Fields Whose Leaves the Batch Holds.
+/// Rebuild a Flattened Batch Into Its Nested Layout, Keeping Only the Layout Fields Whose Leaves, or Whole Structs, the
+/// Batch Holds.
 ///
 /// Flat columns carry no struct-level nulls, so a rebuilt struct is present wherever its row is.
 pub fn nest(flat: &RecordBatch, layout: &Schema) -> Result<RecordBatch> {
@@ -334,6 +335,8 @@ fn nested(flat: &RecordBatch, fields: &Fields, parent: &str) -> Result<(Vec<Fiel
     for field in fields {
         let name = if parent.is_empty() { field.name().clone() } else { format!("{parent}.{}", field.name()) };
         let column = match field.data_type() {
+            // A Whole Struct Selected as One Flat Column Keeps Its Own Shape.
+            DataType::Struct(_) if flat.column_by_name(&name).is_some() => flat.column_by_name(&name).cloned(),
             DataType::Struct(children) if children.is_empty() => {
                 Some(Arc::new(StructArray::new_empty_fields(flat.num_rows(), None)) as ArrayRef)
             }
@@ -755,5 +758,39 @@ mod tests {
         ] {
             assert_eq!(compare_bound(&value, bound).unwrap(), expected);
         }
+    }
+
+    #[test]
+    fn nest_keeps_selected_leaves_and_whole_struct_columns() {
+        let inner = Fields::from(vec![Field::new("x", DataType::Float64, true)]);
+        let layout = Schema::new(vec![
+            Field::new(
+                "meta",
+                DataType::Struct(Fields::from(vec![Field::new("id", DataType::Utf8, false), Field::new("n", DataType::Float64, false)])),
+                false,
+            ),
+            Field::new(
+                "payload",
+                DataType::Struct(Fields::from(vec![
+                    Field::new("a", DataType::Struct(inner.clone()), true),
+                    Field::new("b", DataType::Float64, true),
+                ])),
+                false,
+            ),
+        ]);
+        let a = StructArray::new(inner, vec![Arc::new(Float64Array::from(vec![1.0, 2.0])) as ArrayRef], Some(vec![true, false].into()));
+        let flat = RecordBatch::try_from_iter(vec![
+            ("meta.id", Arc::new(StringArray::from(vec!["p", "q"])) as ArrayRef),
+            ("payload.a", Arc::new(a.clone()) as ArrayRef),
+        ])
+        .unwrap();
+        let nested = nest(&flat, &layout).unwrap();
+        let names = nested.schema().fields().iter().map(|field| field.name().clone()).collect::<Vec<_>>();
+        assert_eq!(names, ["meta", "payload"]);
+        let payload = nested.column(1).as_any().downcast_ref::<StructArray>().unwrap();
+        assert_eq!(payload.num_columns(), 1);
+        assert_eq!(payload.column_by_name("a").unwrap().as_any().downcast_ref::<StructArray>().unwrap(), &a);
+        let meta = nested.column(0).as_any().downcast_ref::<StructArray>().unwrap();
+        assert_eq!((meta.num_columns(), meta.column_by_name("id").is_some()), (1, true));
     }
 }
