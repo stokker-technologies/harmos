@@ -404,13 +404,14 @@ fn placement_memory(placement: &Placement) -> usize {
             let mut bytes = managed.executable.capacity();
             bytes = bytes.saturating_add(managed.arguments.capacity().saturating_mul(mem::size_of::<OsString>()));
             bytes = bytes.saturating_add(
-                btree_map_memory::<OsString, OsString>(managed.environment.len()).saturating_sub(mem::size_of_val(&managed.environment)),
+                btree_map_memory::<OsString, Option<OsString>>(managed.environment.len())
+                    .saturating_sub(mem::size_of_val(&managed.environment)),
             );
             for argument in &managed.arguments {
                 bytes = bytes.saturating_add(argument.capacity());
             }
             for (name, value) in &managed.environment {
-                bytes = bytes.saturating_add(name.capacity()).saturating_add(value.capacity());
+                bytes = bytes.saturating_add(name.capacity()).saturating_add(value.as_ref().map_or(0, OsString::capacity));
             }
             bytes
         }

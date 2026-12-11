@@ -67,12 +67,14 @@ const READ_BYTES: usize = 4096;
 /* === Structs === */
 
 /// A Program, Arguments, Working Directory and Consumer-Owned Environment.
+///
+/// The child inherits the host's environment; a `Some` value sets a variable and `None` removes an inherited one.
 #[derive(Clone, Debug)]
 pub struct Managed {
     pub executable: PathBuf,
     pub arguments: Vec<OsString>,
     pub directory: Option<PathBuf>,
-    pub environment: BTreeMap<OsString, OsString>,
+    pub environment: BTreeMap<OsString, Option<OsString>>,
 }
 
 /// A Managed Plugin Started Outside the Plugin Manager, Such as a Development Server or a Bundle Inspection.
@@ -287,10 +289,15 @@ impl Process {
         if let Some(directory) = &placement.directory {
             command.current_dir(directory);
         }
+        for (name, value) in &placement.environment {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
         // The Launch Credential Follows the Placement's Environment, Which Cannot Replace It.
         command
             .args(&placement.arguments)
-            .envs(&placement.environment)
             .envs(launch.environment())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
