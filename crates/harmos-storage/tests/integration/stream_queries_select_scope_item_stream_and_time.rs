@@ -262,3 +262,87 @@ async fn stream_queries_select_scope_item_stream_position_and_time() {
     }
     fixture.finish().await;
 }
+
+#[derive(harmos_domain::Message, Clone)]
+struct Inner {
+    store: String,
+}
+
+#[derive(harmos_domain::Message, Clone)]
+struct Holder {
+    value: i64,
+    inner: Option<Inner>,
+}
+
+#[tokio::test]
+async fn stream_queries_read_rows_that_leave_a_nested_message_unset() {
+    // Rows Alternate Between a Set and an Unset Message of Required Fields
+    let fixture = Fixture::new(fixture::config()).await;
+    let key = SchemaKey {
+        id: Identifier::new("stream.holder").unwrap(),
+        ..schema()
+    };
+    let field = |name: &'static str, tag, kind, cardinality| Field {
+        name: name.into(),
+        tag,
+        kind,
+        cardinality,
+    };
+    let definition = Schema {
+        root: 0,
+        representations: Default::default(),
+        definitions: vec![
+            vec![
+                field("value", 1, Kind::I64, Cardinality::Required),
+                field("inner", 2, Kind::Message { definition: 1 }, Cardinality::Optional),
+            ],
+            vec![field("store", 1, Kind::String, Cardinality::Required)],
+        ],
+    };
+    fixture.storage.write_schema(key.clone(), definition).await.unwrap();
+    let rows = (0..ROWS)
+        .map(|value| StreamInput {
+            record: RecordInput {
+                schema: key.clone(),
+                scope: None,
+                item: Identifier::new("x").unwrap(),
+                source: None,
+                source_time: Some(time(value as u64)),
+                payload: Holder {
+                    value,
+                    inner: (value % 2 == 0).then(|| Inner { store: "s".into() }),
+                }
+                .encode(),
+            },
+            stream: Identifier::new("s").unwrap(),
+            sequence: value as u64,
+        })
+        .collect();
+    fixture.storage.append_samples(rows).await.unwrap();
+    fixture.storage.flush().await.unwrap();
+
+    // Whole Rows and a Projection of the Message Both Read Every Row
+    let selection = StreamSelection {
+        schema: key,
+        scope: None,
+        item: None,
+        stream: None,
+        source_start: None,
+        source_end: None,
+        after: 0,
+    };
+    let whole = read(&fixture, Source::Stream(selection.clone()), Vec::new()).await;
+    let values = whole.iter().flat_map(|batch| column(batch, &["payload", "value"])).collect::<Vec<_>>();
+    assert_eq!(values, (0..ROWS).collect::<Vec<_>>());
+    let project = Project {
+        fields: ["payload.inner", "payload.value"]
+            .into_iter()
+            .map(|name| Projection {
+                field: FieldPath::from(name),
+                name: name.into(),
+            })
+            .collect(),
+    };
+    let projected = read(&fixture, Source::Stream(selection), vec![Transform::Project(project)]).await;
+    assert_eq!(projected.iter().map(RecordBatch::num_rows).sum::<usize>(), ROWS as usize);
+}
