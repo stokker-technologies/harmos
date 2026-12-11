@@ -11,6 +11,7 @@
 
 /* === Modules === */
 
+mod call_ids;
 mod catalog;
 mod config;
 mod connection;
