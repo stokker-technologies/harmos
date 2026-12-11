@@ -21,7 +21,10 @@ use std::mem;
 
 // Third Party Imports
 use arrow_array::types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, UInt8Type, UInt16Type, UInt32Type};
-use arrow_array::{Array, ArrowPrimitiveType, Int64Array, PrimitiveArray, RecordBatch, TimestampNanosecondArray, UInt64Array};
+use arrow_array::{
+    Array, ArrayRef, ArrowPrimitiveType, Int64Array, PrimitiveArray, RecordBatch, StructArray, TimestampNanosecondArray, UInt64Array,
+};
+use arrow_buffer::NullBuffer;
 
 // Local Imports
 use super::{Grid, Number, Summary, Totals};
@@ -29,6 +32,7 @@ use crate::Result;
 use crate::transform::{FieldPathExecution, invalid};
 use harmos_domain::MemorySize;
 use harmos_domain::model::storage::StorageCursor;
+use harmos_domain::model::storage::query::transform::FieldPath;
 use harmos_domain::model::storage::query::transform::statistics::BucketSummary;
 
 /* === Constants === */
@@ -301,8 +305,7 @@ impl Buckets {
             return Err(invalid("supply non-null sample times and source positions"));
         }
         let positions = positions.values().as_ref();
-        let array = self.plan.value.array(batch)?.clone();
-        let nulls = array.logical_nulls();
+        let (array, nulls) = folded(&self.plan.value, batch)?;
         let valid = |row: usize| nulls.as_ref().is_none_or(|nulls| nulls.is_valid(row));
         let column = Column::of(array.as_ref())?;
         for row in 0..batch.num_rows() {
@@ -352,6 +355,15 @@ impl Buckets {
         self.plan.source_cut.sequence = self.plan.source_cut.sequence.max(other.plan.source_cut.sequence);
         self.last_position = self.last_position.max(other.last_position);
         self.compact(check)
+    }
+
+    /// Raise the Source Cut New Rows May Reach; a Continuation Taken Afterwards Covers Through It.
+    pub fn advance(&mut self, sequence: u64) -> Result<()> {
+        if sequence < self.plan.source_cut.sequence {
+            return Err(invalid("advance the bucket source cut monotonically"));
+        }
+        self.plan.source_cut.sequence = sequence;
+        Ok(())
     }
 
     pub fn continuation(&self) -> Result<Vec<u8>> {
@@ -450,6 +462,21 @@ impl<'a> Column<'a> {
 
 /* === Private Functions === */
 
+/// A Field's Array With the Validity of Every Enclosing Structure Folded In.
+fn folded<'a>(field: &FieldPath, batch: &'a RecordBatch) -> Result<(&'a ArrayRef, Option<NullBuffer>)> {
+    let mut names = field.fields.iter();
+    let first = names.next().ok_or_else(|| invalid("supply a nonempty query field path"))?;
+    let mut array = batch.column_by_name(first).ok_or_else(|| invalid("select a field present in the query schema"))?;
+    let mut nulls = array.logical_nulls();
+    for name in names {
+        let structure =
+            array.as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("traverse only struct fields in a query path"))?;
+        array = structure.column_by_name(name).ok_or_else(|| invalid("select a child present in the query schema"))?;
+        nulls = NullBuffer::union(nulls.as_ref(), array.logical_nulls().as_ref());
+    }
+    Ok((array, nulls))
+}
+
 fn ordinal_of(time_ns: i64, width_ns: u128) -> u64 {
     ((i128::from(time_ns) - i128::from(i64::MIN)) as u128 / width_ns) as u64
 }
@@ -458,7 +485,7 @@ fn ordinal_of(time_ns: i64, width_ns: u128) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Buckets, OrderedSummary, Point};
+    use super::{Buckets, Number, OrderedSummary, Point};
     use harmos_domain::Identifier;
     use harmos_domain::model::storage::query::transform::statistics::BucketSummary;
     use harmos_domain::model::storage::{StorageCursor, StoreHistory};
@@ -650,5 +677,41 @@ mod tests {
             }
             compare(&resumed, &direct);
         }
+    }
+
+    #[test]
+    fn batches_extend_like_rows_skipping_values_under_null_structures() {
+        use arrow_array::{ArrayRef, Int32Array, Int64Array, RecordBatch, StructArray, UInt64Array};
+        use arrow_buffer::NullBuffer;
+        use arrow_schema::{DataType, Field};
+        use std::sync::Arc;
+        let values = Int32Array::from(vec![Some(4), None, Some(-9), Some(7), Some(2)]);
+        let structure = StructArray::new(
+            vec![Field::new("x", DataType::Int32, true)].into(),
+            vec![Arc::new(values) as ArrayRef],
+            Some(NullBuffer::from(vec![true, true, true, false, true])),
+        );
+        let batch = RecordBatch::try_from_iter(vec![
+            ("t", Arc::new(Int64Array::from(vec![5, 1, 3, 2, 9])) as ArrayRef),
+            ("p", Arc::new(UInt64Array::from(vec![11, 12, 13, 14, 15])) as ArrayRef),
+            ("v", Arc::new(structure) as ArrayRef),
+        ])
+        .unwrap();
+        let mut plan = plan(4);
+        plan.value = "v.x".into();
+        let mut batched = Buckets::new(&plan, &mut || Ok(())).unwrap();
+        batched.extend(&batch, &mut || Ok(())).unwrap();
+        let mut rows = Buckets::new(&plan, &mut || Ok(())).unwrap();
+        for (time_ns, position, value) in [(5, 11, 4), (3, 13, -9), (9, 15, 2)] {
+            rows.push_value(time_ns, position, Number::Signed(value), &mut || Ok(())).unwrap();
+        }
+        compare(&batched, &rows);
+        assert_eq!(batched.totals().sum(), Some(crate::scalar::ScalarValue::Signed(-3)));
+        assert!(batched.extend(&batch, &mut || Ok(())).is_err(), "Rows Must Follow the Last Position");
+        let mut advanced = Buckets::new(&plan, &mut || Ok(())).unwrap();
+        advanced.advance(70).unwrap();
+        assert!(advanced.advance(69).is_err());
+        let bytes = batched.continuation().unwrap();
+        assert_eq!(Buckets::decode(&bytes).unwrap().totals().count(), 3);
     }
 }
