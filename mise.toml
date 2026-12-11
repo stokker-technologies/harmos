@@ -14,7 +14,7 @@ python = "3.15.2"
 rust = { version = "1.99.1", profile = "minimal" }
 
 # Package Managers
-uv = "0.13.6"
+uv = "0.13.7"
 pnpm = "12.11.2"
 
 # Rust Toolchain
