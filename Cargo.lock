@@ -1655,6 +1655,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "harmos-benches"
+version = "0.1.29"
+dependencies = [
+ "criterion",
+ "futures-core",
+ "harmos",
+ "harmos-domain",
+ "harmos-operations",
+ "harmos-protocol",
+ "harmos-runtime",
+ "harmos-storage",
+ "prost",
+ "prost-types",
+ "schematic-operations",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tonic",
+ "tracing",
+ "tracing-perfetto-file",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "harmos-cli"
 version = "0.1.29"
 dependencies = [

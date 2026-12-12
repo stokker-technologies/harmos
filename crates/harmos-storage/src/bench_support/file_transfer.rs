@@ -104,6 +104,20 @@ pub async fn run(carrier: &impl Carrier, chunk_bytes: NonZeroUsize) -> Result<[M
     Ok([upload, download])
 }
 
+/// Publish repeated runs of each transfer under its shared case name.
+pub fn report(runs: &[Measurement]) {
+    let mut cases = std::collections::BTreeMap::<String, Vec<&Measurement>>::new();
+    for run in runs {
+        cases.entry(format!("files.{}.{}.{}", run.carrier, run.transfer, run.direction)).or_default().push(run);
+    }
+    for (case, runs) in cases {
+        super::report::samples(&case, "time", "s", &runs.iter().map(|run| run.seconds).collect::<Vec<_>>());
+        super::report::samples(&case, "throughput", "bytes/s", &runs.iter().map(|run| run.bytes_per_second).collect::<Vec<_>>());
+        super::report::row(&case, "transferred", "bytes", runs[0].bytes as f64);
+        super::report::row(&case, "calls", "count", runs[0].calls as f64);
+    }
+}
+
 /* === Private Functions === */
 
 fn measurement(

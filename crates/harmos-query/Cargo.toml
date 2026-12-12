@@ -154,7 +154,7 @@ path = "tests/integration/main.rs"
 # === Bench Targets === #
 
 [[bench]]
-name = "integration-time-merge"
+name = "merge"
 path = "benches/merge/main.rs"
 harness = false
 

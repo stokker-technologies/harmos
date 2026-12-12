@@ -163,8 +163,12 @@ class ReleaseLayout(unittest.TestCase):
             coverage = report_root / "results-coverage-release-unix/rust/coverage.xml"
             coverage.parent.mkdir(parents=True)
             coverage.write_text('<coverage line-rate="0.75"/>')
-            measurements = reports.measurements([("read", 120.0, 100.0), ("first", 40.0, None)], "unit-rust", "a" * 40, 10)
-            policy.write_json(report_root / "results-bench-unit-rust/benchmarks-unit-rust.json", measurements)
+            rows = [
+                {"bench": "query", "case": "read", "metric": "time", "unit": "ns", "value": 120.0, "baseline": 100.0},
+                {"bench": "query", "case": "first", "metric": "time", "unit": "ns", "value": 40.0},
+            ]
+            measurements = reports.measurements(rows, "micro", "a" * 40, 10)
+            policy.write_json(report_root / "results-bench_micro/benchmarks-micro.json", measurements)
             junit = report_root / "results-test-unit-release-windows/junit.xml"
             junit.parent.mkdir(parents=True)
             junit.write_bytes(b"<testsuite tests='1' failures='1'/>")
@@ -250,7 +254,11 @@ class ReleaseLayout(unittest.TestCase):
                     self.assertTrue(current["body"].startswith(original_notes))
                     self.assertEqual(
                         json.loads(remote["benchmarks.json"]),
-                        {"benchmarks": sorted(measurements["benchmarks"], key=lambda row: (row["suite"], row["name"]))},
+                        {
+                            "schema": "benchmarks.v1",
+                            "version": "1.2.3",
+                            "benchmarks": sorted(measurements["benchmarks"], key=reports.identity),
+                        },
                     )
                     archive = zipfile.ZipFile(io.BytesIO(remote["harmos-reports-1.2.3.zip"]))
                     try:

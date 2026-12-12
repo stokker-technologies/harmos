@@ -82,24 +82,6 @@ def coverage(project: Path, cobertura: Path) -> list[str]:
     return [f"--cov={measured}", f"--cov-report=xml:{cobertura}"]
 
 
-def bench(project: Path, category: str, output: Path, arguments: Sequence[str]) -> list[str]:
-    suite = f"benchmarks/{category}"
-    if not (project / suite).is_dir():
-        raise policy.TestError(
-            f"missing Python benchmarks {project / suite}; Select an existing Python test or benchmark suite in its owning project"
-        )
-    return [
-        sys.executable,
-        "-m",
-        "pytest",
-        *STRICT,
-        "--benchmark-only",
-        f"--benchmark-json={output}",
-        suite,
-        *arguments,
-    ]
-
-
 # === Private Functions === #
 
 
