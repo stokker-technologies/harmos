@@ -216,6 +216,41 @@ jobs:
     concurrency:
       group: release-pypi-publication
       cancel-in-progress: false
+  publish_nuget:
+    # NuGet Trusted Publishing Matches the Workflow File and Environment, Like PyPI.
+    name: Release / Publish / NuGet
+    needs: [validated, publish]
+    if: always() && needs.validated.result == 'success' && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: package-${{ needs.validated.outputs.review_profile }}-csharp-any
+        path: packages
+        run-id: ${{ needs.validated.outputs.review_run }}
+        github-token: ${{ github.token }}
+    - name: Check the Package Version
+      run: |
+        expected="packages/Harmos.${GITHUB_REF_NAME#v}.nupkg"
+        test -f "$expected" || { ls packages; echo "Missing $expected"; exit 1; }
+    - name: Sign In to NuGet
+      id: nuget
+      uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+      with:
+        user: riccardostokker
+    - name: Publish C# SDK
+      run: dotnet nuget push "packages/Harmos.${GITHUB_REF_NAME#v}.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+      env:
+        NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
+    concurrency:
+      group: release-nuget-publication
+      cancel-in-progress: false
   validated:
     name: Release / Review
     runs-on: ubuntu-24.04
