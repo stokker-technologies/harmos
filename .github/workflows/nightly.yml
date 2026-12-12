@@ -128,89 +128,69 @@ jobs:
     - freshness
     - impact
     if: needs.freshness.outputs.build == 'true'
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-check.yml
     with:
-      channel: nightly
-      selection: check
       check-matrix: ${{ needs.impact.outputs.check_matrix }}
       profile: release
   build_product:
     needs:
     - freshness
     if: needs.freshness.outputs.build == 'true'
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-build-product.yml
     with:
-      channel: nightly
-      selection: build_product
       profile: release
   build_tests:
     needs:
     - freshness
     if: needs.freshness.outputs.build == 'true'
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-build-tests.yml
     with:
-      channel: nightly
-      selection: build_tests
       profile: release
   build_bench:
     needs:
     - freshness
     if: needs.freshness.outputs.build == 'true'
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-build-bench.yml
     with:
-      channel: nightly
-      selection: build_bench
       profile: release
   check_generated:
     needs:
     - build_product
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-check-product.yml
     with:
-      channel: nightly
-      selection: check_product
       profile: release
   prepare_test_fixtures:
     needs:
     - build_product
     - build_tests
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-build-fixtures.yml
     with:
-      channel: nightly
-      selection: prepare_test_fixtures
       profile: release
   test_unit:
     needs:
     - build_tests
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-test-unit.yml
     with:
-      channel: nightly
-      selection: test_unit
       profile: release
   test:
     needs:
     - prepare_test_fixtures
     - impact
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-test.yml
     with:
-      channel: nightly
-      selection: test
       test-matrix: ${{ needs.impact.outputs.test_matrix }}
       profile: release
   coverage:
     needs:
     - prepare_test_fixtures
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-coverage.yml
     with:
-      channel: nightly
-      selection: coverage
       profile: release
   bench:
     needs:
     - build_bench
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-bench.yml
     with:
-      channel: nightly
-      selection: bench
       profile: release
   bench_storage:
     needs: [freshness]
@@ -249,10 +229,8 @@ jobs:
   package:
     needs:
     - build_product
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-package.yml
     with:
-      channel: nightly
-      selection: package_rust
       profile: release
   rehearsal:
     # Advisory: Nightly Publication Never Needs This Job.
