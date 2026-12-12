@@ -34,6 +34,7 @@ use tokio::{
 };
 
 // Local Imports
+use super::call_ids::CallIds;
 use super::scoped::{ObserverReport, ObserverReports};
 use super::{Activation, Error, PlacementSettings, model};
 use crate::operations::Manager;
@@ -804,7 +805,7 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
     } = demand;
     let stream = lease.stream().definition().id().to_owned();
     let input = Arc::new(sync::Mutex::new(input));
-    let seen = Arc::new(Mutex::new(BTreeSet::new()));
+    let seen = Arc::new(Mutex::new(CallIds::default()));
     let mut ingested_through = None;
     let mut ingested_members = BTreeMap::new();
     // A Scoped Interval Demand Joins Its Unit's Window Schedule; Its Windows' Call Trees Are Marked.

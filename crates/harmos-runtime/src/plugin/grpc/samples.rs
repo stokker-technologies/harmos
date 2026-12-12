@@ -30,6 +30,7 @@ use tokio::sync::{self, mpsc};
 use tonic::{Status, Streaming};
 
 // Local Imports
+use super::call_ids::CallIds;
 use super::{
     CallingPlugin, Error,
     invoke::{ChildReplies, failure, watch_child},
@@ -64,7 +65,7 @@ pub(crate) struct Request {
     pub(super) input: Arc<sync::Mutex<Streaming<InstanceSamplesResponse>>>,
     pub(super) output: mpsc::Sender<InstanceSamplesRequest>,
     pub(super) caller: Arc<CallingPlugin>,
-    pub(super) seen: Arc<Mutex<BTreeSet<u64>>>,
+    pub(super) seen: Arc<Mutex<CallIds>>,
     pub(super) window: plugin::Window,
     pub(super) collection: BTreeSet<String>,
     pub(super) lease: Arc<StreamWriter>,
@@ -130,7 +131,7 @@ async fn run(context: &ExecutionContext, host: &HostContext, request: Request) -
     let mut children = FuturesUnordered::<Child>::new();
     let mut controls = Children(BTreeMap::new());
     let mut cancelled = BTreeSet::new();
-    let mut ended = BTreeSet::new();
+    let mut ended = CallIds::default();
     let mut input = request.input.lock().await;
     let output = ChildReplies::Samples(request.output.clone());
     let granted = request.window.count;

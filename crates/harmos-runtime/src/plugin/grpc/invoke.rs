@@ -42,6 +42,7 @@ use tokio::{
 };
 
 // Local Imports
+use super::call_ids::CallIds;
 use super::{Activation, connection::Connection};
 use crate::{
     Error, Refusal, Scope, clock,
@@ -230,8 +231,8 @@ async fn invoke(binding: &Binding, payload: Vec<u8>, context: &ExecutionContext,
         let mut input = client.invoke(input).await.map_err(CallError::Transport)?.into_inner();
         let mut children = FuturesUnordered::<BoxFuture<'static, (u64, String, crate::Result<Vec<u8>>)>>::new();
         let mut controls = BTreeMap::new();
-        let mut seen = BTreeSet::new();
-        let mut ended = BTreeSet::new();
+        let mut seen = CallIds::default();
+        let mut ended = CallIds::default();
         let mut cancelled = false;
         let wind_down = host.borrow().context().get::<WindDown>().cloned().unwrap_or_default();
         let mut winding_down = false;
