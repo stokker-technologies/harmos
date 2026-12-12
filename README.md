@@ -2,13 +2,14 @@
 
 [![Release](https://img.shields.io/github/v/release/stokker-technologies/harmos)](https://github.com/stokker-technologies/harmos/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/stokker-technologies/harmos/ci.yml?branch=dev&label=CI)](https://github.com/stokker-technologies/harmos/actions/workflows/ci.yml)
-[![CI / Nightly](https://img.shields.io/github/actions/workflow/status/stokker-technologies/harmos/nightly.yml?branch=dev&label=CI%20%2F%20Nightly)](https://github.com/stokker-technologies/harmos/actions/workflows/nightly.yml)
+[![Nightly](https://img.shields.io/github/actions/workflow/status/stokker-technologies/harmos/nightly.yml?branch=dev&label=Nightly)](https://github.com/stokker-technologies/harmos/actions/workflows/nightly.yml)
 [![crates.io](https://img.shields.io/crates/v/harmos)](https://crates.io/crates/harmos)
+[![PyPI](https://img.shields.io/pypi/v/harmos-sdk)](https://pypi.org/project/harmos-sdk/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 <img src="https://stokkertechnologies.ch/logo.svg" height="256" alt="Stokker Technologies Mark">
 
-[Website](https://github.com/stokker-technologies/harmos) · [Getting Started](#quick-start) · [Tutorials](docs/schematic.md) · [Examples](docs/examples.md) · [Documentation](docs/index.md)
+[Install](#install) · [Quick Start](#quick-start) · [SDKs](#sdks) · [Examples](docs/examples.md) · [Documentation](docs/index.md) · [Releases](https://github.com/stokker-technologies/harmos/releases)
 
 **Build stateful Rust applications with history, live data and plugins.**
 
@@ -55,81 +56,67 @@ Your application defines each change; Harmos manages its accepted history.
 - **gRPC Interfaces** [`grpc`]: Declare product wrappers over native operations and generate product client contracts.
 - **Simulation** [`simulation`]: Exercise supported workflows with repeatable seeds.
 
-Plugin setting declarations carry their type in the default value's discriminator and
-support inclusive bounds, allowed choices and required values. The host owns declaration validation and validates settings at admission. Saving invalid settings
-returns an actionable InvalidArgument error naming the setting. Observer sampling demand
-is acknowledged separately from the sample carrier: start and stop hooks acquire and
-release resources on the first and last demand, and run again for the next sampling period.
-Rust and C++ expose `on_start` / `on_stop`, Python uses observer decorator arguments of
-the same names, and C# uses `onStart` / `onStop` registration arguments.
+## Install
 
-Hosts supply current capture identities with `runtime.streams.capture_resolver`, which
-receives a stream ID and optional opaque scope and returns execution IDs. Each observer
-window snapshots the sorted unique IDs; its child calls inherit the same snapshot.
-Observer contexts expose `capturing_executions` in Rust, Python and C++, and
-`CapturingExecutions` in C#. An absent capture resolver yields an empty list.
+Harmos is a set of Rust libraries with SDKs for plugins in other languages. Add
+the parts your application needs:
 
-## Interfaces
+| Use | Package | Install |
+| --- | --- | --- |
+| Host application | [`harmos-runtime`](https://crates.io/crates/harmos-runtime) | `cargo add harmos-runtime` |
+| Rust plugin or client | [`harmos`](https://crates.io/crates/harmos) | `cargo add harmos` |
+| Python plugin | [`harmos-sdk`](https://pypi.org/project/harmos-sdk/) | `uv add harmos-sdk` |
+| C# and C++ plugins | `Harmos`, `Harmos::Cpp` | Not published yet; build from a checkout |
 
-### CLI
+Runtime features such as `plugin-guest` and `simulation` are listed in the
+[product guide](docs/index.md#cargo-features).
 
-The Schematic example supplies a runnable application CLI that demonstrates plugin routing,
-history and recovery without a graphical editor.
+### Command-Line Tool
 
-#### Examples
+The `harmos` command exports the protocol, checks product contracts and generates
+SDK bindings. Install a tagged version with [mise](https://mise.jdx.dev) by adding
+it to your project's `mise.toml`:
 
-After building the example, choose its native sidecar or WebAssembly guest:
+```toml
+[tools]
+"cargo:https://github.com/stokker-technologies/harmos" = { version = "tag:v0.1.29", crate = "harmos-cli", bin = "harmos" }
+```
 
 ```sh
-target/build/dev/linux-x86_64/bin/schematic-cli
-target/build/dev/linux-x86_64/bin/schematic-cli --guest
+mise install
+harmos --help
 ```
 
-The native and guest walkthroughs run end to end, including library-stored typed
-settings through their plugin entries; see [Schematic](docs/schematic.md).
+## Quick Start
 
-### Python
+The Schematic editor example runs the whole workflow in a terminal: it edits a
+diagram through host transactions, asks a plugin to validate and route it, undoes
+and redoes changes, then saves and reopens the document.
 
-Install `harmos-sdk` (import `harmos`) for plugin carrier helpers. Products own their author-facing SDKs and generated clients.
-Applications generate their own protobuf messages and own connection and authentication.
-
-gRPC plugin contexts call operations by identifier with a JSON object. The host resolves the
-served Protobuf contract and rejects unknown fields. Replies use Protobuf field names
-(snake_case), include default-valued fields and represent absent optional fields as null.
-Requests and replies are JSON objects; a message with a scalar JSON mapping uses
-`{"value": ...}` instead of a scalar root.
-The same invocation owns admission, retries, cancellation and deadlines:
-
-```python
-reply = await ctx.operation("example.radio.set", {"radio": "wifi", "state": "off"})
+```sh
+git clone https://github.com/stokker-technologies/harmos.git
+cd harmos/examples/schematic
+cargo build -p schematic-sidecar
+cargo run -p schematic-cli
 ```
 
-Python has one public generic operation call. Typed host resources remain available through
-`ctx.host`; `ctx.now()` and `ctx.sleep()` delegate to its generated `ctx.host.time` resource.
-Rust keeps typed request values and accepts `ctx.operation(harmos::untyped(id, payload))`
-for `serde_json::Value` replies. C# offers `ctx.Operation(id, payload)` returning `JsonNode`
-alongside typed declarations; the invocation's identifier is `OperationId`.
-C++ offers `ctx.operation(id, harmos::json(text))` with Protobuf `Struct` objects.
-All four SDKs take and return JSON objects for identifier-based calls.
-Typed and identifier-based calls share `operation` in Rust and C++, `Operation` in C#,
-and `operation` in Python. Rust accepts either a typed request or `untyped(id, payload)`.
+It ends with `Reopened: 2 symbols, 1 net, 3 route points`. Read the
+[walkthrough](examples/schematic/cli/src/walkthrough.rs) alongside the output, and
+see [Schematic](docs/schematic.md) for the WebAssembly guest variant.
 
-Operation failures expose kind, code, message, action, operation and retry evidence
-(`retryable`, `attempts`, `max_attempts`, `next_after_s`). Rust returns `Err(Error)`;
-Python raises `OperationError`, C# throws `OperationException`, and C++20 throws
-`harmos::OperationError`. Plugins can register one failure mapper; an unmapped
-handler error becomes Permanent and retains the exception text and handler identity.
-Native and WebAssembly Rust handlers share the same failure mapper and protobuf failure carrier.
-Rust handlers preserve arbitrary application errors with `Error::other(error)`;
-the plugin's mapper receives the original error for downcasting.
+## SDKs
 
+| Language | Guide | Examples |
+| --- | --- | --- |
+| Rust | [Rust SDK](docs/sdks/rust.md) | [plugin](sdk/rust/examples/plugin.rs) |
+| Python | [Python SDK](docs/sdks/python.md) | [client](sdk/python/examples/client.py), [plugin](sdk/python/examples/plugin.py) |
+| C# | [C# SDK](docs/sdks/csharp.md) | [plugin](sdk/csharp/examples/Plugin/Program.cs) |
+| C++ | [C++ SDK](docs/sdks/cpp.md) | [plugin](sdk/cpp/examples/plugin/) |
 
-#### Examples
-
-The [Python SDK Guide](docs/sdks/python.md) covers typed clients, product roots and
-the runnable [client](sdk/python/examples/client.py) and
-[plugin](sdk/python/examples/plugin.py) examples. Keep generated clients matched
-to the application revision that produced them.
+Products own their author-facing SDKs and generated clients. Harmos supplies the
+plugin carriers, shared messages and connection helpers those SDKs build on, and
+each SDK includes an importable fixture for
+[layered SDK conformance](docs/project/tooling.md#conformance-for-a-layered-sdk).
 
 ### Rust
 
@@ -177,8 +164,6 @@ for those ranged reads without copying it into library persistence.
 Structured operation and storage tracing supports performance investigation;
 applications control collection. See [Performance](docs/index.md#performance).
 
-#### Examples
-
 The [Schematic walkthrough](examples/schematic/cli/src/walkthrough.rs) covers
 editing, plugin validation, undo/redo and save/reopen. Its
 [document Save/Open](examples/schematic/app/src/document.rs) shows application-owned serialization,
@@ -186,6 +171,12 @@ while its runtime stories use the public memory adapter.
 Its native plugin serves unary advice over gRPC; analysis and transfer streams run
 in the host. The guest uses SDK builders with `harmos/wasm` and exposes unary transfer endpoints under its `benchmark` feature
 for the [performance suites](docs/index.md#performance).
+
+### Python
+
+Install `harmos-sdk` (import `harmos`) for plugin carrier helpers. Applications
+generate their own protobuf messages and own connection and authentication. Keep
+generated clients matched to the application revision that produced them.
 
 ### C++
 
@@ -198,40 +189,53 @@ responses. Products generate their own client roots and keep wire packages inter
 Harmos retains the carrier and connection helpers used by those SDKs.
 See [SDK Call Contracts](docs/project/architecture.md#sdk-call-contracts).
 
-#### Examples
+## Plugin Contracts
 
-Build the SDK and run its plugin against the reference host:
+gRPC plugin contexts call operations by identifier with a JSON object. The host resolves the
+served Protobuf contract and rejects unknown fields. Replies use Protobuf field names
+(snake_case), include default-valued fields and represent absent optional fields as null.
+Requests and replies are JSON objects; a message with a scalar JSON mapping uses
+`{"value": ...}` instead of a scalar root.
+The same invocation owns admission, retries, cancellation and deadlines:
 
-```sh
-mise run build -- --language cpp
-mise run build -- --package harmos-conformance
-mise run test -- --language cpp
+```python
+reply = await ctx.operation("example.radio.set", {"radio": "wifi", "state": "off"})
 ```
 
-These opt-in tasks require a C++20 compiler and CMake; ordinary Rust builds do not.
+Python has one public generic operation call. Typed host resources remain available through
+`ctx.host`; `ctx.now()` and `ctx.sleep()` delegate to its generated `ctx.host.time` resource.
+Rust keeps typed request values and accepts `ctx.operation(harmos::untyped(id, payload))`
+for `serde_json::Value` replies. C# offers `ctx.Operation(id, payload)` returning `JsonNode`
+alongside typed declarations; the invocation's identifier is `OperationId`.
+C++ offers `ctx.operation(id, harmos::json(text))` with Protobuf `Struct` objects.
+All four SDKs take and return JSON objects for identifier-based calls.
+Typed and identifier-based calls share `operation` in Rust and C++, `Operation` in C#,
+and `operation` in Python. Rust accepts either a typed request or `untyped(id, payload)`.
 
-## Quick Start
+Operation failures expose kind, code, message, action, operation and retry evidence
+(`retryable`, `attempts`, `max_attempts`, `next_after_s`). Rust returns `Err(Error)`;
+Python raises `OperationError`, C# throws `OperationException`, and C++20 throws
+`harmos::OperationError`. Plugins can register one failure mapper; an unmapped
+handler error becomes Permanent and retains the exception text and handler identity.
+Native and WebAssembly Rust handlers share the same failure mapper and protobuf failure carrier.
+Rust handlers preserve arbitrary application errors with `Error::other(error)`;
+the plugin's mapper receives the original error for downcasting.
 
-Try the Schematic application with the repository's pinned tools:
+Plugin setting declarations carry their type in the default value's discriminator and
+support inclusive bounds, allowed choices and required values. The host owns declaration validation and validates settings at admission. Saving invalid settings
+returns an actionable InvalidArgument error naming the setting. Observer sampling demand
+is acknowledged separately from the sample carrier: start and stop hooks acquire and
+release resources on the first and last demand, and run again for the next sampling period.
+Rust and C++ expose `on_start` / `on_stop`, Python uses observer decorator arguments of
+the same names, and C# uses `onStart` / `onStop` registration arguments.
 
-```sh
-git clone https://github.com/stokker-technologies/harmos.git
-cd harmos
-mise trust
-mise install --locked
-mise run prepare:tools
-mise run build
-target/build/dev/linux-x86_64/bin/schematic-cli
-```
+Hosts supply current capture identities with `runtime.streams.capture_resolver`, which
+receives a stream ID and optional opaque scope and returns execution IDs. Each observer
+window snapshots the sorted unique IDs; its child calls inherit the same snapshot.
+Observer contexts expose `capturing_executions` in Rust, Python and C++, and
+`CapturingExecutions` in C#. An absent capture resolver yields an empty list.
 
-On Windows, run the corresponding executable under
-`target/build/dev/windows-x86_64/bin/`. For library integration, select a
-[published Harmos version](https://crates.io/crates/harmos) and the
-[SDK](sdk/rust/Cargo.toml) or [runtime features](crates/harmos-runtime/Cargo.toml) your application needs.
-
-The conformance tool package lives in `tools/conformance`; build and generation tooling
-lives in `tools/packaging`, outside the core libraries.
-Every SDK includes an importable fixture for [layered SDK conformance](docs/project/tooling.md#conformance-for-a-layered-sdk).
+## Releases and Compatibility
 
 [Releases](https://github.com/stokker-technologies/harmos/releases) attach
 `harmos-proto-<version>.zip`, one `harmos-conformance-<version>-<platform>.zip|tar.gz`
@@ -259,10 +263,34 @@ and result types are exported under `harmos_runtime::facade::storage`.
 ## Contributing
 
 Focused fixes, API feedback and useful examples are welcome. Read
-[Contributing](docs/CONTRIBUTING.md) for setup, validation and pull requests.
-Read [Architecture](docs/project/architecture.md) before proposing architecture or public API changes.
-Run targeted tasks locally; hosted CI and Nightly provide full validation.
-Tool configuration lives in `tools/config/`; see [Repository Tooling](docs/project/tooling.md).
+[Contributing](docs/CONTRIBUTING.md) for setup, validation and pull requests, and
+[Architecture](docs/project/architecture.md) before proposing architecture or
+public API changes.
+
+Harmos is built with the tools pinned in [`mise.toml`](mise.toml):
+
+```sh
+git clone https://github.com/stokker-technologies/harmos.git
+cd harmos
+mise trust
+mise install --locked
+mise run prepare
+mise run build
+```
+
+`mise tasks` lists every task. Run targeted tasks locally; hosted CI and Nightly
+provide full validation. The C++ SDK tasks are opt-in and need a C++20 compiler
+and CMake:
+
+```sh
+mise run build -- --language cpp
+mise run build -- --package harmos-conformance
+mise run test -- --language cpp
+```
+
+The conformance tool lives in `tools/conformance`, build and generation tooling in
+`tools/packaging` and tool configuration in `tools/config/`; see
+[Repository Tooling](docs/project/tooling.md).
 
 ## About
 
