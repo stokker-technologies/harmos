@@ -12,7 +12,7 @@
 /* === Modules === */
 
 mod plugin;
-#[path = "../../tests/support/mod.rs"]
+#[path = "../../crates/harmos-runtime/tests/support/mod.rs"]
 mod support;
 
 /* === Re-Exports === */

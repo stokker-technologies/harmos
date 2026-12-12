@@ -7,7 +7,7 @@
  * ***
  */
 
-// Measure 128 Streams in 100 ms Columnar Windows Through Durable Completion.
+//! 128 streams at 1 kHz in 100 ms columnar windows, from IPC decode through durable completion.
 
 /* === Modules === */
 
@@ -16,25 +16,25 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{
-    collections::BTreeMap,
-    num::{NonZeroU32, NonZeroUsize},
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc, time::Instant};
 
 // Third Party Imports
 use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray, StructArray, UInt64Array};
 use arrow_schema::{self, DataType};
-use tokio::{sync::Mutex, task::JoinHandle};
 
 // Local Imports
+use super::report;
+use crate::writes::{self, DecodedBatch};
+use crate::{Identifier, MutationId, PayloadEncoding, SchemaKey, StorageManager};
 use harmos_domain::schema::{Cardinality, graph};
 use harmos_query::{arrow::ArrowBatch, source};
-use harmos_storage::writes::DecodedBatch;
-use harmos_storage::*;
 
 /* === Constants === */
+
+pub const CASE: &str = "append.128_streams_1khz";
+const STREAMS: u64 = 128;
+const WINDOWS: u64 = 10;
+const ROWS: u64 = 100;
 
 /* === Macros === */
 
@@ -42,74 +42,16 @@ use harmos_storage::*;
 
 /* === Structs === */
 
-struct Task(Mutex<Option<JoinHandle<Result<()>>>>);
-
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
 
-impl WorkerOwner for Task {
-    fn stop(&self) -> StorageFuture<'_, ()> {
-        Box::pin(async move {
-            if let Some(task) = self.0.lock().await.take() {
-                task.await.map_err(|source| Error::OperationFailed {
-                    operation: "join columnar benchmark worker".into(),
-                    source: Arc::new(source),
-                })??;
-            }
-            Ok(())
-        })
-    }
-}
-
 /* === Public Functions === */
 
-/* === Private Functions === */
-
-fn main() {
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    runtime.block_on(run());
-}
-
-async fn run() {
-    // Open the Reference Backend.
-    let settings = StorageSettings {
-        transfer: Default::default(),
-        policy: Default::default(),
-        filesystem: StorageFilesystemSettings {
-            poll_interval: Duration::from_millis(100),
-            max_entries: nz(100_000),
-            event_capacity: nz(1024),
-        },
-        request: StorageRequestSettings {
-            max_file_productions: nz(256),
-            max_mutation_receipts: nz(2048),
-            max_pending_queries: nz(64),
-            max_active_queries: nz(4),
-            max_pending_write_batches: nz(256),
-            max_active_file_operations: nz(1),
-            max_pending_write_bytes: nz(16 * 1024 * 1024),
-        },
-        response: StorageResponseSettings {
-            batch_rows: nz(1024),
-            batch_bytes: nz(64 * 1024),
-        },
-    };
-    let backends = StorageBackends::in_memory(ObjectCatalog::new(), execution::Execution::default()).unwrap();
-    let storage = StorageManager::new(backends, settings).unwrap();
-    storage
-        .start_with(Arc::new(()), |mut worker| {
-            let task = tokio::spawn(async move {
-                worker.run().await?;
-                worker.cleanup().await
-            });
-            Ok(Box::new(Task(Mutex::new(Some(task)))))
-        })
-        .await
-        .unwrap();
-
+/// Run once on a started, empty manager. Batch preparation is untimed.
+pub async fn run(storage: &StorageManager) {
     // Register the Sample Schema.
     let key = SchemaKey {
         id: Identifier::new("sample").unwrap(),
@@ -134,31 +76,31 @@ async fn run() {
     // Prepare One Columnar IPC Batch per Stream Window, Without Row Payloads.
     let payload = StructArray::try_new(
         source::payload_fields(&schema.schema).unwrap(),
-        vec![Arc::new(Float64Array::from_iter_values((0..100).map(|row| row as f64)))],
+        vec![Arc::new(Float64Array::from_iter_values((0..ROWS).map(|row| row as f64)))],
         None,
     )
     .unwrap();
     let mut batches = Vec::new();
     let window = storage.mutation_window().unwrap().id;
-    for index in 0..10 {
-        for stream in 0..128 {
+    for index in 0..WINDOWS {
+        for stream in 0..STREAMS {
             let destination = Identifier::new(format!("stream.{stream}")).unwrap();
             let metadata = StructArray::from(vec![
                 (
                     Arc::new(arrow_schema::Field::new("item", DataType::Utf8, false)),
-                    Arc::new(StringArray::from(vec!["execution"; 100])) as ArrayRef,
+                    Arc::new(StringArray::from(vec!["execution"; ROWS as usize])) as ArrayRef,
                 ),
                 (
                     Arc::new(arrow_schema::Field::new("scope", DataType::Utf8, false)),
-                    Arc::new(StringArray::from(vec![scope.as_str(); 100])) as ArrayRef,
+                    Arc::new(StringArray::from(vec![scope.as_str(); ROWS as usize])) as ArrayRef,
                 ),
                 (
                     Arc::new(arrow_schema::Field::new("stream", DataType::Utf8, false)),
-                    Arc::new(StringArray::from(vec![destination.as_str(); 100])) as ArrayRef,
+                    Arc::new(StringArray::from(vec![destination.as_str(); ROWS as usize])) as ArrayRef,
                 ),
                 (
                     Arc::new(arrow_schema::Field::new("sequence", DataType::UInt64, false)),
-                    Arc::new(UInt64Array::from_iter_values((index * 100 + 1)..=(index * 100 + 100))) as ArrayRef,
+                    Arc::new(UInt64Array::from_iter_values((index * ROWS + 1)..=(index * ROWS + ROWS))) as ArrayRef,
                 ),
             ]);
             let batch = RecordBatch::try_from_iter(vec![
@@ -181,7 +123,6 @@ async fn run() {
         }
     }
 
-    // Measure IPC Decode, Admission, Fingerprinting and Durable Backend Completion.
     let started = Instant::now();
     for (mutation, batch) in batches {
         let batch = DecodedBatch::of(batch).unwrap();
@@ -189,18 +130,10 @@ async fn run() {
     }
     storage.flush().await.unwrap();
     let seconds = started.elapsed().as_secs_f64();
-    println!(
-        "STORAGE_COLUMNAR_APPEND {}",
-        serde_json::json!({
-            "backend": "memory", "streams": 128, "stream_hz": 1000, "window_ms": 100, "batches": 1280,
-            "samples": 128000, "seconds": seconds, "samples_per_second": 128000.0 / seconds,
-        })
-    );
-    storage.close().await.unwrap();
+    report::row(CASE, "time", "s", seconds);
+    report::row(CASE, "throughput", "samples/s", (STREAMS * WINDOWS * ROWS) as f64 / seconds);
 }
 
-fn nz(value: usize) -> NonZeroUsize {
-    NonZeroUsize::new(value).unwrap()
-}
+/* === Private Functions === */
 
 /* === Tests === */

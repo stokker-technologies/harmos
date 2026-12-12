@@ -13,8 +13,10 @@
 /* === Modules === */
 
 mod allocations;
+pub mod append;
 pub mod durable_lag;
 pub mod file_transfer;
+pub mod report;
 pub mod workload;
 
 /* === Re-Exports === */
@@ -31,7 +33,6 @@ use std::{
 
 // Third Party Imports
 use arrow_array::{BinaryArray, Float64Array, RecordBatch, UInt64Array};
-use serde::Serialize;
 
 // Local Imports
 use crate::query::columnar::list_column_rows;
@@ -54,15 +55,6 @@ use workload::{CHUNK_ROWS, CONTENTION_ROUNDS, SAMPLES, WINDOW_ROWS, WRITERS, Wor
 /* === Type Aliases === */
 
 /* === Structs === */
-
-#[derive(Clone, Serialize)]
-pub struct Measurement {
-    pub name: String,
-    pub seconds: f64,
-    pub allocations: u64,
-    pub allocated_bytes: u64,
-    pub peak_heap_bytes: u64,
-}
 
 pub struct Completed {
     pub replay: ObjectExchange,
@@ -93,8 +85,8 @@ pub fn run_with_reopen(
 ) {
     let mut owner = Some(open());
     let completed = run(runtime, owner.as_deref().unwrap(), workload);
-    measure("storage.stop.2m", 1, || drop(owner.take()));
-    let backend = measure("storage.restart.2m", 1, open);
+    measure("stop.2m", 1, || drop(owner.take()));
+    let backend = measure("restart.2m", 1, open);
     verify_reopened(runtime, backend.as_ref(), workload, &completed);
 }
 
@@ -109,7 +101,7 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
         .step_by(CHUNK_ROWS)
         .map(|first| workload.records(first, (first + CHUNK_ROWS).min(workload.rows)))
         .collect::<Vec<_>>();
-    measure("storage.ingest.2m", 1, || {
+    measure("ingest.2m", 1, || {
         runtime.block_on(async {
             for batch in &batches {
                 backend.append_records(batch.clone()).await.unwrap();
@@ -123,24 +115,21 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
 
     // Read Cold-Owner And Warm Pages.
     for (name, offset, limit) in [
-        ("storage.scan.read.2m", 0, workload.rows),
-        ("storage.window.read.2m", workload.rows / 3, WINDOW_ROWS),
-        ("storage.window.next.2m", workload.rows / 3 + WINDOW_ROWS, WINDOW_ROWS),
+        ("scan.read.2m", 0, workload.rows),
+        ("window.read.2m", workload.rows / 3, WINDOW_ROWS),
+        ("window.next.2m", workload.rows / 3 + WINDOW_ROWS, WINDOW_ROWS),
     ] {
         let read = workload.scan(offset);
         let result = measure(&format!("{name}.first"), 1, || scan(runtime, backend, &snapshot, &read, limit));
         verify_scan(workload, offset, limit, &result);
-        println!(
-            "STORAGE_COUNTER {}",
-            serde_json::json!({"name": name, "bytes_read": result.bytes_read, "rows": result.rows,
-            "payload_rows": result.payload_rows})
-        );
+        report::row(name, "read", "bytes", result.bytes_read as f64);
+        report::row(name, "payload", "rows", result.payload_rows as f64);
         let result = measure(name, SAMPLES, || scan(runtime, backend, &snapshot, &read, limit));
         verify_scan(workload, offset, limit, &result);
     }
 
     // Filter By Time Across The Whole History, Then Add A Numeric Predicate.
-    for (name, numeric) in [("storage.window.time.2m", false), ("storage.window.numeric.2m", true)] {
+    for (name, numeric) in [("window.time.2m", false), ("window.numeric.2m", true)] {
         let mut read = workload.scan(0);
         let lower_ns = sample(workload.rows / 3).time_ns;
         let upper_ns = sample(workload.rows / 3 + WINDOW_ROWS).time_ns;
@@ -168,13 +157,9 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
         let after = runtime.block_on(backend.get_work()).unwrap();
         assert_eq!(result.rows, expected.len());
         assert_eq!(result.sum, expected.iter().map(|value| value.value).sum::<f64>());
-        println!(
-            "STORAGE_COUNTER {}",
-            serde_json::json!({
-                "name": name, "bytes_read": result.bytes_read, "rows": result.rows,
-                "payload_rows": result.payload_rows, "source_rows": after.source_rows - before.source_rows,
-            })
-        );
+        report::row(name, "read", "bytes", result.bytes_read as f64);
+        report::row(name, "payload", "rows", result.payload_rows as f64);
+        report::row(name, "source", "rows", (after.source_rows - before.source_rows) as f64);
         report_work(name, before, after);
         let result = measure(name, SAMPLES, || scan(runtime, backend, &snapshot, &read, workload.rows));
         assert_eq!(result.rows, expected.len());
@@ -188,7 +173,7 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
         .and_then(|outcome| outcome.into_result(crate::DefinitionKind::Projection))
         .unwrap();
     let cancel = Cancellation::default();
-    measure("storage.projection.advance.2m", 1, || {
+    measure("projection.advance.2m", 1, || {
         runtime.block_on(advance_projection(backend, &snapshot, &definition.name, None, workload.work(), &cancel)).unwrap()
     });
     assert_eq!(
@@ -203,10 +188,10 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
         limits: workload.page(),
         work: workload.work(),
     };
-    let page = measure("storage.projection.read.2m", SAMPLES, || runtime.block_on(backend.list_projection_rows(&read)).unwrap());
+    let page = measure("projection.read.2m", SAMPLES, || runtime.block_on(backend.list_projection_rows(&read)).unwrap());
     assert_eq!(page.batch.num_rows(), WINDOW_ROWS);
     assert_eq!(sum(&page.batch), expected_sum(workload.rows / 3, WINDOW_ROWS));
-    measure("storage.projection.replay.2m", SAMPLES, || {
+    measure("projection.replay.2m", SAMPLES, || {
         runtime.block_on(advance_projection(backend, &snapshot, &definition.name, None, workload.work(), &cancel)).unwrap()
     });
     assert_eq!(
@@ -217,31 +202,29 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
     // Compare First, Next And Deep Index Seeks.
     let index = workload.index();
     let before = runtime.block_on(backend.get_work()).unwrap();
-    measure("storage.index.build.2m", 1, || {
+    measure("index.build.2m", 1, || {
         runtime
             .block_on(backend.set_index_definition(&index, None, false, workload.work(), &cancel, None))
             .and_then(|outcome| outcome.into_result(crate::DefinitionKind::Index))
             .unwrap()
     });
-    report_work("storage.index.build.2m", before, runtime.block_on(backend.get_work()).unwrap());
+    report_work("index.build.2m", before, runtime.block_on(backend.get_work()).unwrap());
     let mut expected = (0..workload.rows).map(|index| (sample(index).value as u64, index as u64 + 2)).collect::<Vec<_>>();
     expected.sort_unstable();
     let read = workload.index_read();
-    let page =
-        measure("storage.index.read.2m", SAMPLES, || runtime.block_on(list_index_entries(backend, &snapshot, &read, &cancel)).unwrap());
+    let page = measure("index.read.2m", SAMPLES, || runtime.block_on(list_index_entries(backend, &snapshot, &read, &cancel)).unwrap());
     let before = runtime.block_on(backend.get_work()).unwrap();
     runtime.block_on(list_index_entries(backend, &snapshot, &read, &cancel)).unwrap();
-    report_work("storage.index.read.2m", before, runtime.block_on(backend.get_work()).unwrap());
+    report_work("index.read.2m", before, runtime.block_on(backend.get_work()).unwrap());
     assert_eq!(
         page.entries.iter().map(|entry| entry.position).collect::<Vec<_>>(),
         expected[..WINDOW_ROWS].iter().map(|entry| entry.1).collect::<Vec<_>>()
     );
     let next = harmos_query::index::IndexRead { after: page.next, ..read.clone() };
-    let page =
-        measure("storage.index.next.2m", SAMPLES, || runtime.block_on(list_index_entries(backend, &snapshot, &next, &cancel)).unwrap());
+    let page = measure("index.next.2m", SAMPLES, || runtime.block_on(list_index_entries(backend, &snapshot, &next, &cancel)).unwrap());
     let before = runtime.block_on(backend.get_work()).unwrap();
     runtime.block_on(list_index_entries(backend, &snapshot, &next, &cancel)).unwrap();
-    report_work("storage.index.next.2m", before, runtime.block_on(backend.get_work()).unwrap());
+    report_work("index.next.2m", before, runtime.block_on(backend.get_work()).unwrap());
     assert_eq!(
         page.entries.iter().map(|entry| entry.position).collect::<Vec<_>>(),
         expected[WINDOW_ROWS..2 * WINDOW_ROWS].iter().map(|entry| entry.1).collect::<Vec<_>>()
@@ -254,11 +237,10 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
         position: expected[workload.rows / 2 - 1].1,
     };
     let deep = harmos_query::index::IndexRead { after: Some(seek), ..read };
-    let page =
-        measure("storage.index.deep.2m", SAMPLES, || runtime.block_on(list_index_entries(backend, &snapshot, &deep, &cancel)).unwrap());
+    let page = measure("index.deep.2m", SAMPLES, || runtime.block_on(list_index_entries(backend, &snapshot, &deep, &cancel)).unwrap());
     let before = runtime.block_on(backend.get_work()).unwrap();
     runtime.block_on(list_index_entries(backend, &snapshot, &deep, &cancel)).unwrap();
-    report_work("storage.index.deep.2m", before, runtime.block_on(backend.get_work()).unwrap());
+    report_work("index.deep.2m", before, runtime.block_on(backend.get_work()).unwrap());
     assert_eq!(
         page.entries.iter().map(|entry| entry.position).collect::<Vec<_>>(),
         expected[workload.rows / 2..workload.rows / 2 + WINDOW_ROWS].iter().map(|entry| entry.1).collect::<Vec<_>>()
@@ -271,7 +253,7 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
         .block_on(backend.set_projection_definition(&definition, None, false, None))
         .and_then(|outcome| outcome.into_result(crate::DefinitionKind::Projection))
         .unwrap();
-    measure("storage.bucket.advance.2m", 1, || {
+    measure("bucket.advance.2m", 1, || {
         runtime.block_on(advance_projection(backend, &snapshot, &definition.name, None, workload.work(), &cancel)).unwrap()
     });
     verify_buckets(runtime, backend, workload, &cut, false);
@@ -287,10 +269,10 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
     let late_cut = workload.position(cut.sequence + WINDOW_ROWS as u64);
     let late = runtime.block_on(backend.create_snapshot(&late_cut)).unwrap();
     let before = runtime.block_on(backend.get_work()).unwrap();
-    measure("storage.bucket.replace.2m", 1, || {
+    measure("bucket.replace.2m", 1, || {
         runtime.block_on(advance_projection(backend, &late, &definition.name, None, workload.work(), &cancel)).unwrap()
     });
-    report_work("storage.bucket.replace.2m", before, runtime.block_on(backend.get_work()).unwrap());
+    report_work("bucket.replace.2m", before, runtime.block_on(backend.get_work()).unwrap());
     verify_buckets(runtime, backend, workload, &late_cut, true);
     verify_buckets(runtime, backend, workload, &cut, false);
     assert_eq!(
@@ -301,10 +283,9 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
     // Measure Refusal Before Read Admission.
     let cancelled = Cancellation::default();
     cancelled.cancel();
-    let result =
-        measure("storage.scan.cancel.2m", SAMPLES, || runtime.block_on(list_column_rows(backend, &late, &workload.scan(0), &cancelled)));
+    let result = measure("scan.cancel.2m", SAMPLES, || runtime.block_on(list_column_rows(backend, &late, &workload.scan(0), &cancelled)));
     assert!(result.is_err());
-    let result = measure("storage.projection.cancel.2m", SAMPLES, || {
+    let result = measure("projection.cancel.2m", SAMPLES, || {
         runtime.block_on(advance_projection(backend, &late, &workload.projection().name, None, workload.work(), &cancelled))
     });
     assert!(result.is_err());
@@ -333,7 +314,7 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
                 )
             })
             .collect::<Vec<_>>();
-        let outcomes = measure("storage.object.contend.8", 1, || {
+        let outcomes = measure("object.contend.8", 1, || {
             runtime.block_on(async { futures_util::future::join_all(exchanges.iter().map(|exchange| backend.set_object(exchange))).await })
         });
         let outcomes = outcomes.into_iter().map(Result::unwrap).collect::<Vec<_>>();
@@ -347,11 +328,11 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
         }
     }
     let (replay, outcome) = last.unwrap();
-    let replayed = measure("storage.object.replay.512", SAMPLES, || runtime.block_on(backend.set_object(&replay)).unwrap());
+    let replayed = measure("object.replay.512", SAMPLES, || runtime.block_on(backend.set_object(&replay)).unwrap());
     assert_eq!(replayed, outcome);
     let final_cut = runtime.block_on(backend.get_saved_position()).unwrap();
     verify_object(runtime, backend, &final_cut, &winner);
-    measure("storage.close.2m", 1, || runtime.block_on(backend.delete_session()).unwrap());
+    measure("close.2m", 1, || runtime.block_on(backend.delete_session()).unwrap());
     Completed { replay, outcome, cut: final_cut, winner }
 }
 
@@ -360,12 +341,11 @@ pub fn verify_reopened(runtime: &tokio::runtime::Runtime, backend: &dyn StorageB
     let cut = runtime.block_on(backend.create_session()).unwrap();
     assert_eq!(cut, completed.cut);
     verify_object(runtime, backend, &cut, &completed.winner);
-    let outcome =
-        measure("storage.object.restart_replay.512", SAMPLES, || runtime.block_on(backend.set_object(&completed.replay)).unwrap());
+    let outcome = measure("object.restart_replay.512", SAMPLES, || runtime.block_on(backend.set_object(&completed.replay)).unwrap());
     assert_eq!(outcome, completed.outcome);
     verify_buckets(runtime, backend, workload, &workload.position(workload.cut().sequence + WINDOW_ROWS as u64), true);
     let snapshot = runtime.block_on(backend.create_snapshot(&workload.cut())).unwrap();
-    measure("storage.projection.restart_replay.2m", SAMPLES, || {
+    measure("projection.restart_replay.2m", SAMPLES, || {
         runtime
             .block_on(advance_projection(backend, &snapshot, &workload.projection().name, None, workload.work(), &Cancellation::default()))
             .unwrap()
@@ -389,26 +369,18 @@ pub fn measure<T>(name: &str, samples: usize, mut action: impl FnMut() -> T) -> 
         let value = action();
         let seconds = start.elapsed().as_secs_f64();
         let (allocations, allocated_bytes, peak_heap_bytes) = allocation.finish();
-        measurements.push(Measurement {
-            name: name.into(),
-            seconds,
-            allocations,
-            allocated_bytes,
-            peak_heap_bytes,
-        });
+        measurements.push([seconds, allocations as f64, allocated_bytes as f64, peak_heap_bytes as f64]);
         result = Some(value);
     }
-    measurements.sort_by(|left, right| left.seconds.total_cmp(&right.seconds));
-    let mut median = measurements[measurements.len() / 2].clone();
-    if measurements.len().is_multiple_of(2) {
-        let lower = &measurements[measurements.len() / 2 - 1];
-        median.seconds = (median.seconds + lower.seconds) / 2.0;
-        median.allocations = (median.allocations + lower.allocations) / 2;
-        median.allocated_bytes = (median.allocated_bytes + lower.allocated_bytes) / 2;
-        median.peak_heap_bytes = (median.peak_heap_bytes + lower.peak_heap_bytes) / 2;
+    let column = |index: usize| measurements.iter().map(|sample| sample[index]).collect::<Vec<_>>();
+    let seconds = column(0);
+    report::samples(name, "time", "s", &seconds);
+    report::samples(name, "allocations", "count", &column(1));
+    report::samples(name, "allocated", "bytes", &column(2));
+    report::samples(name, "heap_peak", "bytes", &column(3));
+    if let Some((count, unit)) = throughput(name) {
+        report::samples(name, "throughput", unit, &seconds.iter().map(|seconds| count / seconds).collect::<Vec<_>>());
     }
-    println!("STORAGE_MEASUREMENT {}", serde_json::to_string(&median).unwrap());
-    println!("STORAGE_SAMPLES {}", serde_json::to_string(&measurements).unwrap());
     result.unwrap()
 }
 
@@ -442,21 +414,28 @@ pub fn scan(
 /* === Private Functions === */
 
 fn report_work(name: &str, before: StorageWork, after: StorageWork) {
-    println!(
-        "STORAGE_WORK {}",
-        serde_json::json!({
-            "name": name,
-            "source_rows": after.source_rows - before.source_rows,
-            "source_bytes": after.source_bytes - before.source_bytes,
-            "decoded_chunks": after.decoded_chunks - before.decoded_chunks,
-            "bucket_rows": after.bucket_rows - before.bucket_rows,
-        "bucket_steps": after.bucket_steps - before.bucket_steps,
-            "buckets": after.buckets - before.buckets,
-            "index_entries": after.index_entries - before.index_entries,
-            "index_steps": after.index_steps - before.index_steps,
-            "index_prepares": after.index_prepares - before.index_prepares,
-        })
-    );
+    for (metric, unit, value) in [
+        ("work.source", "rows", after.source_rows - before.source_rows),
+        ("work.source", "bytes", after.source_bytes - before.source_bytes),
+        ("work.decoded_chunks", "count", after.decoded_chunks - before.decoded_chunks),
+        ("work.bucket", "rows", after.bucket_rows - before.bucket_rows),
+        ("work.bucket_steps", "count", after.bucket_steps - before.bucket_steps),
+        ("work.buckets", "count", after.buckets - before.buckets),
+        ("work.index", "rows", after.index_entries - before.index_entries),
+        ("work.index_steps", "count", after.index_steps - before.index_steps),
+        ("work.index_prepares", "count", after.index_prepares - before.index_prepares),
+    ] {
+        report::row(name, metric, unit, value as f64);
+    }
+}
+
+/// Rates published beside the time of the cases that move a known amount of work.
+fn throughput(name: &str) -> Option<(f64, &'static str)> {
+    match name {
+        "ingest.2m" | "scan.read.2m" | "projection.advance.2m" | "bucket.advance.2m" => Some((2_000_000.0, "rows/s")),
+        "object.contend.8" => Some((8.0, "attempts/s")),
+        _ => None,
+    }
 }
 
 fn verify_object(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, cut: &StorageCursor, expected: &ObjectEntry) {

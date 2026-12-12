@@ -371,8 +371,8 @@ def main() -> None:
                         },
                         "uv": {"path": ".cache/uv/", "key": f"ci-v6-uv-{system}-{uv_hash}"},
                     }
-                    if layer := os.environ.get("CI_BENCH_LAYER"):
-                        prefix = f"ci-v6-bench-baselines-{system}-{mise_hash}-bench-rust-{layer}-"
+                    if tier := os.environ.get("CI_BENCH_TIER"):
+                        prefix = f"ci-v6-bench-baselines-{system}-{mise_hash}-bench-{tier}-"
                         revision = "-".join(os.environ[name] for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
                         plan["bench_baselines"] = {"path": "target/benchmarks/", "key": prefix + revision, "restore-keys": prefix}
                     if os.environ.get("COMPILER_CACHE_BACKEND") == "disk":

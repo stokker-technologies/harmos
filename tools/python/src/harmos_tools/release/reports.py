@@ -26,6 +26,8 @@ from . import policy
 
 # === Constants === #
 
+SCHEMA = "benchmarks.v1"
+
 # === Types === #
 
 # === Classes === #
@@ -33,26 +35,39 @@ from . import policy
 # === Public Functions === #
 
 
-def measurements(rows: list[tuple[str, float, float | None]], suite: str, revision: str, threshold: float) -> dict:
-    """Preserve Every Native Measurement And Its Pre-Run Baseline."""
+def measurements(rows: list[dict], tier: str, revision: str, threshold: float) -> dict:
+    """Publish Native Rows In The Shared Schema; Only Micro Benchmarks Carry A Regression Limit."""
     benchmarks = []
-    for name, value, baseline in rows:
-        if not math.isfinite(value) or (baseline is not None and not math.isfinite(baseline)):
+    for row in rows:
+        values = [row["value"], *(row[key] for key in ("low", "high", "baseline") if row.get(key) is not None)]
+        if not all(isinstance(value, (int, float)) and math.isfinite(value) for value in values):
             raise policy.ToolError(
-                f"non-finite benchmark measurement: {name}; Regenerate native reports with unique identities and finite measurements"
+                f"non-finite benchmark measurement: {row['bench']} {row['case']} {row['metric']}; "
+                "Regenerate native reports with unique identities and finite measurements"
             )
         benchmarks.append(
             {
-                "name": name,
-                "suite": suite,
-                "unit": "ns",
-                "value": value,
-                "baseline_value": baseline,
+                "tier": tier,
+                "bench": row["bench"],
+                "case": row["case"],
+                "metric": row["metric"],
+                "unit": row["unit"],
+                "adapter": row.get("adapter"),
+                "value": row["value"],
+                "low": row.get("low"),
+                "high": row.get("high"),
+                "samples": row.get("samples"),
+                "baseline": row.get("baseline"),
                 "revision": revision,
-                "threshold_percent": threshold,
+                "threshold_percent": threshold if tier == "micro" else None,
             }
         )
-    return {"benchmarks": benchmarks}
+    return {"schema": SCHEMA, "benchmarks": benchmarks}
+
+
+def identity(row: dict) -> tuple[str, str, str, str, str]:
+    """The Stable Key Of One Published Row Across Runs, Channels And Repositories."""
+    return row["tier"], row["bench"], row["case"], row["metric"], row["unit"]
 
 
 def collect(directory: Path) -> tuple[dict, list[Path]]:
@@ -87,7 +102,7 @@ def collect(directory: Path) -> tuple[dict, list[Path]]:
                 )
         except (ValueError, KeyError, ElementTree.ParseError) as error:
             errors.append({"report": path.relative_to(source).as_posix(), "error": str(error)})
-    identities = [(row["suite"], row["name"]) for row in benchmarks]
+    identities = [identity(row) for row in benchmarks]
     if len(identities) != len(set(identities)):
         raise policy.ToolError(
             "duplicate benchmark identity in nightly reports; Regenerate native reports with unique identities and finite measurements"
@@ -100,8 +115,8 @@ def stage(directory: Path, shared: Path, version: str) -> list[Path]:
     summary, files = collect(directory)
     source = directory / "target/nightly-reports"
     index = shared / "benchmarks.json"
-    benchmarks = sorted(summary["benchmarks"], key=lambda row: (row["suite"], row["name"]))
-    policy.write_json(index, {"benchmarks": benchmarks})
+    benchmarks = sorted(summary["benchmarks"], key=identity)
+    policy.write_json(index, {"schema": SCHEMA, "version": version, "benchmarks": benchmarks})
     destination = shared / f"harmos-reports-{version}.zip"
     archive = zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED)
     try:
@@ -122,13 +137,13 @@ def table(summary: dict, results: dict, url: str) -> str:
     if not summary["coverage"]:
         lines.append("| Coverage | Unavailable; see suite results |")
     for row in summary["benchmarks"]:
-        baseline = row["baseline_value"]
+        baseline = row["baseline"]
         if baseline is None or baseline <= 0 or row["threshold_percent"] is None:
             continue
         change = (row["value"] - baseline) / baseline * 100
         if change > row["threshold_percent"]:
-            name = row["name"].replace("|", "\\|").replace("\n", " ")
-            lines.append(f"| Benchmark / {row['suite']} / {name} | +{change:.1f}% (limit {row['threshold_percent']:g}%) |")
+            name = " / ".join(row[key] for key in ("bench", "case", "metric")).replace("|", "\\|").replace("\n", " ")
+            lines.append(f"| Benchmark / {name} | +{change:.1f}% (limit {row['threshold_percent']:g}%) |")
     for row in summary.get("errors", []):
         name = row["report"].replace("|", "\\|")
         lines.append(f"| Report / {name} | Incomplete; raw output retained |")

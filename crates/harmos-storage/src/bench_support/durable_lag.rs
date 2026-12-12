@@ -211,6 +211,32 @@ pub async fn run(storage: &StorageManager, schema: &SchemaKey, load: Load) -> Re
     })
 }
 
+/// Publish repeated runs of one load under its shared case name.
+pub fn report(load: Load, runs: &[Measurement]) {
+    let case = format!("durable_lag.{}", load.name());
+    let column = |value: &dyn Fn(&Measurement) -> f64| runs.iter().map(value).collect::<Vec<_>>();
+    super::report::samples(&case, "lag_p50", "ms", &column(&|run| run.p50_ms));
+    super::report::samples(&case, "lag_p95", "ms", &column(&|run| run.p95_ms));
+    super::report::samples(&case, "lag_max", "ms", &column(&|run| run.maximum_ms));
+    super::report::samples(&case, "admission_wait", "ms", &column(&|run| run.admission_wait_ms));
+    super::report::samples(&case, "backlog_max", "bytes", &column(&|run| run.maximum_backlog_bytes as f64));
+    super::report::samples(&case, "backlog_max", "positions", &column(&|run| run.maximum_backlog_positions as f64));
+    super::report::samples(&case, "written", "bytes", &column(&|run| run.bytes as f64));
+    super::report::samples(&case, "batches", "count", &column(&|run| run.batches as f64));
+    super::report::samples(&case, "committed", "rows", &column(&|run| run.stages.committed_rows as f64));
+    super::report::samples(&case, "commit_max", "bytes", &column(&|run| run.stages.maximum_commit_bytes as f64));
+    for (stage, work) in [
+        ("cadence_wait", (|stages| stages.cadence_wait) as fn(&crate::PersistenceWork) -> crate::StageWork),
+        ("ordered_wait", |stages| stages.ordered_wait),
+        ("batch_build", |stages| stages.batch_build),
+        ("backend", |stages| stages.backend),
+        ("publication", |stages| stages.publication),
+    ] {
+        let total = column(&|run| work(&run.stages).total_ns as f64 / 1_000_000.0);
+        super::report::samples(&case, &format!("stage.{stage}"), "ms", &total);
+    }
+}
+
 /* === Private Functions === */
 
 fn observe(pending: &mut VecDeque<(StorageCursor, Instant)>, lags: &mut Vec<f64>, saved: u64) {

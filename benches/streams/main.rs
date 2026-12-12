@@ -9,9 +9,9 @@
 
 /* === Modules === */
 
-#[path = "../../tests/support/allocation.rs"]
+#[path = "../../crates/harmos-runtime/tests/support/allocation.rs"]
 pub mod allocation;
-#[path = "../../tests/support/mod.rs"]
+#[path = "../../crates/harmos-runtime/tests/support/mod.rs"]
 mod support;
 
 /* === Re-Exports === */

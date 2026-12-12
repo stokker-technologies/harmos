@@ -1,0 +1,99 @@
+# === Package === #
+
+[package]
+name = "harmos-benches"
+description = "Harmos system benchmarks: whole product paths through real processes and the storage adapter."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+version = { workspace = true }
+autobenches = false
+autobins = false
+
+# The Plugins And Streams Benches Include The Runtime Test Support Modules By Path; These Are Their Dependencies.
+[package.metadata.cargo-machete]
+ignored = ["futures-core", "serde", "sha2", "thiserror", "tracing", "tracing-perfetto-file", "tracing-subscriber"]
+
+# === Package Targets === #
+
+[[bin]]
+name = "harmos-grpc-benchmark-fixture"
+path = "transport/fixture.rs"
+test = false
+bench = false
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+harmos-domain = { workspace = true, features = ["derive"] }
+harmos-operations = { workspace = true, features = ["grpc", "lifecycle", "streaming"] }
+harmos-protocol = { workspace = true }
+harmos-runtime = { workspace = true, features = ["grpc", "plugin-guest"] }
+harmos-storage = { workspace = true, features = ["testing"] }
+harmos = { workspace = true, features = ["wasm"] }
+schematic-operations = { path = "../examples/schematic/operations" }
+
+# Error Handling
+thiserror = { workspace = true, default-features = true }
+
+# Logging
+tracing = { workspace = true, default-features = true }
+tracing-perfetto-file = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# Utilities
+sha2 = { workspace = true, default-features = true }
+
+# Serialization
+prost = { workspace = true, features = ["derive"] }
+prost-types = { workspace = true }
+serde = { workspace = true, default-features = true }
+serde_json = { workspace = true, default-features = true }
+
+# Filesystem
+tempfile = { workspace = true, default-features = true }
+
+# Async
+futures-core = { workspace = true, default-features = true }
+tokio = { workspace = true, default-features = true, features = ["macros", "process", "rt-multi-thread", "sync", "time"] }
+
+# Networking
+tonic = { workspace = true, default-features = true }
+
+# Testing
+criterion = { workspace = true, default-features = false }
+
+# === Bench Targets === #
+
+[[bench]]
+name = "storage"
+path = "storage/main.rs"
+harness = false
+
+[[bench]]
+name = "streams"
+path = "streams/main.rs"
+harness = false
+
+[[bench]]
+name = "plugins"
+path = "plugins/main.rs"
+harness = false
+
+[[bench]]
+name = "transport"
+path = "transport/main.rs"
+harness = false
+
+[[bench]]
+name = "guest"
+path = "guest/main.rs"
+harness = false
+
+# === Lints === #
+
+[lints]
+workspace = true

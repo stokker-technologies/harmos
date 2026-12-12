@@ -13,7 +13,6 @@
 
 # Standard Library Imports
 import argparse
-from pathlib import Path
 
 # Third Party Imports
 # Local Imports
@@ -34,19 +33,12 @@ from . import execute
 
 
 def run(options: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
-    root = Path.cwd()
-    if options.storage:
-        from .. import storage_bench
-
-        return storage_bench.run(root, options.filter)
+    del parser
+    extra = ["--refresh-baseline"] if options.refresh_baseline else []
     if options.filter:
-        parser.error("--filter requires --storage")
-    layers = [options.layer] if options.layer else ["unit", "integration", "system"]
-    extra = ["--extended"] if options.extended else []
-    if options.refresh_baseline:
-        extra.append("--refresh-baseline")
-    for layer in layers:
-        execute.task(f"bench:rust:{layer}", *extra)
+        extra += ["--filter", options.filter]
+    for tier in [options.tier] if options.tier else ["micro", "system"]:
+        execute.task(f"bench:rust:{tier}", *extra)
     return 0
 
 

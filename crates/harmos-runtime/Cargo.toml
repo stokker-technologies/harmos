@@ -15,12 +15,6 @@ version = { workspace = true }
 
 # === Package Targets === #
 
-[[bin]]
-name = "harmos-grpc-benchmark-fixture"
-path = "tests/fixtures/benchmark_grpc.rs"
-required-features = ["benchmark-fixtures"]
-test = false
-bench = false
 
 # === Features === #
 
@@ -31,10 +25,6 @@ default = ["grpc", "fs", "ftp"]
 fs = ["harmos-storage/fs"]
 ftp = ["harmos-storage/ftp"]
 ssh = ["harmos-storage/ssh"]
-# Benchmark Servers Are Not Inputs to Product or Test Builds.
-benchmark-fixtures = ["grpc"]
-# Focused Storage Transfer Measurements Use the Reusable Test Workload Only.
-storage-benchmarks = ["grpc", "harmos-storage/testing"]
 plugin-guest = ["dep:wasmtime", "grpc"]
 grpc = [
   "dep:heck",
@@ -281,55 +271,19 @@ path = "tests/system/main.rs"
 # === Bench Targets === #
 
 [[bench]]
-name = "integration-file-transfer"
-path = "benches/file_transfer/main.rs"
-harness = false
-required-features = ["storage-benchmarks"]
-
-
-[[bench]]
-name = "integration-runtime"
-path = "benches/runtime/main.rs"
-harness = false
-
-[[bench]]
-name = "integration-operations"
+name = "operations"
 path = "benches/operations/main.rs"
 harness = false
 
 [[bench]]
-name = "unit-storage-transforms"
-path = "benches/storage/main.rs"
+name = "runtime"
+path = "benches/runtime/main.rs"
 harness = false
 
 [[bench]]
-name = "integration-streams"
-path = "benches/streams/main.rs"
+name = "transforms"
+path = "benches/transforms/main.rs"
 harness = false
-
-[[bench]]
-name = "system-guest"
-path = "benches/guest/main.rs"
-harness = false
-required-features = ["plugin-guest"]
-
-[[bench]]
-name = "system-grpc"
-path = "benches/grpc/main.rs"
-harness = false
-required-features = ["grpc"]
-
-[[bench]]
-name = "system-windows"
-path = "benches/windows/main.rs"
-harness = false
-required-features = ["grpc"]
-
-[[bench]]
-name = "integration-simulation"
-path = "benches/simulation/main.rs"
-harness = false
-required-features = ["simulation"]
 
 # === Example Targets === #
 

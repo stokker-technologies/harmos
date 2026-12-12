@@ -20,7 +20,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   bench:
-    name: Bench / Library / ${{ matrix.layer == 'unit' && 'Unit' || matrix.layer == 'integration' && 'Integration' || 'System' }} (unix)
+    name: Bench / ${{ matrix.tier == 'micro' && 'Micro' || 'System' }} (unix)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -36,13 +36,13 @@ jobs:
         name: build-bench-bench-unix
         path: target/ci
     - name: Run Project Task
-      run: mise run bench -- --layer ${{ matrix.layer }} --refresh-baseline
+      run: mise run bench -- --tier ${{ matrix.tier }} --refresh-baseline
       env:
         CI_INPUT_ARCHIVES: '["target/ci/build-bench-bench-unix.tar.zst"]'
     - if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: results-bench_rust_${{ matrix.layer }}
+        name: results-bench_${{ matrix.tier }}
         path: target/benchmarks/
         if-no-files-found: ignore
         retention-days: 7
@@ -70,11 +70,10 @@ jobs:
         path: ${{ steps.setup.outputs.bench_baselines-path }}
     env:
       MISE_ENABLE_TOOLS: python,rust,uv
-      CI_BENCH_LAYER: ${{ matrix.layer }}
+      CI_BENCH_TIER: ${{ matrix.tier }}
     strategy:
       fail-fast: false
       matrix:
-        layer:
-        - unit
-        - integration
+        tier:
+        - micro
         - system

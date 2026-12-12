@@ -29,7 +29,7 @@ from . import bench, fixtures, paths
 
 # === Constants === #
 
-FEATURES = "harmos-runtime/plugin-guest,harmos-runtime/grpc,harmos-runtime/benchmark-fixtures"
+FEATURES = "harmos-runtime/plugin-guest,harmos-runtime/grpc"
 
 # === Types === #
 
