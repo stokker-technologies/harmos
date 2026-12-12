@@ -102,6 +102,30 @@ class DocumentationSiteTests(unittest.TestCase):
         finally:
             scratch.cleanup()
 
+    def test_each_entry_gets_the_benchmarks_of_the_build_it_ships(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        try:
+            root = Path(scratch.name)
+            output = root / "image"
+            image.assemble([self.archive(root, "dev", "1.2.0-dev"), self.archive(root, "1.1", "1.1.0")], output)
+            releases = [
+                {"tag_name": "nightly", "assets": [{"name": "benchmarks.json"}]},
+                {"tag_name": "v1.1.0", "assets": [{"name": "harmos-docs-1.1.0.zip"}]},
+            ]
+            settings = {"provider": "github", "repository": "example/harmos"}
+            with (
+                mock.patch.object(image.policy, "policy", return_value=settings),
+                mock.patch.object(image.registry, "pages", return_value=releases),
+                mock.patch.object(image.notices, "download", return_value=b"{}") as download,
+            ):
+                image.benchmarks(root, output)
+            download.assert_called_once()
+            self.assertIn("/releases/download/nightly/benchmarks.json", download.call_args.args[0])
+            self.assertEqual((output / "dev/benchmarks.json").read_bytes(), b"{}")
+            self.assertFalse((output / "1.1/benchmarks.json").exists())
+        finally:
+            scratch.cleanup()
+
     def archive(self, root: Path, entry: str, version: str) -> Path:
         path = root / f"{entry}-{version}.zip"
         source = zipfile.ZipFile(path, "w")
