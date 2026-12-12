@@ -12,6 +12,10 @@ version = { workspace = true }
 autobenches = false
 autobins = false
 
+# The Plugins And Streams Benches Include The Runtime Test Support Modules By Path; These Are Their Dependencies.
+[package.metadata.cargo-machete]
+ignored = ["futures-core", "serde", "sha2", "thiserror", "tracing", "tracing-perfetto-file", "tracing-subscriber"]
+
 # === Package Targets === #
 
 [[bin]]
