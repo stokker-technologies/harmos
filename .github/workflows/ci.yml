@@ -41,6 +41,8 @@ jobs:
       check: ${{ steps.impact.outputs.check }}
       build_product: ${{ steps.impact.outputs.build_product }}
       build_tests: ${{ steps.impact.outputs.build_tests }}
+      build_bench: ${{ steps.impact.outputs.build_bench }}
+      bench: ${{ steps.impact.outputs.bench }}
       check_product: ${{ steps.impact.outputs.check_product }}
       package_rust: ${{ steps.impact.outputs.package_rust }}
       prepare_test_fixtures: ${{ steps.impact.outputs.prepare_test_fixtures }}
@@ -88,6 +90,17 @@ jobs:
     uses: ./.github/workflows/validate-build-tests.yml
     with:
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+  build_bench:
+    needs: [impact]
+    if: always() && needs.impact.result == 'success' && needs.impact.outputs.build_bench == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/validate-build-bench.yml
+  bench:
+    # Micro Benchmarks Gate Pull Requests On Instruction Counts Against The Baseline Each Push To dev Saves.
+    needs: [impact, build_bench]
+    if: always() && needs.impact.result == 'success' && needs.impact.outputs.bench == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/validate-bench.yml
+    with:
+      tiers: '["micro"]'
   package_rust:
     needs:
     - impact
@@ -144,6 +157,8 @@ jobs:
     - check
     - build_product
     - build_tests
+    - build_bench
+    - bench
     - package_rust
     - prepare_test_fixtures
     - check_product

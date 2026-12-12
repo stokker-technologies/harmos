@@ -7,7 +7,7 @@
  * ***
  */
 
-// Measure The Ordered Merge Over One Million Rows Per Input
+// Count The Instructions Of The Ordered Merge Over A Hundred Thousand Rows Per Input
 
 /* === Modules === */
 
@@ -20,13 +20,12 @@ use std::collections::VecDeque;
 use std::hint::black_box;
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::sync::Arc;
-use std::time::Duration;
 
 // Third Party Imports
 use arrow_array::{Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
-use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use tokio::runtime::Builder;
+use gungraun::{library_benchmark, library_benchmark_group, main};
+use tokio::runtime::{Builder, Runtime};
 
 // Local Imports
 use harmos_domain::Identifier;
@@ -38,7 +37,7 @@ use harmos_query::transform::FieldPath;
 
 /* === Constants === */
 
-const ROWS: usize = 1_000_000;
+const ROWS: usize = 100_000;
 
 /* === Macros === */
 
@@ -122,68 +121,57 @@ fn batches() -> (RecordBatch, RecordBatch) {
     (primary, secondary)
 }
 
-fn measure(criterion: &mut Criterion) {
-    let runtime = Builder::new_current_thread().build().unwrap();
+/// The Inputs And Plan Of One Merge Mode, Built Outside The Measured Code.
+fn setup(mode: TimeMergeMode) -> (Runtime, RecordBatch, RecordBatch, TimeMerge) {
     let (primary, secondary) = batches();
-    let mut group = criterion.benchmark_group("time_merge");
-    group.sample_size(10);
-    group.measurement_time(Duration::from_secs(10));
-    group.throughput(Throughput::Elements(ROWS as u64));
-    for (name, mode) in [
-        ("record_range", TimeMergeMode::Range { end: FieldPath::from("end") }),
-        ("value_at_record", TimeMergeMode::AtOrBefore),
-        ("record_intervals", TimeMergeMode::Intervals),
-        ("stream_against_stream", TimeMergeMode::AtOrBefore),
-    ] {
-        let plan = TimeMerge {
-            source: Source::Stream(StreamSelection {
-                schema: SchemaKey {
-                    id: Identifier::new("reading").unwrap(),
-                    version: NonZeroU32::MIN,
-                    payload_encoding: PayloadEncoding::PostcardV1,
-                },
-                scope: None,
-                item: None,
-                stream: None,
-                source_start: None,
-                source_end: None,
-                after: 0,
-            }),
-            primary_time: FieldPath::from("time"),
-            secondary_time: FieldPath::from("time"),
-            mode,
-            work: ReadLimits {
-                rows: NonZeroUsize::new(ROWS).unwrap(),
-                bytes: NonZeroUsize::new(128 * 1024 * 1024).unwrap(),
+    let plan = TimeMerge {
+        source: Source::Stream(StreamSelection {
+            schema: SchemaKey {
+                id: Identifier::new("reading").unwrap(),
+                version: NonZeroU32::MIN,
+                payload_encoding: PayloadEncoding::PostcardV1,
             },
-        };
-        group.bench_with_input(BenchmarkId::new(name, ROWS), &plan, |bench, plan| {
-            bench.iter(|| {
-                runtime.block_on(async {
-                    let mut reader = TimeMergeReader::new(
-                        Box::new(Input::new(primary.clone())),
-                        Box::new(Input::new(secondary.clone())),
-                        plan.clone(),
-                        NonZeroUsize::new(16_384).unwrap(),
-                    )
-                    .unwrap();
-                    let mut rows = 0usize;
-                    loop {
-                        let page = reader.next().await.unwrap();
-                        rows += black_box(page.batch).num_rows();
-                        if page.complete {
-                            break;
-                        }
-                    }
-                    black_box(rows)
-                })
-            });
-        });
-    }
-    group.finish();
+            scope: None,
+            item: None,
+            stream: None,
+            source_start: None,
+            source_end: None,
+            after: 0,
+        }),
+        primary_time: FieldPath::from("time"),
+        secondary_time: FieldPath::from("time"),
+        mode,
+        work: ReadLimits {
+            rows: NonZeroUsize::new(ROWS).unwrap(),
+            bytes: NonZeroUsize::new(128 * 1024 * 1024).unwrap(),
+        },
+    };
+    (Builder::new_current_thread().build().unwrap(), primary, secondary, plan)
 }
 
-criterion_group!(benches, measure);
-criterion_main!(benches);
+#[library_benchmark]
+#[bench::record_range(setup = setup, args = (TimeMergeMode::Range { end: FieldPath::from("end") }))]
+#[bench::value_at_record(setup = setup, args = (TimeMergeMode::AtOrBefore))]
+#[bench::record_intervals(setup = setup, args = (TimeMergeMode::Intervals))]
+fn time_merge((runtime, primary, secondary, plan): (Runtime, RecordBatch, RecordBatch, TimeMerge)) -> usize {
+    runtime.block_on(async {
+        let mut reader =
+            TimeMergeReader::new(Box::new(Input::new(primary)), Box::new(Input::new(secondary)), plan, NonZeroUsize::new(16_384).unwrap())
+                .unwrap();
+        let mut rows = 0usize;
+        loop {
+            let page = reader.next().await.unwrap();
+            rows += black_box(page.batch).num_rows();
+            if page.complete {
+                break;
+            }
+        }
+        black_box(rows)
+    })
+}
+
+library_benchmark_group!(name = merge, benchmarks = [time_merge]);
+
+main!(library_benchmark_groups = merge);
 
 /* === Tests === */

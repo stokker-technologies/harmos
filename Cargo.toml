@@ -138,6 +138,7 @@ tower = { version = "0.5.3", default-features = false, features = ["util"] }
 
 # Testing
 criterion = { version = "0.8.2", default-features = false, features = ["html_reports", "plotters"] }
+gungraun = "0.20.1"
 
 # === Workspace Lints === #
 

@@ -9,42 +9,40 @@
 
 /* === Modules === */
 
+#[path = "../../tests/support/mod.rs"]
+mod support;
+
 /* === Re-Exports === */
 
 /* === Imports === */
 
-extern crate harmos_runtime as harmos;
-
 // Standard Library Imports
+use std::hint::black_box;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 // Third Party Imports
-use criterion::{BenchmarkId, Criterion, Throughput};
+use gungraun::{library_benchmark, library_benchmark_group, main};
+use tokio::runtime::{Builder, Runtime as Executor};
 use tokio::sync::{Semaphore, mpsc};
+use tokio::task::JoinHandle;
 
 // Local Imports
 use harmos_runtime::operations::RetryPolicy;
 use harmos_runtime::{Error, Refusal, Runtime};
+use support::{Ledger, deposit, runtime_from};
 
 /* === Constants === */
 
 /* === Macros === */
 
-criterion::criterion_group!(benches, benchmarks);
-
 /* === Type Aliases === */
 
 /* === Structs === */
 
-struct Cancellation {
-    stopped: Vec<Duration>,
-    settled: Duration,
-}
-
 struct Signals {
     running: Semaphore,
-    stopped: mpsc::Sender<Instant>,
+    stopped: mpsc::Sender<()>,
 }
 
 // Waiting Dispatches Hold Their Run Until Cancelled And Report Each Stop.
@@ -114,7 +112,7 @@ fn dispatch_operation() -> ::core::result::Result<harmos_runtime::operations::Op
 
 impl Drop for DispatchGuard {
     fn drop(&mut self) {
-        self.0.stopped.try_send(Instant::now()).unwrap();
+        self.0.stopped.try_send(()).unwrap();
     }
 }
 
@@ -148,137 +146,85 @@ async fn runtime(signals: Option<Arc<Signals>>) -> Runtime<App> {
     .unwrap()
 }
 
-// Startup And Admission Are Outside Both Cancellation Measurements.
-async fn cancellation(load: u32) -> Cancellation {
-    let (stopped, mut receipts) = mpsc::channel(load as usize);
-    let signals = Arc::new(Signals { running: Semaphore::new(0), stopped });
-    let runtime = runtime(Some(signals.clone())).await;
-    let mut instances = Vec::new();
-    for _ in 0..load {
-        instances.push(runtime.operation(Dispatch { wait: true }).start().await.unwrap());
-    }
-    signals.running.acquire_many(load).await.expect("all operations enter run before cancellation").forget();
+/// Operations Submitted Then Joined One After Another on a Started Runtime.
+const DISPATCHES: usize = 1000;
 
-    let requested = Instant::now();
-    runtime.stop().await.expect("runtime cancellation settles");
-    let settled = requested.elapsed();
-    let mut dispatched = Vec::with_capacity(load as usize);
-    for _ in 0..load {
-        let stopped = receipts.try_recv().expect("every running owner executes stop");
-        dispatched.push(stopped.duration_since(requested));
-    }
-    for instance in instances {
-        assert!(matches!(instance.join().await, Err(Error::OperationRefused(Refusal::Cancelled { .. }))));
-    }
-    Cancellation { stopped: dispatched, settled }
-}
+/// State Commits Applied in Place to a One Megabyte State.
+const COMMITS: usize = 200;
+const WORDS: usize = 131_072;
 
-fn benchmarks(c: &mut Criterion) {
-    let executor = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
+fn started() -> (Executor, Runtime<App>) {
+    let executor = executor();
     let runtime = executor.block_on(runtime(None));
-    let mut dispatch = c.benchmark_group("operations/dispatch");
-    dispatch.throughput(Throughput::Elements(1));
-    dispatch.bench_function("submit_to_join", |b| {
-        b.iter_custom(|iterations| {
-            executor.block_on(async {
-                let started = Instant::now();
-                for _ in 0..iterations {
-                    let instance = runtime.operation(Dispatch { wait: false }).start().await.unwrap();
-                    let result = instance.join().await.unwrap();
-                    assert_eq!(*std::hint::black_box(result), 42);
-                }
-                started.elapsed()
-            })
-        });
+    (executor, runtime)
+}
+
+/// A Runtime Whose `load` Operations Are All Running, Each Joined by a Task That Reports Its Cancellation.
+///
+/// Startup and Admission Stay Outside The Measurement.
+fn loaded(load: u32) -> (Executor, Runtime<App>, Vec<JoinHandle<bool>>, mpsc::Receiver<()>) {
+    let executor = executor();
+    let (stopped, receipts) = mpsc::channel(load as usize);
+    let signals = Arc::new(Signals { running: Semaphore::new(0), stopped });
+    let (runtime, instances) = executor.block_on(async {
+        let runtime = runtime(Some(signals.clone())).await;
+        let mut instances = Vec::new();
+        for _ in 0..load {
+            let instance = runtime.operation(Dispatch { wait: true }).start().await.unwrap();
+            instances.push(tokio::spawn(async move {
+                matches!(instance.join().await, Err(Error::OperationRefused(Refusal::Cancelled { .. })))
+            }));
+        }
+        signals.running.acquire_many(load).await.expect("all operations enter run before cancellation").forget();
+        (runtime, instances)
     });
-    dispatch.finish();
-    executor.block_on(runtime.stop()).unwrap();
-
-    let mut stopping = c.benchmark_group("operations/runtime_cancel");
-    stopping.sample_size(20);
-    for load in [1, 32, 256] {
-        for metric in ["last_stop_hook", "settled"] {
-            stopping.bench_with_input(BenchmarkId::new(metric, load), &load, |b, &load| {
-                b.iter_custom(|iterations| {
-                    executor.block_on(async {
-                        let mut elapsed = Duration::ZERO;
-                        for _ in 0..iterations {
-                            let observation = cancellation(load).await;
-                            elapsed += if metric == "last_stop_hook" {
-                                observation.stopped.into_iter().max().unwrap()
-                            } else {
-                                observation.settled
-                            };
-                        }
-                        elapsed
-                    })
-                });
-            });
-        }
-    }
-    stopping.finish();
+    (executor, runtime, instances, receipts)
 }
 
-fn main() {
-    let arguments: Vec<_> = std::env::args().skip(1).collect();
-    if let Some(index) = arguments.iter().position(|argument| argument == "--latency-samples") {
-        let count: usize = arguments
-            .get(index + 1)
-            .expect("--latency-samples requires a count from 1 through 10000")
-            .parse()
-            .expect("sample count is an integer");
-        assert!((1..=10000).contains(&count), "sample count must be from 1 through 10000");
-        latency_samples(count);
-    } else {
-        benches();
-        Criterion::default().configure_from_args().final_summary();
-    }
+#[library_benchmark]
+#[bench::submit_to_join(setup = started)]
+fn dispatch((executor, runtime): (Executor, Runtime<App>)) {
+    executor.block_on(async {
+        for _ in 0..DISPATCHES {
+            let instance = runtime.operation(Dispatch { wait: false }).start().await.unwrap();
+            assert_eq!(*black_box(instance.join().await.unwrap()), 42);
+        }
+        runtime.stop().await.unwrap();
+    });
 }
 
-fn latency_samples(count: usize) {
-    let executor = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
-    println!(
-        "{}",
-        serde_json::json!({
-            "kind": "configuration", "samples_per_load": count, "workers": 4,
-            "os": std::env::consts::OS, "architecture": std::env::consts::ARCH,
-            "optimized": !cfg!(debug_assertions), "clock": "std::time::Instant",
-            "units": "nanoseconds", "storage": false, "carrier": "host-local",
-        })
-    );
-    for load in [1, 32, 256] {
-        let mut stops = Vec::with_capacity(count * load as usize);
-        let mut last_stops = Vec::with_capacity(count);
-        let mut settlements = Vec::with_capacity(count);
-        for sample in 0..count {
-            let observation = executor.block_on(cancellation(load));
-            let stopped: Vec<_> = observation.stopped.iter().map(|duration| u64::try_from(duration.as_nanos()).unwrap()).collect();
-            let settled = u64::try_from(observation.settled.as_nanos()).unwrap();
-            println!(
-                "{}",
-                serde_json::json!({
-                    "kind": "sample", "load": load, "sample": sample,
-                    "stop_hook_ns": stopped, "settled_ns": settled,
-                })
-            );
-            last_stops.push(*stopped.iter().max().unwrap());
-            stops.extend(stopped);
-            settlements.push(settled);
+#[library_benchmark]
+#[bench::load_1(setup = loaded, args = (1))]
+#[bench::load_32(setup = loaded, args = (32))]
+#[bench::load_256(setup = loaded, args = (256))]
+fn runtime_cancel((executor, runtime, instances, mut receipts): (Executor, Runtime<App>, Vec<JoinHandle<bool>>, mpsc::Receiver<()>)) {
+    executor.block_on(async {
+        runtime.stop().await.expect("runtime cancellation settles");
+        for instance in instances {
+            receipts.try_recv().expect("every running owner executes stop");
+            assert!(instance.await.unwrap(), "every operation is cancelled");
         }
-        for (metric, mut observations) in [("per_owner_stop_hook", stops), ("last_stop_hook", last_stops), ("settled", settlements)] {
-            observations.sort_unstable();
-            let quantile = |percent: usize| observations[(observations.len() * percent).div_ceil(100) - 1];
-            println!(
-                "{}",
-                serde_json::json!({
-                    "kind": "summary", "load": load, "metric": metric,
-                    "count": observations.len(), "quantile": "nearest-rank",
-                    "p50_ns": quantile(50), "p95_ns": quantile(95),
-                    "p99_ns": quantile(99), "max_ns": observations.last().unwrap(),
-                })
-            );
-        }
-    }
+    });
 }
+
+#[library_benchmark]
+#[bench::in_place(setup = executor)]
+fn state_commit(executor: Executor) {
+    executor.block_on(async {
+        let runtime = runtime_from(Ledger::bulky(WORDS)).await;
+        for _ in 0..COMMITS {
+            runtime.state.commit(deposit(1)).await.expect("accepted");
+        }
+        runtime.stop().await.unwrap();
+    });
+}
+
+fn executor() -> Executor {
+    Builder::new_current_thread().enable_all().build().unwrap()
+}
+
+library_benchmark_group!(name = operations, benchmarks = [dispatch, runtime_cancel, state_commit]);
+
+main!(library_benchmark_groups = operations);
 
 /* === Tests === */

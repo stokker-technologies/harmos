@@ -12,8 +12,8 @@
 /* === Modules === */
 
 mod decode;
+mod files;
 mod fixture;
-mod opened_files;
 mod projection;
 mod spill;
 
@@ -24,13 +24,14 @@ mod spill;
 // Standard Library Imports
 use std::hint::black_box;
 use std::num::NonZeroUsize;
-use std::time::{Duration, Instant};
 
 // Third Party Imports
-use criterion::{BenchmarkId, Criterion};
-use tokio::runtime::Runtime;
+use gungraun::{library_benchmark, library_benchmark_group, main};
+use tokio::runtime::{Builder, Runtime};
 
 // Local Imports
+use decode::payload_decode;
+use files::opened_files;
 use harmos_domain::state::Position;
 use harmos_query::{Accumulator, Quantiles};
 use harmos_storage::Aggregate;
@@ -39,8 +40,13 @@ use harmos_storage::query::scalar::Agg;
 use harmos_storage::query::scalar::ScalarValue;
 use harmos_storage::state::{RecoveryEntry, RecoverySnapshot, SnapshotPayload, StateBackend};
 use harmos_storage::{FileMetadata, Identifier, MutationId, ReadLimits, RecoveryPosition, StorageBatch, StorageCursor};
+use projection::storage_projection;
+use spill::spill_workloads;
 
 /* === Constants === */
+
+/// Files Created and Finished Once Each; Every Finish Flushes, So the Cost Grows With the Retained Receipts.
+const FILES: usize = 256;
 
 /* === Macros === */
 
@@ -58,101 +64,122 @@ use harmos_storage::{FileMetadata, Identifier, MutationId, ReadLimits, RecoveryP
 
 /* === Private Functions === */
 
-fn main() {
-    let mut criterion = Criterion::default().configure_from_args();
-    let mut group = criterion.benchmark_group("order_statistics");
-    for n in [2, 3, 4, 11, 13, 45, 100, 2049] {
-        for statistic in [
-            Aggregate::Median,
-            Aggregate::Percentile(95),
-            Aggregate::Percentile(99),
-            Aggregate::Count,
-            Aggregate::Min,
-            Aggregate::Max,
-            Aggregate::Mean,
-            Aggregate::Std,
-            Aggregate::Rms,
-            Aggregate::Sum,
-        ] {
-            for phase in ["push", "finish"] {
-                let name = format!("{statistic:?}/{phase}");
-                group.bench_with_input(BenchmarkId::new(name, n), &n, |b, &n| {
-                    b.iter_custom(|iterations| {
-                        let mut elapsed = Duration::ZERO;
-                        for _ in 0..iterations {
-                            let mut accumulator = Accumulator::new(Agg::Of(statistic));
-                            let start = Instant::now();
-                            for (capture, value) in (0..n).rev().enumerate() {
-                                accumulator.push(capture as u64, &ScalarValue::Float(black_box(value as f64))).unwrap();
-                            }
-                            let pushed = start.elapsed();
-                            let start = Instant::now();
-                            let answer = black_box(accumulator.finish(&mut || Ok(())).unwrap());
-                            let finished = start.elapsed();
-                            let fraction = match statistic {
-                                Aggregate::Median => Some(0.5),
-                                Aggregate::Percentile(rank) => Some(f64::from(rank) / 100.0),
-                                _ => None,
-                            };
-                            if let Some(fraction) = fraction {
-                                let ScalarValue::Float(actual) = answer else {
-                                    panic!("order statistic must return a floating-point value");
-                                };
-                                let expected = (n - 1) as f64 * fraction;
-                                let tolerance = 2.0 * f64::EPSILON * expected.abs().max(1.0);
-                                assert!((actual - expected).abs() <= tolerance, "{statistic:?}: {actual} != {expected}");
-                            }
-                            elapsed += if phase == "push" { pushed } else { finished };
-                        }
-                        elapsed
-                    });
-                });
-            }
-        }
-    }
-    group.finish();
-    let runtime = Runtime::new().unwrap();
-    decode::benchmarks(&mut criterion);
-    spill::benchmarks(&mut criterion);
-    opened_files::benchmarks(&mut criterion, &runtime);
-    let mut group = criterion.benchmark_group("storage_projection");
-    for rows in [40_000, 1_000_000] {
-        let mapped = runtime.block_on(projection::prepare(rows));
-        for (name, offset, limit) in [("full", 0, rows), ("window", rows / 3, rows.min(4096))] {
-            group.bench_function(BenchmarkId::new(name, rows), |b| {
-                b.iter(|| runtime.block_on(projection::scan(&mapped, black_box(offset), black_box(limit))));
-            });
-        }
-        runtime.block_on(mapped.finish());
-    }
-    group.finish();
-
-    let mut group = criterion.benchmark_group("quantile_spill");
-    for memory in [0, 4101 * 16] {
-        group.bench_with_input(BenchmarkId::from_parameter(memory), &memory, |b, &memory| {
-            b.iter(|| {
-                let mut values = Quantiles::new(memory);
-                for index in 0..4096 {
-                    values.push(black_box(((index * 7919) % 4093) as f64 - 2046.0)).unwrap();
-                }
-                for value in [-0.0, 0.0, f64::from_bits(1), -f64::MAX, f64::MAX] {
-                    values.push(value).unwrap();
-                }
-                let percentiles: Vec<_> = (0..=100).collect();
-                black_box(values.values(&percentiles, 1024 * 1024, &mut || Ok(())).unwrap());
-            });
-        });
-    }
-    group.finish();
-
-    let mut group = criterion.benchmark_group("journal_recovery");
-    group.bench_function("seven_days", |b| b.iter(|| runtime.block_on(journal_recovery())));
-    group.finish();
-    let mut group = criterion.benchmark_group("mutation_receipts");
-    group.bench_function("2048_files", |b| b.iter(|| runtime.block_on(mutation_receipts())));
-    group.finish();
-    criterion.final_summary();
+/// An Empty Accumulator And The Values It Will Take, Descending So Order Statistics Must Sort.
+fn empty(statistic: Aggregate, n: usize) -> (Accumulator, usize) {
+    (Accumulator::new(Agg::Of(statistic)), n)
 }
+
+/// An Accumulator Holding `n` Descending Values; Pushing Stays Outside The Measured Finish.
+fn filled(statistic: Aggregate, n: usize) -> (Accumulator, Aggregate, usize) {
+    let (mut accumulator, n) = empty(statistic, n);
+    for (capture, value) in (0..n).rev().enumerate() {
+        accumulator.push(capture as u64, &ScalarValue::Float(value as f64)).unwrap();
+    }
+    (accumulator, statistic, n)
+}
+
+#[library_benchmark]
+#[bench::median_13(setup = empty, args = (Aggregate::Median, 13))]
+#[bench::p95_13(setup = empty, args = (Aggregate::Percentile(95), 13))]
+#[bench::p99_13(setup = empty, args = (Aggregate::Percentile(99), 13))]
+#[bench::count_13(setup = empty, args = (Aggregate::Count, 13))]
+#[bench::min_13(setup = empty, args = (Aggregate::Min, 13))]
+#[bench::max_13(setup = empty, args = (Aggregate::Max, 13))]
+#[bench::mean_13(setup = empty, args = (Aggregate::Mean, 13))]
+#[bench::std_13(setup = empty, args = (Aggregate::Std, 13))]
+#[bench::rms_13(setup = empty, args = (Aggregate::Rms, 13))]
+#[bench::sum_13(setup = empty, args = (Aggregate::Sum, 13))]
+#[bench::median_2049(setup = empty, args = (Aggregate::Median, 2049))]
+#[bench::p95_2049(setup = empty, args = (Aggregate::Percentile(95), 2049))]
+#[bench::p99_2049(setup = empty, args = (Aggregate::Percentile(99), 2049))]
+#[bench::count_2049(setup = empty, args = (Aggregate::Count, 2049))]
+#[bench::min_2049(setup = empty, args = (Aggregate::Min, 2049))]
+#[bench::max_2049(setup = empty, args = (Aggregate::Max, 2049))]
+#[bench::mean_2049(setup = empty, args = (Aggregate::Mean, 2049))]
+#[bench::std_2049(setup = empty, args = (Aggregate::Std, 2049))]
+#[bench::rms_2049(setup = empty, args = (Aggregate::Rms, 2049))]
+#[bench::sum_2049(setup = empty, args = (Aggregate::Sum, 2049))]
+fn push((mut accumulator, n): (Accumulator, usize)) -> Accumulator {
+    for (capture, value) in (0..n).rev().enumerate() {
+        accumulator.push(capture as u64, &ScalarValue::Float(black_box(value as f64))).unwrap();
+    }
+    accumulator
+}
+
+#[library_benchmark]
+#[bench::median_13(setup = filled, args = (Aggregate::Median, 13))]
+#[bench::p95_13(setup = filled, args = (Aggregate::Percentile(95), 13))]
+#[bench::p99_13(setup = filled, args = (Aggregate::Percentile(99), 13))]
+#[bench::count_13(setup = filled, args = (Aggregate::Count, 13))]
+#[bench::min_13(setup = filled, args = (Aggregate::Min, 13))]
+#[bench::max_13(setup = filled, args = (Aggregate::Max, 13))]
+#[bench::mean_13(setup = filled, args = (Aggregate::Mean, 13))]
+#[bench::std_13(setup = filled, args = (Aggregate::Std, 13))]
+#[bench::rms_13(setup = filled, args = (Aggregate::Rms, 13))]
+#[bench::sum_13(setup = filled, args = (Aggregate::Sum, 13))]
+#[bench::median_2049(setup = filled, args = (Aggregate::Median, 2049))]
+#[bench::p95_2049(setup = filled, args = (Aggregate::Percentile(95), 2049))]
+#[bench::p99_2049(setup = filled, args = (Aggregate::Percentile(99), 2049))]
+#[bench::count_2049(setup = filled, args = (Aggregate::Count, 2049))]
+#[bench::min_2049(setup = filled, args = (Aggregate::Min, 2049))]
+#[bench::max_2049(setup = filled, args = (Aggregate::Max, 2049))]
+#[bench::mean_2049(setup = filled, args = (Aggregate::Mean, 2049))]
+#[bench::std_2049(setup = filled, args = (Aggregate::Std, 2049))]
+#[bench::rms_2049(setup = filled, args = (Aggregate::Rms, 2049))]
+#[bench::sum_2049(setup = filled, args = (Aggregate::Sum, 2049))]
+fn finish((accumulator, statistic, n): (Accumulator, Aggregate, usize)) {
+    let answer = black_box(accumulator.finish(&mut || Ok(())).unwrap());
+    let fraction = match statistic {
+        Aggregate::Median => Some(0.5),
+        Aggregate::Percentile(rank) => Some(f64::from(rank) / 100.0),
+        _ => None,
+    };
+    if let Some(fraction) = fraction {
+        let ScalarValue::Float(actual) = answer else {
+            panic!("order statistic must return a floating-point value");
+        };
+        let expected = (n - 1) as f64 * fraction;
+        let tolerance = 2.0 * f64::EPSILON * expected.abs().max(1.0);
+        assert!((actual - expected).abs() <= tolerance, "{statistic:?}: {actual} != {expected}");
+    }
+}
+
+#[library_benchmark]
+#[bench::in_memory(0)]
+#[bench::spilled(4101 * 16)]
+fn quantile_spill(memory: usize) {
+    let mut values = Quantiles::new(memory);
+    for index in 0..4096 {
+        values.push(black_box(((index * 7919) % 4093) as f64 - 2046.0)).unwrap();
+    }
+    for value in [-0.0, 0.0, f64::from_bits(1), -f64::MAX, f64::MAX] {
+        values.push(value).unwrap();
+    }
+    let percentiles: Vec<_> = (0..=100).collect();
+    black_box(values.values(&percentiles, 1024 * 1024, &mut || Ok(())).unwrap());
+}
+
+fn executor() -> Runtime {
+    Builder::new_current_thread().enable_all().build().unwrap()
+}
+
+#[library_benchmark]
+#[bench::seven_days(setup = executor)]
+fn journal(runtime: Runtime) {
+    runtime.block_on(journal_recovery());
+}
+
+#[library_benchmark]
+#[bench::files_256(setup = executor)]
+fn mutation_receipts(runtime: Runtime) {
+    runtime.block_on(receipts());
+}
+
+library_benchmark_group!(name = order_statistics, benchmarks = [push, finish]);
+
+library_benchmark_group!(name = storage, benchmarks = [quantile_spill, journal, mutation_receipts]);
+
+main!(library_benchmark_groups = order_statistics, payload_decode, spill_workloads, opened_files, storage_projection, storage);
 
 async fn journal_recovery() {
     let history = fixture::history();
@@ -200,14 +227,15 @@ async fn journal_recovery() {
     black_box(journal.list_recovery_entries(&checkpoint, &through, limits).await.unwrap());
 }
 
-async fn mutation_receipts() {
+async fn receipts() {
     let mut settings = fixture::config();
     // Retain Both Mutation Identities for Every File in This Workload.
-    settings.request.max_mutation_receipts = NonZeroUsize::new(2 * 2048).unwrap();
+    settings.request.max_mutation_receipts = NonZeroUsize::new(2 * FILES).unwrap();
     let f = fixture::Fixture::new(settings).await;
-    let window = f.storage.mutation_window().unwrap().id;
     let mut last = None;
-    for index in 0..2048 {
+    for index in 0..FILES {
+        // Callgrind Runs Slowly Enough to Outlive a Retry Window, So Every File Takes the Current One.
+        let window = f.storage.mutation_window().unwrap().id;
         let id = Identifier::new(format!("file-{index}")).unwrap();
         let create = MutationId {
             window: window.clone(),
@@ -230,7 +258,6 @@ async fn mutation_receipts() {
         f.storage.flush().await.unwrap();
         last = Some((finish, producer.session, reference));
     }
-    assert_eq!(f.storage.mutation_window().unwrap().id, window);
     let (finish, session, reference) = last.unwrap();
     assert_eq!(f.storage.finish_file_once(&finish, &session).await.unwrap(), reference);
     f.finish().await;
