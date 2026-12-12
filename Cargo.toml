@@ -2,7 +2,7 @@
 
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/conformance", "tools/packaging", "sdk/rust", "sdk/rust/derive"]
+members = ["benches", "crates/*", "tools/conformance", "tools/packaging", "sdk/rust", "sdk/rust/derive"]
 exclude = ["sdk/rust/tests/fixtures/sandbox", "examples/schematic"]
 
 # === Workspace Package === #

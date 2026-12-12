@@ -11,6 +11,7 @@
 
 /* === Modules === */
 
+mod decode;
 mod fixture;
 mod opened_files;
 mod projection;
@@ -59,7 +60,7 @@ use harmos_storage::{FileMetadata, Identifier, MutationId, ReadLimits, RecoveryP
 
 fn main() {
     let mut criterion = Criterion::default().configure_from_args();
-    let mut group = criterion.benchmark_group("integration/order_statistics");
+    let mut group = criterion.benchmark_group("order_statistics");
     for n in [2, 3, 4, 11, 13, 45, 100, 2049] {
         for statistic in [
             Aggregate::Median,
@@ -111,9 +112,10 @@ fn main() {
     }
     group.finish();
     let runtime = Runtime::new().unwrap();
+    decode::benchmarks(&mut criterion);
     spill::benchmarks(&mut criterion);
     opened_files::benchmarks(&mut criterion, &runtime);
-    let mut group = criterion.benchmark_group("integration/storage_projection");
+    let mut group = criterion.benchmark_group("storage_projection");
     for rows in [40_000, 1_000_000] {
         let mapped = runtime.block_on(projection::prepare(rows));
         for (name, offset, limit) in [("full", 0, rows), ("window", rows / 3, rows.min(4096))] {
@@ -125,7 +127,7 @@ fn main() {
     }
     group.finish();
 
-    let mut group = criterion.benchmark_group("integration/quantile_spill");
+    let mut group = criterion.benchmark_group("quantile_spill");
     for memory in [0, 4101 * 16] {
         group.bench_with_input(BenchmarkId::from_parameter(memory), &memory, |b, &memory| {
             b.iter(|| {
@@ -143,10 +145,10 @@ fn main() {
     }
     group.finish();
 
-    let mut group = criterion.benchmark_group("integration/journal_recovery");
+    let mut group = criterion.benchmark_group("journal_recovery");
     group.bench_function("seven_days", |b| b.iter(|| runtime.block_on(journal_recovery())));
     group.finish();
-    let mut group = criterion.benchmark_group("integration/mutation_receipts");
+    let mut group = criterion.benchmark_group("mutation_receipts");
     group.bench_function("2048_files", |b| b.iter(|| runtime.block_on(mutation_receipts())));
     group.finish();
     criterion.final_summary();

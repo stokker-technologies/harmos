@@ -11,7 +11,7 @@
 
 /* === Modules === */
 
-#[path = "benchmark_protocol.rs"]
+#[path = "protocol.rs"]
 mod protocol;
 
 /* === Imports === */

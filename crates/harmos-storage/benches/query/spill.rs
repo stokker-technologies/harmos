@@ -35,7 +35,7 @@ use harmos_storage::query::scalar::ScalarValue;
 /* === Public Functions === */
 
 pub fn benchmarks(criterion: &mut Criterion) {
-    let mut group = criterion.benchmark_group("integration/spill_workloads");
+    let mut group = criterion.benchmark_group("spill_workloads");
     group.sample_size(10);
     group.bench_function("merge_33768_rows_from_37_row_pages", |b| b.iter(merge_runs));
     group.bench_function("seven_days_of_hourly_pages", |b| b.iter(hourly_pages));

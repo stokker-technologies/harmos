@@ -7,7 +7,7 @@
  * ***
  */
 
-// Benchmark Columnar and Reference Payload Decoding
+// Benchmark Columnar and Reference Payload Decoding.
 
 /* === Modules === */
 
@@ -19,7 +19,6 @@
 use std::hint::black_box;
 
 // Third Party Imports
-extern crate harmos_domain as harmos;
 use criterion::{BenchmarkId, Criterion, Throughput};
 
 // Local Imports
@@ -52,10 +51,9 @@ struct Sample {
 
 /* === Private Functions === */
 
-fn main() {
-    let mut criterion = Criterion::default().configure_from_args();
+pub fn benchmarks(criterion: &mut Criterion) {
     let decoder = PayloadDecoder::new::<Sample>();
-    let mut group = criterion.benchmark_group("unit/payload_decode");
+    let mut group = criterion.benchmark_group("payload_decode");
     for rows in [40_000_u64, 1_000_000] {
         let payloads = (0..rows)
             .map(|row| {
@@ -84,7 +82,6 @@ fn main() {
         });
     }
     group.finish();
-    criterion.final_summary();
 }
 
 /* === Tests === */
