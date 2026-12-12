@@ -304,6 +304,8 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
     let mut current = receipt.version;
     let mut winner = create.value;
     let mut last = None;
+    // Every Round Is One Sample Of The Same Case, Published Once.
+    let mut rounds = Vec::with_capacity(CONTENTION_ROUNDS);
     for round in 0..CONTENTION_ROUNDS {
         let exchanges = (0..WRITERS)
             .map(|writer| {
@@ -314,9 +316,10 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
                 )
             })
             .collect::<Vec<_>>();
-        let outcomes = measure("object.contend.8", 1, || {
+        let (outcomes, measured) = timed(|| {
             runtime.block_on(async { futures_util::future::join_all(exchanges.iter().map(|exchange| backend.set_object(exchange))).await })
         });
+        rounds.push(measured);
         let outcomes = outcomes.into_iter().map(Result::unwrap).collect::<Vec<_>>();
         assert_eq!(outcomes.iter().filter(|outcome| matches!(outcome, CompareExchange::Applied(_))).count(), 1);
         for (exchange, outcome) in exchanges.into_iter().zip(outcomes) {
@@ -327,6 +330,7 @@ pub fn run(runtime: &tokio::runtime::Runtime, backend: &dyn StorageBackend, work
             last = Some((exchange, outcome));
         }
     }
+    publish("object.contend.8", &rounds);
     let (replay, outcome) = last.unwrap();
     let replayed = measure("object.replay.512", SAMPLES, || runtime.block_on(backend.set_object(&replay)).unwrap());
     assert_eq!(replayed, outcome);
@@ -364,23 +368,11 @@ pub fn measure<T>(name: &str, samples: usize, mut action: impl FnMut() -> T) -> 
     let mut measurements = Vec::with_capacity(samples);
     let mut result = None;
     for _ in 0..samples {
-        let allocation = allocations::Region::start();
-        let start = Instant::now();
-        let value = action();
-        let seconds = start.elapsed().as_secs_f64();
-        let (allocations, allocated_bytes, peak_heap_bytes) = allocation.finish();
-        measurements.push([seconds, allocations as f64, allocated_bytes as f64, peak_heap_bytes as f64]);
+        let (value, measured) = timed(&mut action);
+        measurements.push(measured);
         result = Some(value);
     }
-    let column = |index: usize| measurements.iter().map(|sample| sample[index]).collect::<Vec<_>>();
-    let seconds = column(0);
-    report::samples(name, "time", "s", &seconds);
-    report::samples(name, "allocations", "count", &column(1));
-    report::samples(name, "allocated", "bytes", &column(2));
-    report::samples(name, "heap_peak", "bytes", &column(3));
-    if let Some((count, unit)) = throughput(name) {
-        report::samples(name, "throughput", unit, &seconds.iter().map(|seconds| count / seconds).collect::<Vec<_>>());
-    }
+    publish(name, &measurements);
     result.unwrap()
 }
 
@@ -412,6 +404,29 @@ pub fn scan(
 }
 
 /* === Private Functions === */
+
+/// One Timed Run: Seconds, Allocations, Allocated Bytes And Peak Heap Bytes.
+fn timed<T>(action: impl FnOnce() -> T) -> (T, [f64; 4]) {
+    let allocation = allocations::Region::start();
+    let start = Instant::now();
+    let value = action();
+    let seconds = start.elapsed().as_secs_f64();
+    let (allocations, allocated_bytes, peak_heap_bytes) = allocation.finish();
+    (value, [seconds, allocations as f64, allocated_bytes as f64, peak_heap_bytes as f64])
+}
+
+/// Publish Every Metric Of A Case's Samples As One Row Each.
+fn publish(name: &str, measurements: &[[f64; 4]]) {
+    let column = |index: usize| measurements.iter().map(|sample| sample[index]).collect::<Vec<_>>();
+    let seconds = column(0);
+    report::samples(name, "time", "s", &seconds);
+    report::samples(name, "allocations", "count", &column(1));
+    report::samples(name, "allocated", "bytes", &column(2));
+    report::samples(name, "heap_peak", "bytes", &column(3));
+    if let Some((count, unit)) = throughput(name) {
+        report::samples(name, "throughput", unit, &seconds.iter().map(|seconds| count / seconds).collect::<Vec<_>>());
+    }
+}
 
 fn report_work(name: &str, before: StorageWork, after: StorageWork) {
     for (metric, unit, value) in [
