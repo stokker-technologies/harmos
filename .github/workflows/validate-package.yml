@@ -19,6 +19,32 @@ env:
   GIT_CONFIG_KEY_0: core.longpaths
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
+  package_csharp:
+    name: Package / C# SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+        sdk-tools: csharp
+    - name: Build the C# SDK
+      run: mise run build -- --language csharp --profile ${{ env.PROFILE }}
+    - name: Pack the C# SDK
+      run: mise run package -- --language csharp --profile ${{ env.PROFILE }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: package-${{ env.PROFILE }}-csharp-any
+        path: |
+          sdk/csharp/artifacts/packages/Harmos.*.nupkg
+          sdk/csharp/artifacts/packages/Harmos.*.snupkg
+        if-no-files-found: error
+        retention-days: 7
+    env:
+      MISE_ENABLE_TOOLS: python,uv,dotnet
   package_rust:
     name: Package / Library (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
