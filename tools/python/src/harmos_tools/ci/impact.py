@@ -37,6 +37,8 @@ JOBS = (
     "check",
     "build_product",
     "build_tests",
+    "build_bench",
+    "bench",
     "check_product",
     "package_rust",
     "prepare_test_fixtures",
@@ -44,9 +46,11 @@ JOBS = (
     "test",
     "rehearsal",
 )
-DEVELOPMENT = {"docs", "check", "build_product"}
+# A Push To dev Also Counts Micro Instructions, Which Becomes The Baseline Pull Requests Gate Against.
+DEVELOPMENT = {"docs", "check", "build_product", "build_bench", "bench"}
 CLASSES = {"docs", "rust", "rust_tests", "python", "csharp", "cpp", "package", "all"}
 PRODUCERS = {
+    "bench": {"build_bench"},
     "check_product": {"build_product"},
     "package_rust": {"build_product"},
     "prepare_test_fixtures": {"build_product", "build_tests"},
@@ -123,7 +127,7 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         selected.update(JOBS)
     if "rust_tests" in classes:
         languages.add("rust")
-        selected.update({"check", "test", "test_unit"})
+        selected.update({"check", "test", "test_unit", "bench"})
     if "python" in classes:
         languages.update({"python", "rust"})
         selected.update({"docs", "check", "check_product", "test"})
