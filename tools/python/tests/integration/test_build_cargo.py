@@ -311,7 +311,7 @@ class FocusedCargoTests(unittest.TestCase):
                         patch.dict(os.environ, GITHUB_OUTPUT=str(output)),
                         patch.object(review, "github_release_mode", return_value={"mode": mode, "sha": sha}) as decision,
                     ):
-                        self.assertEqual(tasks.main(["ci:release-mode"]), 0)
+                        self.assertEqual(tasks.main(["ci", "release-mode"]), 0)
                     decision.assert_called_once_with()
                     fields = dict(line.split("=", 1) for line in output.read_text().splitlines())
                     self.assertEqual(fields, {"mode": mode, "sha": sha})

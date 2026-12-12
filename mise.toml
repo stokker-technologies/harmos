@@ -142,87 +142,16 @@ run = "{{vars.tools}} harmos_tools.release.preflight{% if usage.review %} --revi
 
 # === Internal Steps === #
 
+[tasks.ci]
+hide = true
+description = "Run One CI Workflow Step, Such as review, required or sdk-tools"
+run = "{{vars.tools}} harmos_tools.ci.tasks ci"
+
 [tasks."ci:impact"]
 hide = true
 description = "CI / Impact"
 run = "{{vars.tools}} harmos_tools.ci.impact"
 
-[tasks."ci:native-dependencies"]
-hide = true
-description = "CI / Native Dependencies"
-run = "{{vars.tools}} harmos_tools.ci.native native-dependencies"
-
-[tasks."ci:restore-permissions"]
-hide = true
-description = "CI / Restore Permissions"
-run = "{{vars.tools}} harmos_tools.ci.native restore-permissions"
-
-[tasks."ci:sdk-tools"]
-hide = true
-description = "CI / Sdk Tools"
-run = "{{vars.tools}} harmos_tools.ci.native sdk-tools"
-
-[tasks."ci:csharp-runtime"]
-hide = true
-description = "CI / Csharp Runtime"
-run = "{{vars.tools}} harmos_tools.ci.native csharp-runtime"
-
-[tasks."ci:cpp-cache"]
-hide = true
-description = "CI / Cpp Cache"
-run = "{{vars.tools}} harmos_tools.ci.native cpp-cache"
-
-[tasks."ci:quick-check"]
-hide = true
-description = "CI / Quick Check"
-run = "{{vars.tools}} harmos_tools.ci.native quick-check"
-
-[tasks."ci:pack"]
-hide = true
-description = "CI / Pack"
-run = "{{vars.tools}} harmos_tools.ci.tasks ci:pack"
-
-[tasks."ci:extract"]
-hide = true
-description = "CI / Extract"
-run = "{{vars.tools}} harmos_tools.ci.tasks ci:extract"
-
-[tasks."ci:summary"]
-hide = true
-description = "CI / Summary"
-run = "{{vars.tools}} harmos_tools.ci.tasks ci:summary"
-
-[tasks."ci:nightly-freshness"]
-hide = true
-description = "CI / Nightly Freshness"
-run = "{{vars.tools}} harmos_tools.ci.tasks ci:nightly-freshness"
-
-[tasks."ci:nightly-report"]
-hide = true
-description = "CI / Nightly Report"
-run = "{{vars.tools}} harmos_tools.ci.tasks ci:nightly-report"
-
-[tasks."ci:mirror"]
-hide = true
-description = "CI / Mirror"
-run = "{{vars.tools}} harmos_tools.ci.tasks ci:mirror"
-
-
-[tasks."ci:release-mode"]
-hide = true
-description = "CI / Release Mode"
-run = "{{vars.tools}} harmos_tools.ci.tasks ci:release-mode"
-
-[tasks."ci:review"]
-hide = true
-description = "CI / Review"
-run = "{{vars.tools}} harmos_tools.ci.tasks ci:review"
-
-
-[tasks."ci:required"]
-hide = true
-description = "Check / CI / Required"
-run = "{{vars.tools}} harmos_tools.ci.tasks ci:required"
 
 [tasks."prepare:tests:fixtures"]
 hide = true

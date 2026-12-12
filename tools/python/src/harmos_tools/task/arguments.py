@@ -16,10 +16,8 @@ import argparse
 from pathlib import Path
 
 # Third Party Imports
-
-
 # Local Imports
-
+from ..ci import native
 
 # Type Checking Imports
 
@@ -122,7 +120,7 @@ def parse(arguments: list[str] | None = None) -> tuple[argparse.ArgumentParser, 
             release.add_argument("--profile", choices=("dev", "release"))
             release.add_argument("--stage-only", action="store_true")
         release.add_argument("arguments", nargs=argparse.REMAINDER)
-    helpers = (
+    steps = (
         "pack",
         "extract",
         "summary",
@@ -132,11 +130,12 @@ def parse(arguments: list[str] | None = None) -> tuple[argparse.ArgumentParser, 
         "review",
         "release-mode",
         "required",
+        *native.OPERATIONS,
     )
-    for name in helpers:
-        helper = commands.add_parser(f"ci:{name}")
-        helper.add_argument("--profile", choices=("dev", "release", "bench"), default="dev")
-        helper.add_argument("arguments", nargs=argparse.REMAINDER)
+    helper = commands.add_parser("ci")
+    helper.add_argument("step", choices=steps)
+    helper.add_argument("--profile", choices=("dev", "release", "bench"), default="dev")
+    helper.add_argument("arguments", nargs=argparse.REMAINDER)
     options = parser.parse_args(arguments)
 
     return parser, options

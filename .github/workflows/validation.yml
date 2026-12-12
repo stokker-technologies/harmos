@@ -42,7 +42,7 @@ jobs:
       with:
         platform: unix
     - name: Run Quick Checks
-      run: mise run ci:quick-check --
+      run: mise run ci -- quick-check
     env:
       MISE_ENABLE_TOOLS: python,uv,rust,node,pnpm,taplo,go,go:github.com/rhysd/actionlint/cmd/actionlint,aqua:koalaman/shellcheck,aqua:bufbuild/buf
   check:
@@ -121,7 +121,7 @@ jobs:
         path: target/ci
     - name: Restore C# Executable Permissions
       if: runner.os == 'Linux'
-      run: mise run ci:restore-permissions -- --profile ${{ env.PROFILE }}
+      run: mise run ci -- restore-permissions --profile ${{ env.PROFILE }}
     - name: Test the C# Solution
       run: mise run test -- --language csharp --profile ${{ env.PROFILE }}
       env:
@@ -240,7 +240,7 @@ jobs:
           || 'READ_ONLY' }}
     - name: Install Linux C++ Prerequisites
       if: runner.os == 'Linux'
-      run: mise run ci:native-dependencies --
+      run: mise run ci -- native-dependencies
     - name: Run Project Task
       run: mise run build -- --artifact tests --profile ${{ env.PROFILE }}
       env:

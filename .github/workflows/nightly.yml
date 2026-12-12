@@ -42,7 +42,7 @@ jobs:
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
     - name: Run Project Task
-      run: mise run ci:nightly-freshness --
+      run: mise run ci -- nightly-freshness
       env:
         GH_TOKEN: ${{ github.token }}
       id: freshness

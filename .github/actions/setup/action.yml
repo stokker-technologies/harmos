@@ -212,7 +212,7 @@ runs:
     shell: bash
     env:
       SDK_TOOLS: ${{ inputs.sdk-tools }}
-    run: mise run ci:sdk-tools --
+    run: mise run ci -- sdk-tools
   - name: Prepare Python SDK Environment
     if: contains(inputs.sdk-tools, 'python')
     shell: bash
@@ -220,11 +220,11 @@ runs:
   - name: Activate the C# Runtime for Fixture Consumers
     if: contains(inputs.sdk-tools, 'csharp')
     shell: bash
-    run: mise run ci:csharp-runtime --
+    run: mise run ci -- csharp-runtime
   - name: Prepare C++ Binary Cache
     if: contains(inputs.sdk-tools, 'cpp')
     shell: bash
-    run: mise run ci:cpp-cache --
+    run: mise run ci -- cpp-cache
     env:
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.cache/vcpkg/archives
   # The Job Saves This Cache Even When It Fails or Times Out, So a Cold Dependency Build Resumes Instead of Restarting.

@@ -126,7 +126,7 @@ jobs:
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
     - name: Run Project Task
-      run: mise run ci:required --
+      run: mise run ci -- required
       env:
         RESULTS: ${{ toJSON(needs) }}
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9

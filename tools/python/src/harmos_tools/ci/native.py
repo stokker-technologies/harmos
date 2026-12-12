@@ -31,6 +31,8 @@ from ..task.execute import command, task
 
 # === Constants === #
 
+OPERATIONS = ("native-dependencies", "restore-permissions", "sdk-tools", "csharp-runtime", "cpp-cache", "quick-check")
+
 # === Types === #
 
 # === Classes === #
@@ -38,13 +40,11 @@ from ..task.execute import command, task
 # === Public Functions === #
 
 
-def main() -> None:
+def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "operation", choices=("native-dependencies", "restore-permissions", "sdk-tools", "csharp-runtime", "cpp-cache", "quick-check")
-    )
+    parser.add_argument("operation", choices=OPERATIONS)
     parser.add_argument("--profile", choices=("dev", "release"), default="dev")
-    options = parser.parse_args()
+    options = parser.parse_args(arguments)
     match options.operation:
         case "native-dependencies":
             command(["sudo", "apt-get", "update"])
@@ -77,6 +77,7 @@ def main() -> None:
             task("format", "--check")
             task("lint", "--language", "python")
             task("check:repository")
+    return 0
 
 
 # === Private Functions === #
@@ -84,4 +85,4 @@ def main() -> None:
 # === Entry Point === #
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
