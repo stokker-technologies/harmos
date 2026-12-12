@@ -104,6 +104,7 @@ fn benchmarks(c: &mut Criterion) {
         b.iter(|| editor.state().blocking_read(|ledger| ledger.balance(HOUSE)).expect("open"));
     });
     group.bench_function(BenchmarkId::new("undo_redo", "blocking"), |b| {
+        editor.blocking_commit(deposit(1)).expect("accepted");
         b.iter_custom(|iterations| {
             reversed(iterations, |undo| {
                 if undo {

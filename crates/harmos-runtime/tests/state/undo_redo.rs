@@ -110,7 +110,8 @@ async fn random_histories_of_two_principals_match_per_principal_stacks() {
                     undoable: !model[index].0.is_empty(),
                     redoable: !model[index].1.is_empty(),
                 };
-                assert_eq!(available_to(&runtime, principal.clone()).await, expected, "seed {seed}");
+                let answered = runtime.state.reversals(principal.clone(), Focus::all()).await.unwrap().value;
+                assert_eq!(answered, expected, "seed {seed}");
             }
         }
 
@@ -132,8 +133,4 @@ async fn random_histories_of_two_principals_match_per_principal_stacks() {
         // Stop
         crate::support::app::stop(&runtime).await.unwrap();
     }
-}
-
-async fn available_to(runtime: &harmos_runtime::Runtime<support::Bank>, principal: harmos_runtime::state::PrincipalId) -> Reversals {
-    runtime.state.reversals(principal, Focus::all()).await.unwrap().value
 }
