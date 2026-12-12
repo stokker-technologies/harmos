@@ -63,7 +63,7 @@ class NightlyRunTests(unittest.TestCase):
             ):
                 # Plan The First Scheduled Build Without A Published Tag.
                 lookup.return_value = SimpleNamespace(returncode=1, stdout="HTTP/2.0 404", stderr="")
-                self.assertEqual(tasks.main(["ci:nightly-freshness"]), 0)
+                self.assertEqual(tasks.main(["ci", "nightly-freshness"]), 0)
                 self.assertEqual(output.read_text().splitlines()[-1], "build=true")
                 request.assert_not_called()
 
@@ -71,7 +71,7 @@ class NightlyRunTests(unittest.TestCase):
                 lookup.return_value = SimpleNamespace(returncode=0, stdout="", stderr="")
                 for published, expected in (("a" * 40, False), ("b" * 40, True)):
                     request.return_value = {"object": {"sha": published}}
-                    self.assertEqual(tasks.main(["ci:nightly-freshness"]), 0)
+                    self.assertEqual(tasks.main(["ci", "nightly-freshness"]), 0)
                     self.assertEqual(output.read_text().splitlines()[-1], f"build={str(expected).lower()}")
 
                 # Refuse Unavailable Or Malformed Provider Evidence.
@@ -79,12 +79,12 @@ class NightlyRunTests(unittest.TestCase):
                 for failure in ("HTTP 403", "HTTP 429", "HTTP 500", "connection refused"):
                     lookup.return_value = SimpleNamespace(returncode=1, stdout="", stderr=failure)
                     with self.assertRaises(RuntimeError):
-                        tasks.main(["ci:nightly-freshness"])
+                        tasks.main(["ci", "nightly-freshness"])
                     self.assertEqual(output.read_bytes(), previous)
                 lookup.return_value = SimpleNamespace(returncode=0, stdout="", stderr="")
                 request.side_effect = subprocess.CalledProcessError(1, "gh")
                 with self.assertRaises(subprocess.CalledProcessError):
-                    tasks.main(["ci:nightly-freshness"])
+                    tasks.main(["ci", "nightly-freshness"])
                 request.side_effect = None
 
                 # Dispatch Manually And Let The Oldest Run Own The Revision.
@@ -95,19 +95,19 @@ class NightlyRunTests(unittest.TestCase):
                         pages.side_effect = lambda endpoint, key, status=status, identifier=identifier: (
                             [{"id": identifier}] if f"status={status}" in endpoint else []
                         )
-                        self.assertEqual(tasks.main(["ci:nightly-freshness"]), 0)
+                        self.assertEqual(tasks.main(["ci", "nightly-freshness"]), 0)
                         self.assertEqual(output.read_text().splitlines()[-1], f"build={str(expected).lower()}")
                 pages.side_effect = None
                 pages.return_value = [{"id": 7}]
-                self.assertEqual(tasks.main(["ci:nightly-freshness"]), 0)
+                self.assertEqual(tasks.main(["ci", "nightly-freshness"]), 0)
                 self.assertEqual(output.read_text().splitlines()[-1], "build=true")
                 lookup.assert_not_called()
                 pages.side_effect = subprocess.CalledProcessError(1, "gh")
                 with self.assertRaises(subprocess.CalledProcessError):
-                    tasks.main(["ci:nightly-freshness"])
+                    tasks.main(["ci", "nightly-freshness"])
                 os.environ["GITHUB_REF"] = "refs/heads/feature"
                 with self.assertRaises(ValueError):
-                    tasks.main(["ci:nightly-freshness"])
+                    tasks.main(["ci", "nightly-freshness"])
 
             # Publish Through The Same Channel-Aware Entry Point As Stable Releases.
             with patch.object(nightly, "publish") as publish:
@@ -123,7 +123,7 @@ class NightlyRunTests(unittest.TestCase):
             ):
                 for published in (True, False):
                     report.return_value = published
-                    self.assertEqual(tasks.main(["ci:nightly-report"]), 0)
+                    self.assertEqual(tasks.main(["ci", "nightly-report"]), 0)
                     self.assertEqual(output.read_text().splitlines()[-1], f"published={str(published).lower()}")
                     report.assert_called_with(Path(temporary), results, environment["RUN_URL"])
         finally:

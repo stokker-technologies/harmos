@@ -21,7 +21,7 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 from ..task import arguments, bench, build, check, format, generate, lint, package, prepare, release, test
-from . import workflow
+from . import native, workflow
 
 # Type Checking Imports
 
@@ -62,8 +62,10 @@ def main(arguments: list[str] | None = None) -> int:
 
 def dispatch(selected: list[str] | None = None) -> int:
     parser, options = arguments.parse(selected)
-    if options.command.startswith("ci:"):
-        return workflow.run(options.command.partition(":")[2], options.arguments, options.profile)
+    if options.command == "ci":
+        if options.step in native.OPERATIONS:
+            return native.main([options.step, *options.arguments])
+        return workflow.run(options.step, options.arguments, options.profile)
     match options.command:
         case "prepare":
             return prepare.run(options, parser)
