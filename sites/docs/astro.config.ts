@@ -75,11 +75,7 @@ export default defineConfig({
         { label: "Operations Reference", items: [{ autogenerate: { directory: "../../target/docs/generated/reference/operations" } }] },
         {
           label: "Project",
-          items: [
-            { autogenerate: { directory: "../../docs/project" } },
-            "contributing",
-            { label: "Benchmarks", link: "/benchmarks/" },
-          ],
+          items: [{ autogenerate: { directory: "../../docs/project" } }, "contributing", { label: "Benchmarks", link: "/benchmarks/" }],
         },
       ],
     }),
