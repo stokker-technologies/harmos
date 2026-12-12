@@ -16,7 +16,7 @@ use std::sync::Arc;
 // Third Party Imports
 use arrow_array::{Float64Array, RecordBatch, UInt64Array};
 use arrow_schema::{DataType, Field, Schema};
-use criterion::Criterion;
+use gungraun::{library_benchmark, library_benchmark_group};
 
 // Local Imports
 use harmos_query::Accumulator;
@@ -34,19 +34,15 @@ use harmos_storage::query::scalar::ScalarValue;
 
 /* === Public Functions === */
 
-pub fn benchmarks(criterion: &mut Criterion) {
-    let mut group = criterion.benchmark_group("spill_workloads");
-    group.sample_size(10);
-    group.bench_function("merge_33768_rows_from_37_row_pages", |b| b.iter(merge_runs));
-    group.bench_function("seven_days_of_hourly_pages", |b| b.iter(hourly_pages));
-    group.bench_function("seven_days_of_percentiles", |b| b.iter(percentiles));
-    group.bench_function("seven_days_of_downsampling", |b| b.iter(downsampling));
-    group.finish();
-}
+library_benchmark_group!(
+    name = spill_workloads,
+    benchmarks = [merge_33768_rows_from_37_row_pages, seven_days_of_hourly_pages, seven_days_of_percentiles, seven_days_of_downsampling]
+);
 
 /* === Private Functions === */
 
-fn merge_runs() {
+#[library_benchmark]
+fn merge_33768_rows_from_37_row_pages() {
     let rows = 33_768;
     let schema = Arc::new(Schema::new(vec![Field::new("key", DataType::UInt64, false), Field::new("ordinal", DataType::UInt64, false)]));
     let batch = RecordBatch::try_new(
@@ -76,7 +72,8 @@ fn merge_runs() {
     }
 }
 
-fn hourly_pages() {
+#[library_benchmark]
+fn seven_days_of_hourly_pages() {
     let schema = Arc::new(Schema::new(vec![Field::new("value", DataType::UInt64, false)]));
     let page = RecordBatch::try_new(schema.clone(), vec![Arc::new(UInt64Array::from((0..20_000).collect::<Vec<u64>>()))]).unwrap();
     let mut writer = TableWriter::new(schema).unwrap();
@@ -91,7 +88,8 @@ fn hourly_pages() {
     }
 }
 
-fn percentiles() {
+#[library_benchmark]
+fn seven_days_of_percentiles() {
     let values = (0..7 * 24 * 60).map(|i| ((i * 19 % 101) as f64 - 50.0).sin()).collect::<Vec<_>>();
     for rank in [0, 13, 50, 77, 100] {
         let mut accumulator =
@@ -103,7 +101,8 @@ fn percentiles() {
     }
 }
 
-fn downsampling() {
+#[library_benchmark]
+fn seven_days_of_downsampling() {
     let schema = Arc::new(Schema::new(vec![Field::new("x", DataType::Float64, false), Field::new("y", DataType::Float64, false)]));
     let x = (1..=10_080).map(f64::from).collect::<Vec<_>>();
     let y = x.iter().map(|value| (value * 0.13).sin()).collect::<Vec<_>>();

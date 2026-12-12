@@ -19,7 +19,7 @@
 use std::hint::black_box;
 
 // Third Party Imports
-use criterion::{BenchmarkId, Criterion, Throughput};
+use gungraun::{library_benchmark, library_benchmark_group};
 
 // Local Imports
 use harmos_query::PayloadDecoder;
@@ -28,6 +28,7 @@ use harmos_storage::Message;
 /* === Constants === */
 
 const CHUNK_ROWS: usize = 16_384;
+const ROWS: u64 = 40_000;
 
 /* === Macros === */
 
@@ -49,39 +50,40 @@ struct Sample {
 
 /* === Public Functions === */
 
+library_benchmark_group!(name = payload_decode, benchmarks = [decode, reference]);
+
 /* === Private Functions === */
 
-pub fn benchmarks(criterion: &mut Criterion) {
-    let decoder = PayloadDecoder::new::<Sample>();
-    let mut group = criterion.benchmark_group("payload_decode");
-    for rows in [40_000_u64, 1_000_000] {
-        let payloads = (0..rows)
-            .map(|row| {
-                Sample {
-                    x: row as f64,
-                    y: (row * 7919 % 65521) as f64,
-                }
-                .encode()
-            })
-            .collect::<Vec<_>>();
-        let chunks = payloads.chunks(CHUNK_ROWS).map(|chunk| chunk.iter().map(Vec::as_slice).collect::<Vec<_>>()).collect::<Vec<_>>();
-        group.throughput(Throughput::Elements(rows));
-        group.bench_with_input(BenchmarkId::new("columnar", rows), &chunks, |b, chunks| {
-            b.iter(|| {
-                for chunk in chunks {
-                    black_box(decoder.decode(chunk).unwrap());
-                }
-            });
-        });
-        group.bench_with_input(BenchmarkId::new("reference", rows), &chunks, |b, chunks| {
-            b.iter(|| {
-                for chunk in chunks {
-                    black_box(decoder.reference(chunk).unwrap());
-                }
-            });
-        });
+/// Encoded Payloads In Read-Sized Chunks, Built Outside The Measured Decode.
+fn payloads() -> (PayloadDecoder, Vec<Vec<u8>>) {
+    let payloads = (0..ROWS)
+        .map(|row| {
+            Sample {
+                x: row as f64,
+                y: (row * 7919 % 65521) as f64,
+            }
+            .encode()
+        })
+        .collect();
+    (PayloadDecoder::new::<Sample>(), payloads)
+}
+
+#[library_benchmark]
+#[bench::columnar(setup = payloads)]
+fn decode((decoder, payloads): (PayloadDecoder, Vec<Vec<u8>>)) {
+    for chunk in payloads.chunks(CHUNK_ROWS) {
+        let chunk = chunk.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        black_box(decoder.decode(&chunk).unwrap());
     }
-    group.finish();
+}
+
+#[library_benchmark]
+#[bench::reference(setup = payloads)]
+fn reference((decoder, payloads): (PayloadDecoder, Vec<Vec<u8>>)) {
+    for chunk in payloads.chunks(CHUNK_ROWS) {
+        let chunk = chunk.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        black_box(decoder.reference(&chunk).unwrap());
+    }
 }
 
 /* === Tests === */

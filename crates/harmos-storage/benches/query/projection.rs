@@ -14,6 +14,8 @@ use std::num::{NonZeroU32, NonZeroUsize};
 
 // Third Party Imports
 use arrow_array::Float64Array;
+use gungraun::{library_benchmark, library_benchmark_group};
+use tokio::runtime::{Builder, Runtime};
 
 // Local Imports
 use super::fixture;
@@ -30,7 +32,7 @@ use harmos_storage::{Identifier, Message, PayloadEncoding, RecordInput, SchemaKe
 
 /* === Structs === */
 
-pub(crate) struct Mapped {
+pub struct Mapped {
     fixture: fixture::Fixture,
     schema: SchemaKey,
     at: StorageCursor,
@@ -45,14 +47,40 @@ struct PlotSample {
 /* === Implementations === */
 
 impl Mapped {
-    pub(crate) async fn finish(self) {
+    async fn finish(self) {
         self.fixture.finish().await;
     }
 }
 
 /* === Public Functions === */
 
-pub(crate) async fn prepare(rows: usize) -> Mapped {
+library_benchmark_group!(name = storage_projection, benchmarks = [projection]);
+
+/* === Private Functions === */
+
+const ROWS: usize = 40_000;
+
+/// Stored Records And The Rows A Scan Selects, Written Outside The Measured Query.
+fn mapped(window: bool) -> (Runtime, Mapped, usize, usize) {
+    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+    let mapped = runtime.block_on(prepare(ROWS));
+    let (offset, limit) = if window { (ROWS / 3, 4096) } else { (0, ROWS) };
+    (runtime, mapped, offset, limit)
+}
+
+#[library_benchmark]
+#[bench::full_40000(setup = mapped, args = (false), teardown = close)]
+#[bench::window_40000(setup = mapped, args = (true), teardown = close)]
+fn projection((runtime, mapped, offset, limit): (Runtime, Mapped, usize, usize)) -> (Runtime, Mapped) {
+    black_box(runtime.block_on(scan(&mapped, black_box(offset), black_box(limit))));
+    (runtime, mapped)
+}
+
+fn close((runtime, mapped): (Runtime, Mapped)) {
+    runtime.block_on(mapped.finish());
+}
+
+async fn prepare(rows: usize) -> Mapped {
     let mut seed = 0x1234_5678_u64;
     let payloads = (0..rows)
         .map(|row| {
@@ -95,7 +123,7 @@ pub(crate) async fn prepare(rows: usize) -> Mapped {
     Mapped { fixture, schema, at }
 }
 
-pub(crate) async fn scan(mapped: &Mapped, offset: usize, limit: usize) -> Vec<(f64, f64)> {
+async fn scan(mapped: &Mapped, offset: usize, limit: usize) -> Vec<(f64, f64)> {
     let mut query = Query {
         merge: None,
         at: mapped.at.clone(),

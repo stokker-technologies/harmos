@@ -17,7 +17,6 @@ import json
 import math
 import os
 import platform
-import shutil
 import sys
 import time
 from collections.abc import Sequence
@@ -39,6 +38,8 @@ from . import archive, policy, report
 # === Constants === #
 
 CRITERION = report.BENCHMARKS / "criterion"
+# Micro Benchmarks Count Instructions Under Callgrind, So A Pull Request Compares Exactly Against The `dev` Baseline.
+GUNGRAUN = report.BENCHMARKS / "gungraun"
 BASELINE = "dev"
 # System Benchmarks Live In The Root Benchmark Crate; Every Other Bench Target Is A Micro Benchmark.
 SYSTEM = Path("benches/Cargo.toml")
@@ -51,7 +52,7 @@ SYSTEM = Path("benches/Cargo.toml")
 
 
 def run(directory: Path, tier: str, refresh: bool, extra: Sequence[str]) -> int:
-    """Measure One Tier; Micro Rows Compare With The `dev` Baseline, System Rows Are Published As A Trend."""
+    """Measure One Tier; Micro Instruction Counts Fail Past The `dev` Baseline Limit, System Rows Are A Published Trend."""
     rules = policy.load(directory)
     harmos_tools.test.evidence.preflight(directory, tier, "rust", "bench")
     identity = {
@@ -72,14 +73,17 @@ def run(directory: Path, tier: str, refresh: bool, extra: Sequence[str]) -> int:
         raise policy.TestError(
             f"no {tier} benchmark produced results; Rebuild the native benchmark artifacts with mise run build -- --artifact bench"
         )
+    regressed = False
     for row in document["benchmarks"]:
         if row["baseline"] is None or row["threshold_percent"] is None:
             continue
         change = (row["value"] - row["baseline"]) / row["baseline"] * 100
         if math.isfinite(change) and change > row["threshold_percent"]:
-            print(f"benchmark regression: {row['bench']} {row['case']}: {change:.1f}%")
+            # A Refresh Records What dev Now Costs; Only A Comparison Against It Can Fail.
+            regressed = not refresh
+            print(f"benchmark regression: {row['bench']} {row['case']}: {change:.1f}% over {row['threshold_percent']}%")
     print(f"bench {tier}: {len(rows)} rows; see {report.BENCHMARKS}")
-    return 0 if status == 0 else 1
+    return 0 if status == 0 and not regressed else 1
 
 
 def rust(directory: Path, tier: str, refresh: bool, extra: Sequence[str], identity: dict) -> tuple[list[dict], int]:
@@ -102,17 +106,19 @@ def rust(directory: Path, tier: str, refresh: bool, extra: Sequence[str], identi
         owner = manifest.parent / name
         if manifest.is_absolute() or ".." in owner.parts:
             raise policy.TestError("benchmark owner escapes the repository; Rebuild the native benchmark artifacts")
+        if tier == "micro":
+            counted, code = _instructions(directory, message, name, owner, compatibility, refresh, extra)
+            rows.extend(counted)
+            status = status or code
+            continue
         home = report.native_directory(directory, CRITERION / compatibility / owner)
         _refuse_links(home)
-        baselines = criterion_baselines(home) if tier == "micro" else {}
         output = home / "rows.jsonl"
         output.unlink(missing_ok=True)
         since = time.time()
         environment = dict(os.environ, CRITERION_HOME=str(home), BENCH_OUTPUT=str(output))
         environment.pop("STKR_TEST_REPORT_DIR", None)
         command = [str(directory / message["executable"]), "--bench"]
-        if tier == "micro":
-            command += ["--baseline-lenient", BASELINE]
         code, peak = harmos_tools.test.execution.measured([*command, *extra], directory / manifest.parent, environment)
         status = status or code
         _refuse_links(home)
@@ -121,24 +127,20 @@ def rust(directory: Path, tier: str, refresh: bool, extra: Sequence[str], identi
                 continue
             benchmark = json.loads(path.with_name("benchmark.json").read_text(encoding="utf-8"))
             median = json.loads(path.read_text(encoding="utf-8"))["median"]
-            key = path.parent.parent
             rows.append(
                 {
                     "bench": name,
-                    "case": benchmark.get("full_id", key.name),
+                    "case": benchmark.get("full_id", path.parent.parent.name),
                     "metric": "time",
                     "unit": "ns",
                     "value": median["point_estimate"],
                     "low": median["confidence_interval"]["lower_bound"],
                     "high": median["confidence_interval"]["upper_bound"],
-                    "baseline": baselines.get(key),
                 }
             )
-            if code == 0 and tier == "micro" and (refresh or key not in baselines):
-                shutil.copytree(path.parent, key / BASELINE, dirs_exist_ok=True)
         if output.is_file():
             rows.extend({"bench": name, **json.loads(entry)} for entry in output.read_text(encoding="utf-8").splitlines() if entry)
-        if tier == "system" and peak is not None:
+        if peak is not None:
             rows.append({"bench": name, "case": "process", "metric": "resident_peak", "unit": "bytes", "value": peak})
     return rows, status
 
@@ -150,19 +152,45 @@ def baseline_identity(identity: dict) -> str:
     return hashlib.sha256(json.dumps(compatible, sort_keys=True).encode()).hexdigest()
 
 
-def criterion_baselines(home: Path) -> dict[Path, float]:
-    medians = {}
-    for path in home.rglob(f"{BASELINE}/estimates.json") if home.is_dir() else []:
-        try:
-            median = json.loads(path.read_text(encoding="utf-8"))["median"]["point_estimate"]
-        except (OSError, ValueError, KeyError, TypeError):
-            continue
-        if not isinstance(median, bool) and isinstance(median, (int, float)) and math.isfinite(median) and median > 0:
-            medians[path.parent.parent] = median
-    return medians
-
-
 # === Private Functions === #
+
+
+def _instructions(
+    directory: Path, message: dict, name: str, owner: Path, compatibility: str, refresh: bool, extra: Sequence[str]
+) -> tuple[list[dict], int]:
+    """Count One Micro Target Under Callgrind; A Refresh Saves The `dev` Baseline, Otherwise Rows Compare Against It."""
+    home = report.native_directory(directory, GUNGRAUN / compatibility / owner)
+    _refuse_links(home)
+    since = time.time()
+    environment = dict(os.environ, GUNGRAUN_HOME=str(home))
+    environment.pop("STKR_TEST_REPORT_DIR", None)
+    command = [
+        str(directory / message["executable"]),
+        "--bench",
+        "--save-summary=json",
+        "--callgrind-args=--cache-sim=no",
+        f"--save-baseline={BASELINE}" if refresh else f"--baseline={BASELINE}",
+        *extra,
+    ]
+    code, _ = harmos_tools.test.execution.measured(command, directory / Path(message["manifest_path"]).parent, environment)
+    _refuse_links(home)
+    rows = []
+    for path in sorted(home.rglob("summary.json")):
+        if path.stat().st_mtime < since:
+            continue
+        summary = json.loads(path.read_text(encoding="utf-8"))
+        counted = summary["profiles"][0]["data"]["total"]["metrics"]["Ir"]["values"]
+        rows.append(
+            {
+                "bench": name,
+                "case": "/".join(filter(None, (summary["group"], summary["function_name"], summary.get("id")))),
+                "metric": "instructions",
+                "unit": "count",
+                "value": counted["new"],
+                "baseline": counted.get("old"),
+            }
+        )
+    return rows, code
 
 
 def _refuse_links(home: Path) -> None:

@@ -185,6 +185,44 @@ class BenchmarkRelease(unittest.TestCase):
         finally:
             temporary_directory.cleanup()
 
+    def test_micro_counts_instructions_and_only_a_comparison_fails_on_regression(self) -> None:
+        temporary_directory = tempfile.TemporaryDirectory()
+        try:
+            directory = Path(temporary_directory.name)
+            message = {"executable": "target/release/deps/merge", "manifest_path": "crates/harmos-query/Cargo.toml"}
+            commands = []
+
+            def measured(command: list[str], _cwd: Path, environment: dict) -> tuple[int, None]:
+                commands.append(command)
+                case = Path(environment["GUNGRAUN_HOME"]) / "merge/merge/time_merge.record_range"
+                case.mkdir(parents=True)
+                values = {"new": 1100, "old": 1000}
+                summary = {"group": "merge", "function_name": "time_merge", "id": "record_range"}
+                summary["profiles"] = [{"data": {"total": {"metrics": {"Ir": {"values": values}}}}}]
+                (case / "summary.json").write_text(json.dumps(summary))
+                return 0, None
+
+            with patch.object(harmos_tools.test.execution, "measured", side_effect=measured):
+                rows, code = harmos_tools.test.benchmark._instructions(
+                    directory, message, "merge", Path("crates/harmos-query/merge"), "identity", False, []
+                )
+            self.assertEqual(code, 0)
+            self.assertIn("--baseline=dev", commands[0])
+            row = {"bench": "merge", "case": "merge/time_merge/record_range", "metric": "instructions", "unit": "count"}
+            self.assertEqual(rows, [{**row, "value": 1100, "baseline": 1000}])
+            rules = harmos_tools.test.policy.Policy(limits={}, deadlines={}, overrides=(), bench_regression_percent=2)
+            for refresh, expected in ((False, 1), (True, 0)):
+                with (
+                    self.subTest(refresh=refresh),
+                    patch.object(harmos_tools.test.policy, "load", return_value=rules),
+                    patch.object(harmos_tools.test.evidence, "preflight"),
+                    patch.object(harmos_tools.test.archive, "_toolchain", return_value={}),
+                    patch.object(harmos_tools.test.benchmark, "rust", return_value=(rows, 0)),
+                ):
+                    self.assertEqual(harmos_tools.test.benchmark.run(directory, "micro", refresh, []), expected)
+        finally:
+            temporary_directory.cleanup()
+
 
 # === Public Functions === #
 
