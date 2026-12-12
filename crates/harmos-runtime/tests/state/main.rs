@@ -13,6 +13,9 @@
 mod managed;
 use crate::support;
 
+#[path = "blocking.rs"]
+mod blocking;
+
 #[path = "capture.rs"]
 mod capture;
 

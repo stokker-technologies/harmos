@@ -42,6 +42,8 @@ use crate::supervision::executor::InContext;
 
 /* === Type Aliases === */
 
+type Answer<T, E> = oneshot::Receiver<Result<T, E>>;
+
 /* === Structs === */
 
 pub(crate) struct TrackedState<A: Application> {
@@ -248,39 +250,48 @@ impl<A: Application> StateManager<A> {
     where
         X: Clone + Send + 'static,
     {
-        if self.tracked.poisoned() {
-            return vec![Err(self.unavailable())].into_iter();
+        if let Some(refused) = self.refuse_query(through) {
+            return refused;
         }
-
-        if through > self.applied() {
-            return vec![Err(Error::FrontierAhead)].into_iter();
-        }
-        let scanned = {
-            let tail = self.tracked.tail.read().await;
-            tail.scan_through::<X>(after, through)
-        };
-
+        let scanned = self.tracked.tail.read().await.scan_through::<X>(after, through);
         match scanned {
-            Ok((found, _)) => found.into_iter().map(Ok).collect::<Vec<_>>().into_iter(),
-            Err(Error::BeyondTail) => match self.tracked.reads.entries(after, through).await {
-                Ok(entries) => entries
-                    .into_iter()
-                    .filter_map(|entry| {
-                        entry.value.select::<X>().map(|value| {
-                            Ok(Entry {
-                                prepared: None,
-                                position: entry.position,
-                                metadata: entry.metadata,
-                                value,
-                            })
-                        })
-                    })
-                    .collect::<Vec<_>>()
-                    .into_iter(),
-                Err(refusal) => vec![Err(refusal)].into_iter(),
-            },
-            Err(refusal) => vec![Err(refusal)].into_iter(),
+            Err(Error::BeyondTail) => selected(self.tracked.reads.entries(after, through).await),
+            scanned => found(scanned),
         }
+    }
+
+    // What `query` answers, for a thread outside any async context: the entries
+    // committed after `after`, undo and redo included, so an application can
+    // follow every change from the revision it last saw.
+    pub fn blocking_query<X>(&self, after: Position) -> impl Iterator<Item = Result<Entry<X>, Error>>
+    where
+        X: Clone + Send + 'static,
+    {
+        self.blocking_query_through(after, self.applied())
+    }
+
+    pub fn blocking_query_through<X>(&self, after: Position, through: Position) -> impl Iterator<Item = Result<Entry<X>, Error>>
+    where
+        X: Clone + Send + 'static,
+    {
+        if let Some(refused) = self.refuse_query(through) {
+            return refused;
+        }
+        let scanned = self.tracked.tail.blocking_read().scan_through::<X>(after, through);
+        match scanned {
+            Err(Error::BeyondTail) => selected(self.tracked.reads.blocking_entries(after, through)),
+            scanned => found(scanned),
+        }
+    }
+
+    fn refuse_query<X>(&self, through: Position) -> Option<std::vec::IntoIter<Result<Entry<X>, Error>>> {
+        if self.tracked.poisoned() {
+            return Some(vec![Err(self.unavailable())].into_iter());
+        }
+        if through > self.applied() {
+            return Some(vec![Err(Error::FrontierAhead)].into_iter());
+        }
+        None
     }
 
     #[tracing::instrument(target = "harmos::state", name = "state.watch", level = "debug", skip_all)]
@@ -327,9 +338,41 @@ impl<A: Application> StateManager<A> {
         self.revert(principal, focus, Direction::Undo).await
     }
 
+    // Redo re-applies the principal's original transaction, not the inverse of
+    // its undo, and captures a fresh inverse against the state it leaves, so the
+    // next undo reverts what the redo applied. The original runs its ordinary
+    // check against the current state; a refusal is a `RedoConflict` and appends
+    // nothing. A new forward commit by the principal discards its redo branch.
     #[tracing::instrument(target = "harmos::state", name = "state.redo", level = "debug", skip_all)]
     pub async fn redo(&self, principal: PrincipalId, focus: Focus<A>) -> Result<Receipt, Error<TransactionError<A>>> {
         self.revert(principal, focus, Direction::Redo).await
+    }
+
+    // The blocking twins below serve a caller that owns no async context, such as
+    // an application's UI thread: each waits on the same writer, in the same order,
+    // as its async form. Calling one from inside an async task panics, as parking
+    // an executor thread would stall the writer it waits on.
+
+    pub fn blocking_commit<T>(&self, transaction: T) -> Result<Receipt, Error<T::Error>>
+    where
+        T: Transaction<A::State> + Into<A::Transaction>,
+        T::Error: From<TransactionError<A>>,
+    {
+        self.request_blocking(None, crate::operations::Response::new(transaction.into()))
+    }
+
+    pub fn blocking_commit_owned(
+        &self, transaction: crate::operations::Response<A::Transaction>,
+    ) -> Result<Receipt, Error<TransactionError<A>>> {
+        self.request_blocking(None, transaction)
+    }
+
+    pub fn blocking_undo(&self, principal: PrincipalId, focus: Focus<A>) -> Result<Receipt, Error<TransactionError<A>>> {
+        self.revert_blocking(principal, focus, Direction::Undo)
+    }
+
+    pub fn blocking_redo(&self, principal: PrincipalId, focus: Focus<A>) -> Result<Receipt, Error<TransactionError<A>>> {
+        self.revert_blocking(principal, focus, Direction::Redo)
     }
 
     #[tracing::instrument(target = "harmos::state", name = "state.reversals", level = "debug", skip_all)]
@@ -337,19 +380,22 @@ impl<A: Application> StateManager<A> {
         if self.tracked.poisoned() {
             return Err(self.unavailable());
         }
-
         let (reply, answer) = oneshot::channel();
-        let request = Request::Reversals { principal, focus, reply };
-
-        let waiting = self.writer.reserve().instrument(tracing::debug_span!(target: "harmos::state", "state.admission_wait"));
-        let permit = match waiting.await {
-            Ok(permit) => permit,
-            Err(_) => return Err(self.unavailable()),
-        };
-        let queued = tracing::debug_span!(target: "harmos::state", "state.queue");
-        permit.send((request, crate::supervision::executor::SpanContext::new(tracing::Span::current(), queued)));
-
+        if self.enqueue(Request::Reversals { principal, focus, reply }).await.is_err() {
+            return Err(self.unavailable());
+        }
         answer.await.map_err(|_| self.unavailable())
+    }
+
+    pub fn blocking_reversals(&self, principal: PrincipalId, focus: Focus<A>) -> Result<At<Reversals>, Error> {
+        if self.tracked.poisoned() {
+            return Err(self.unavailable());
+        }
+        let (reply, answer) = oneshot::channel();
+        if self.enqueue_blocking(Request::Reversals { principal, focus, reply }).is_err() {
+            return Err(self.unavailable());
+        }
+        answer.blocking_recv().map_err(|_| self.unavailable())
     }
 
     pub fn as_principal(&self, principal: PrincipalId) -> Self {
@@ -367,6 +413,24 @@ impl<A: Application> StateManager<A> {
 
     #[tracing::instrument(target = "harmos::state", name = "state.revert", level = "debug", skip_all)]
     async fn revert(&self, principal: PrincipalId, focus: Focus<A>, direction: Direction) -> Result<Receipt, Error<TransactionError<A>>> {
+        let (request, answer) = self.revert_request(principal, focus, direction);
+        if self.enqueue(request).await.is_err() {
+            return Err(self.unavailable());
+        }
+        self.reverted(direction, answer.await)
+    }
+
+    fn revert_blocking(
+        &self, principal: PrincipalId, focus: Focus<A>, direction: Direction,
+    ) -> Result<Receipt, Error<TransactionError<A>>> {
+        let (request, answer) = self.revert_request(principal, focus, direction);
+        if self.enqueue_blocking(request).is_err() {
+            return Err(self.unavailable());
+        }
+        self.reverted(direction, answer.blocking_recv())
+    }
+
+    fn revert_request(&self, principal: PrincipalId, focus: Focus<A>, direction: Direction) -> (Request<A>, Answer<Receipt, Refusal<A>>) {
         let (reply, answer) = oneshot::channel();
         let request = Request::Revert {
             principal,
@@ -375,15 +439,13 @@ impl<A: Application> StateManager<A> {
             context: self.context.clone(),
             reply,
         };
+        (request, answer)
+    }
 
-        let waiting = self.writer.reserve().instrument(tracing::debug_span!(target: "harmos::state", "state.admission_wait"));
-        let permit = match waiting.await {
-            Ok(permit) => permit,
-            Err(_) => return Err(self.unavailable()),
-        };
-        let queued = tracing::debug_span!(target: "harmos::state", "state.queue");
-        permit.send((request, crate::supervision::executor::SpanContext::new(tracing::Span::current(), queued)));
-        match answer.await {
+    fn reverted(
+        &self, direction: Direction, answer: Result<Result<Receipt, Refusal<A>>, oneshot::error::RecvError>,
+    ) -> Result<Receipt, Error<TransactionError<A>>> {
+        match answer {
             Ok(Ok(receipt)) => Ok(receipt),
             Ok(Err(Refusal::Preparation(refusal))) => Err(preparation(refusal)),
             Ok(Err(Refusal::Conflict(refusal))) => Err(match direction {
@@ -396,6 +458,23 @@ impl<A: Application> StateManager<A> {
             }),
             Err(_) => Err(self.unavailable()),
         }
+    }
+
+    // Hands a request to the writer, waiting for queue capacity without blocking the executor.
+    async fn enqueue(&self, request: Request<A>) -> Result<(), ()> {
+        let waiting = self.writer.reserve().instrument(tracing::debug_span!(target: "harmos::state", "state.admission_wait"));
+        let permit = waiting.await.map_err(|_| ())?;
+        let queued = tracing::debug_span!(target: "harmos::state", "state.queue");
+        permit.send((request, crate::supervision::executor::SpanContext::new(tracing::Span::current(), queued)));
+        Ok(())
+    }
+
+    // Hands a request to the writer from a thread outside any async context,
+    // parking that thread while the queue is full.
+    fn enqueue_blocking(&self, request: Request<A>) -> Result<(), ()> {
+        let queued = tracing::debug_span!(target: "harmos::state", "state.queue");
+        let traced = crate::supervision::executor::SpanContext::new(tracing::Span::current(), queued);
+        self.writer.blocking_send((request, traced)).map_err(|_| ())
     }
 
     #[tracing::instrument(target = "harmos::state", name = "state.wait_until_captured", level = "debug", skip_all)]
@@ -427,6 +506,29 @@ impl<A: Application> StateManager<A> {
     where
         E: From<TransactionError<A>>,
     {
+        let (request, answer) = self.commit_request(key, transaction);
+        if self.enqueue(request).await.is_err() {
+            return Err(self.unavailable());
+        }
+        self.admitted(answer.await)
+    }
+
+    fn request_blocking<E>(
+        &self, key: Option<RequestKey>, transaction: crate::operations::Response<A::Transaction>,
+    ) -> Result<Receipt, Error<E>>
+    where
+        E: From<TransactionError<A>>,
+    {
+        let (request, answer) = self.commit_request(key, transaction);
+        if self.enqueue_blocking(request).is_err() {
+            return Err(self.unavailable());
+        }
+        self.admitted(answer.blocking_recv())
+    }
+
+    fn commit_request(
+        &self, key: Option<RequestKey>, transaction: crate::operations::Response<A::Transaction>,
+    ) -> (Request<A>, Answer<Receipt, Admission<A>>) {
         let (reply, answer) = oneshot::channel();
         let request = Request::Commit {
             transaction,
@@ -434,15 +536,14 @@ impl<A: Application> StateManager<A> {
             context: self.context.clone(),
             reply,
         };
+        (request, answer)
+    }
 
-        let waiting = self.writer.reserve().instrument(tracing::debug_span!(target: "harmos::state", "state.admission_wait"));
-        let permit = match waiting.await {
-            Ok(permit) => permit,
-            Err(_) => return Err(self.unavailable()),
-        };
-        let queued = tracing::debug_span!(target: "harmos::state", "state.queue");
-        permit.send((request, crate::supervision::executor::SpanContext::new(tracing::Span::current(), queued)));
-        match answer.await {
+    fn admitted<E>(&self, answer: Result<Result<Receipt, Admission<A>>, oneshot::error::RecvError>) -> Result<Receipt, Error<E>>
+    where
+        E: From<TransactionError<A>>,
+    {
+        match answer {
             Ok(Ok(receipt)) => Ok(receipt),
             Ok(Err(Admission::Rejected(refusal))) => Err(Error::Rejected(E::from(refusal))),
             Ok(Err(Admission::Preparation(refusal))) => Err(preparation(refusal)),
@@ -483,6 +584,36 @@ impl<A: Application> Clone for StateManager<A> {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+fn found<X>(scanned: Result<(Vec<Entry<X>>, Position), Error>) -> std::vec::IntoIter<Result<Entry<X>, Error>> {
+    match scanned {
+        Ok((found, _)) => found.into_iter().map(Ok).collect::<Vec<_>>().into_iter(),
+        Err(refusal) => vec![Err(refusal)].into_iter(),
+    }
+}
+
+// Selects the entries of one type from history read beyond the in-memory tail.
+fn selected<A: Application, X: Clone + 'static>(
+    read: Result<Vec<Entry<Recorded<A>>>, Error>,
+) -> std::vec::IntoIter<Result<Entry<X>, Error>> {
+    match read {
+        Ok(entries) => entries
+            .into_iter()
+            .filter_map(|entry| {
+                entry.value.select::<X>().map(|value| {
+                    Ok(Entry {
+                        prepared: None,
+                        position: entry.position,
+                        metadata: entry.metadata,
+                        value,
+                    })
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter(),
+        Err(refusal) => vec![Err(refusal)].into_iter(),
+    }
+}
 
 fn preparation<E>(error: PreparationError) -> Error<E> {
     match error {
