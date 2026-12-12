@@ -130,7 +130,7 @@ class WorkflowTokenTests(unittest.TestCase):
         review = release.index("\n  validated:\n")
         stripped = release[:review] + release[review:].replace("        GH_TOKEN: ${{ github.token }}\n", "", 1)
         self.assertEqual(
-            tokens.findings(stripped), ["job validated runs ci:review without GH_TOKEN; Add GH_TOKEN: ${{ github.token }} to its env"]
+            tokens.findings(stripped), ["job validated runs ci -- review without GH_TOKEN; Add GH_TOKEN: ${{ github.token }} to its env"]
         )
 
 

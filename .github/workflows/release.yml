@@ -42,7 +42,7 @@ jobs:
         platform: unix
     - name: Run Project Task
       id: mode
-      run: mise run ci:release-mode --
+      run: mise run ci -- release-mode
       env:
         GH_TOKEN: ${{ github.token }}
     env:
@@ -229,7 +229,7 @@ jobs:
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
     - name: Run Project Task
-      run: mise run ci:review --
+      run: mise run ci -- review
       id: review
       env:
         GH_TOKEN: ${{ github.token }}
