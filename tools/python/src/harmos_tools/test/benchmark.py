@@ -87,7 +87,7 @@ def rust(directory: Path, tier: str, refresh: bool, extra: Sequence[str], identi
     if not messages.is_file():
         raise policy.TestError("missing benchmark compiler metadata; run mise run build -- --artifact bench first")
     archive.fixtures(directory, "bench", [messages.relative_to(directory).as_posix()])
-    compatibility = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    compatibility = baseline_identity(identity)
     rows: list[dict] = []
     status = 0
     for line in messages.read_text(encoding="utf-8").splitlines():
@@ -141,6 +141,13 @@ def rust(directory: Path, tier: str, refresh: bool, extra: Sequence[str], identi
         if tier == "system" and peak is not None:
             rows.append({"bench": name, "case": "process", "metric": "resident_peak", "unit": "bytes", "value": peak})
     return rows, status
+
+
+def baseline_identity(identity: dict) -> str:
+    """Partition Baselines by Platform, Toolchain and Arguments, Independently of Runner Replacement."""
+    compatible = {key: value for key, value in identity.items() if key not in {"runner", "platform"}}
+    compatible["platform"] = identity.get("platform", [])[:2]
+    return hashlib.sha256(json.dumps(compatible, sort_keys=True).encode()).hexdigest()
 
 
 def criterion_baselines(home: Path) -> dict[Path, float]:
