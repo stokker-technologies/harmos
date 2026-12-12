@@ -281,6 +281,11 @@ path = "benches/runtime/main.rs"
 harness = false
 
 [[bench]]
+name = "state"
+path = "benches/state/main.rs"
+harness = false
+
+[[bench]]
 name = "transforms"
 path = "benches/transforms/main.rs"
 harness = false
