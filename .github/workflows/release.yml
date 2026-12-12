@@ -166,6 +166,7 @@ jobs:
     with:
       channel: stable
       profile: release
+      nightly-run: ${{ needs.validated.outputs.nightly_run }}
       build-run: ${{ needs.validated.outputs.review_run }}
       build-sha: ${{ needs.validated.outputs.review_sha }}
       build-version: ${{ needs.validated.outputs.review_version }}
@@ -261,6 +262,7 @@ jobs:
       REVIEW_REQUIRED: 'true'
     outputs:
       validated: ${{ steps.review.outputs.validated }}
+      nightly_run: ${{ steps.review.outputs.nightly_run }}
       review_run: ${{ steps.review.outputs.review_run }}
       review_profile: ${{ steps.review.outputs.review_profile }}
       review_sha: ${{ steps.review.outputs.review_sha }}
