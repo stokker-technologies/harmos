@@ -340,12 +340,24 @@ def lookup(sha: str = "HEAD") -> dict:
         raise ValueError("invalid review version; Inspect the review revision and restore its complete successful validation evidence")
     return {
         "validated": "true",
+        "nightly_run": nightly_run(head, branch) if github and profile == "release" else "",
         "review_run": str(run["id"]),
         "review_profile": profile,
         "review_sha": head,
         "review_version": version,
         "stable_release": str(bool(tag and protected)).lower(),
     }
+
+
+def nightly_run(head: str, branch: str) -> str:
+    """The Newest Finished Nightly With Results For The Review Head, Else For Its Branch; A Release Reuses Them."""
+    for query in (f"head_sha={head}", f"branch={urllib.parse.quote(branch, safe='')}"):
+        runs = pages(f"actions/workflows/nightly.yml/runs?{query}&status=completed", "workflow_runs")
+        for run in sorted(runs, key=lambda run: int(run["id"]), reverse=True):
+            artifacts = pages(f"actions/runs/{run['id']}/artifacts", "artifacts")
+            if any(artifact.get("name", "").startswith("results-") and artifact.get("expired") is False for artifact in artifacts):
+                return str(run["id"])
+    return ""
 
 
 def restore() -> None:
@@ -397,6 +409,7 @@ if __name__ == "__main__":
         else:
             result = {
                 "validated": "false",
+                "nightly_run": "",
                 "review_run": "",
                 "review_profile": "",
                 "review_sha": "",

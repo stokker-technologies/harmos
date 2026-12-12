@@ -23,10 +23,12 @@ concurrency:
   cancel-in-progress: true
 jobs:
   freshness:
-    if: github.ref == 'refs/heads/dev'
+    # The Schedule Fires On dev, Which Dispatches Nightly Onto An Open release/v* Review Branch.
+    if: github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/release/v')
     permissions:
       contents: read
-      actions: read
+      actions: write
+      pull-requests: read
     name: Check / Nightly / Freshness
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -98,7 +100,7 @@ jobs:
     needs:
     - freshness
     - docs
-    if: github.ref == 'refs/heads/dev' && needs.freshness.outputs.build == 'true'
+    if: needs.freshness.outputs.build == 'true'
     permissions:
       contents: read
       packages: write
@@ -238,7 +240,7 @@ jobs:
       contents: read
   publish:
     needs: [package]
-    if: always() && github.ref == 'refs/heads/dev' && needs.package.result == 'success'
+    if: always() && needs.package.result == 'success'
     uses: ./.github/workflows/publish.yml
     with:
       channel: nightly

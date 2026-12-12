@@ -35,7 +35,7 @@ TAG = "nightly"
 TITLE = "Nightly"
 PROFILE = "release"
 SUMMARY = (
-    "Nightly release-profile build of the `dev` branch, replaced by each nightly run. "
+    "Nightly release-profile build of the open release review branch (or `dev` when none is open), replaced by each nightly run. "
     "Not a stable release: unsigned, published before the nightly suite finishes, and may be broken."
 )
 GITHUB_EVENTS = frozenset({"schedule", "workflow_dispatch"})
@@ -238,14 +238,15 @@ def report(directory: Path, results: dict, url: str) -> bool:
 
 
 def _github_source() -> tuple[str, str, str]:
-    """The Commit, Run Identifier And Run URL Of A Scheduled Or Dispatched Dev Run."""
+    """The Commit, Run Identifier And Run URL Of A Scheduled Or Dispatched Dev Or Release Review Run."""
     event_name = os.environ.get("GITHUB_EVENT_NAME")
     if event_name not in GITHUB_EVENTS:
         raise policy.ToolError(
             f"nightly cannot publish from a {event_name} event; Run Nightly from its configured schedule or manual pipeline event"
         )
-    if os.environ.get("GITHUB_REF") != "refs/heads/dev":
-        raise policy.ToolError("nightly publishes only from dev; Run Nightly from dev")
+    reference = os.environ.get("GITHUB_REF", "")
+    if reference != "refs/heads/dev" and not reference.startswith("refs/heads/release/v"):
+        raise policy.ToolError("nightly publishes only from dev or a release review branch; Run Nightly from dev")
     identifier = os.environ["GITHUB_RUN_ID"]
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
     return os.environ["GITHUB_SHA"], identifier, f"{server}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{identifier}"

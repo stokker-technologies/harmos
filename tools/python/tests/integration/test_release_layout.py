@@ -107,8 +107,10 @@ class ReleaseLayout(unittest.TestCase):
                         directory, settings, profile="release", targets=list(targets), release_notes="Fixture Notes", channel=channel
                     )
                     uploads = layout.uploads(directory, staged=True)
-                    expected = core | (
-                        {"harmos-reports-1.2.3.zip", "benchmarks.json"} if channel == "nightly" else {"harmos-docs-1.2.3.zip"}
+                    expected = (
+                        core
+                        | {"harmos-reports-1.2.3.zip", "benchmarks.json"}
+                        | ({"harmos-docs-1.2.3.zip"} if channel == "stable" else set())
                     )
                     self.assertEqual({item["name"] for item in uploads}, expected)
                     document = json.loads((shared / "release.json").read_text())
