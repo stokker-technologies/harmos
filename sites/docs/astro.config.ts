@@ -78,7 +78,7 @@ export default defineConfig({
           items: [
             { autogenerate: { directory: "../../docs/project" } },
             "contributing",
-            { label: "Benchmarks", link: `${base}benchmarks/` },
+            { label: "Benchmarks", link: "/benchmarks/" },
           ],
         },
       ],
