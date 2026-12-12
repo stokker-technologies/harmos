@@ -256,6 +256,11 @@ checksum = "sha256:15eefd5b90fcdd4006b727c6e710d70a61aff509fcd7bb37f9c2a35c4f024
 url = "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.1/cargo-llvm-cov-x86_64-pc-windows-msvc.tar.gz"
 url_api = "https://api.github.com/repos/taiki-e/cargo-llvm-cov/releases/assets/547404213"
 
+[[tools."cargo:gungraun-runner"]]
+version = "0.20.1"
+backend = "cargo:gungraun-runner"
+specifiers = ["0.20.1"]
+
 [[tools.dotnet]]
 version = "10.0.403"
 backend = "core:dotnet"

@@ -5,6 +5,10 @@ name: Validation / Bench
       profile:
         type: string
         default: dev
+      tiers:
+        description: JSON List of Benchmark Tiers to Run
+        type: string
+        default: '["micro","system"]'
 permissions:
   contents: read
 env:
@@ -31,12 +35,16 @@ jobs:
       uses: ./.github/actions/setup
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
+    - name: Install Valgrind
+      if: matrix.tier == 'micro'
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends valgrind
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
       with:
         name: build-bench-bench-unix
         path: target/ci
     - name: Run Project Task
-      run: mise run bench -- --tier ${{ matrix.tier }} --refresh-baseline
+      # Only A Push To dev Moves The Baseline; Pull Requests And Nightly Compare Against It.
+      run: mise run bench -- --tier ${{ matrix.tier }} ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && '--refresh-baseline' || '' }}
       env:
         CI_INPUT_ARCHIVES: '["target/ci/build-bench-bench-unix.tar.zst"]'
     - if: always()
@@ -69,11 +77,9 @@ jobs:
         key: ${{ steps.setup.outputs.bench_baselines-cache-primary-key }}
         path: ${{ steps.setup.outputs.bench_baselines-path }}
     env:
-      MISE_ENABLE_TOOLS: python,rust,uv
+      MISE_ENABLE_TOOLS: ${{ matrix.tier == 'micro' && 'python,rust,uv,cargo:gungraun-runner' || 'python,rust,uv' }}
       CI_BENCH_TIER: ${{ matrix.tier }}
     strategy:
       fail-fast: false
       matrix:
-        tier:
-        - micro
-        - system
+        tier: ${{ fromJSON(inputs.tiers) }}

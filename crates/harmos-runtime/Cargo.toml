@@ -169,7 +169,7 @@ tonic-prost = { workspace = true }
 # UI
 
 # Testing
-criterion = { workspace = true, default-features = false }
+gungraun = { workspace = true }
 
 # === Target Dependencies === #
 
@@ -273,11 +273,6 @@ path = "tests/system/main.rs"
 [[bench]]
 name = "operations"
 path = "benches/operations/main.rs"
-harness = false
-
-[[bench]]
-name = "runtime"
-path = "benches/runtime/main.rs"
 harness = false
 
 [[bench]]

@@ -18,29 +18,34 @@ mod support;
 
 // Standard Library Imports
 use std::hint::black_box;
-use std::time::{Duration, Instant};
+
 // Third Party Imports
-use criterion::{BenchmarkId, Criterion};
+use gungraun::{library_benchmark, library_benchmark_group, main};
+use tokio::runtime::{Builder, Runtime as Executor};
+
 // Local Imports
 use harmos_runtime::Runtime;
-use harmos_runtime::state::Focus;
+use harmos_runtime::state::{Focus, ManagedState, PrincipalId, StateManager};
 use support::{Bank, HOUSE, Ledger, alice, deposit, runtime_from};
 
 /* === Constants === */
 
-// An application state about the size of an outliner graph that edits stay fast
-// on: one owned string per node, so cloning it costs what cloning a graph costs.
+/// An Outliner-Sized State: One Owned String per Node.
 const NODES: usize = 21_000;
 
 const NODE_BYTES: usize = 48;
 
+/// Edits Already in the Session Before the Measured Ones, So a Cost That Grows With History Shows.
+const HISTORY: usize = 2_000;
+
+/// Interactive Calls Measured per Case.
+const CALLS: usize = 100;
+
 /* === Macros === */
 
-criterion::criterion_group!(benches, benchmarks);
-
-criterion::criterion_main!(benches);
-
 /* === Type Aliases === */
+
+type Session = (Executor, Runtime<Bank>, StateManager<Bank>);
 
 /* === Structs === */
 
@@ -54,81 +59,79 @@ criterion::criterion_main!(benches);
 
 /* === Private Functions === */
 
-fn graph() -> Ledger {
-    Ledger {
+/// A Started Runtime Whose Principal Already Made `HISTORY` Undoable Edits and Undid Half of Them.
+///
+/// Startup and the Prior Session Stay Outside the Measurement.
+fn session() -> Session {
+    let executor = Builder::new_current_thread().enable_all().build().unwrap();
+    let graph = Ledger {
         notes: (0..NODES).map(|node| format!("{node:0width$}", width = NODE_BYTES)).collect(),
         ..Ledger::default()
-    }
-}
-
-// The interactive path an application's UI thread takes: it owns no async
-// context, so each call reaches the writer from a plain thread.
-fn benchmarks(c: &mut Criterion) {
-    let executor = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-    let runtime: Runtime<Bank> = executor.block_on(runtime_from(graph()));
+    };
+    let runtime = executor.block_on(runtime_from(graph));
     let editor = runtime.state.as_principal(alice());
-    let mut group = c.benchmark_group("state");
-
-    group.bench_function(BenchmarkId::new("commit", "async"), |b| {
-        b.iter(|| executor.block_on(editor.commit(deposit(1))).expect("accepted"));
+    executor.block_on(async {
+        for _ in 0..HISTORY {
+            editor.commit(deposit(1)).await.expect("accepted");
+        }
+        for _ in 0..HISTORY / 2 {
+            editor.undo(alice(), Focus::all()).await.expect("undoable");
+        }
+        // A New Edit Discards the Redo Branch, as an Editing Session Does.
+        editor.commit(deposit(1)).await.expect("accepted");
     });
-    group.bench_function(BenchmarkId::new("reversals", "async"), |b| {
-        b.iter(|| executor.block_on(editor.reversals(alice(), Focus::all())).expect("open"));
-    });
-    group.bench_function(BenchmarkId::new("read_borrowed", "async"), |b| {
-        b.iter(|| executor.block_on(editor.state().read(|ledger| ledger.balance(HOUSE))).expect("open"));
-    });
-    group.bench_function(BenchmarkId::new("read_clone", "async"), |b| {
-        b.iter(|| black_box(executor.block_on(editor.state().read(Ledger::clone)).expect("open")));
-    });
-    group.bench_function(BenchmarkId::new("undo_redo", "async"), |b| {
-        executor.block_on(editor.commit(deposit(1))).expect("accepted");
-        b.iter_custom(|iterations| {
-            reversed(iterations, |undo| {
-                let principal = alice();
-                if undo {
-                    executor.block_on(editor.undo(principal, Focus::all())).expect("undoable");
-                } else {
-                    executor.block_on(editor.redo(principal, Focus::all())).expect("redoable");
-                }
-            })
-        });
-    });
-    group.bench_function(BenchmarkId::new("commit", "blocking"), |b| {
-        b.iter(|| editor.blocking_commit(deposit(1)).expect("accepted"));
-    });
-    group.bench_function(BenchmarkId::new("reversals", "blocking"), |b| {
-        b.iter(|| editor.blocking_reversals(alice(), Focus::all()).expect("open"));
-    });
-    group.bench_function(BenchmarkId::new("read_borrowed", "blocking"), |b| {
-        b.iter(|| editor.state().blocking_read(|ledger| ledger.balance(HOUSE)).expect("open"));
-    });
-    group.bench_function(BenchmarkId::new("undo_redo", "blocking"), |b| {
-        editor.blocking_commit(deposit(1)).expect("accepted");
-        b.iter_custom(|iterations| {
-            reversed(iterations, |undo| {
-                if undo {
-                    editor.blocking_undo(alice(), Focus::all()).expect("undoable");
-                } else {
-                    editor.blocking_redo(alice(), Focus::all()).expect("redoable");
-                }
-            })
-        });
-    });
-    group.finish();
-
-    executor.block_on(runtime.stop()).unwrap();
+    (executor, runtime, editor)
 }
 
-// Times an undo and the redo that restores it, so every iteration finds the
-// same history and the measurement does not drain the undo stack.
-fn reversed(iterations: u64, mut step: impl FnMut(bool)) -> Duration {
-    let started = Instant::now();
-    for _ in 0..iterations {
-        step(true);
-        step(false);
-    }
-    started.elapsed()
+#[library_benchmark]
+#[bench::after_history(setup = session)]
+fn commit((executor, runtime, editor): Session) {
+    executor.block_on(async {
+        for _ in 0..CALLS {
+            black_box(editor.commit(deposit(1)).await.expect("accepted"));
+        }
+        runtime.stop().await.unwrap();
+    });
 }
+
+#[library_benchmark]
+#[bench::after_history(setup = session)]
+fn undo_redo((executor, runtime, editor): Session) {
+    executor.block_on(async {
+        for _ in 0..CALLS {
+            black_box(editor.undo(alice(), Focus::all()).await.expect("undoable"));
+            black_box(editor.redo(alice(), Focus::all()).await.expect("redoable"));
+        }
+        runtime.stop().await.unwrap();
+    });
+}
+
+#[library_benchmark]
+#[bench::after_history(setup = session)]
+fn reversals((executor, runtime, editor): Session) {
+    let principal = PrincipalId::new("alice");
+    executor.block_on(async {
+        for _ in 0..CALLS {
+            black_box(editor.reversals(principal.clone(), Focus::all()).await.expect("open"));
+        }
+        runtime.stop().await.unwrap();
+    });
+}
+
+#[library_benchmark]
+#[bench::after_history(setup = session)]
+fn read_borrowed((executor, runtime, editor): Session) {
+    let state: ManagedState<Bank> = editor.state();
+    executor.block_on(async {
+        for _ in 0..CALLS {
+            black_box(state.read(|ledger| ledger.balance(HOUSE)).await.expect("open"));
+        }
+        runtime.stop().await.unwrap();
+    });
+}
+
+library_benchmark_group!(name = state, benchmarks = [commit, undo_redo, reversals, read_borrowed]);
+
+main!(library_benchmark_groups = state);
 
 /* === Tests === */
