@@ -40,6 +40,8 @@ OUTPUT = "target/docs/image"
 DOWNLOADS = "target/docs/archives"
 IMAGE = "harmos-docs-site.zip"
 LATEST = "latest"
+# Every Nightly and Release Carries This Asset; the Benchmarks Page of Each Entry Reads It.
+BENCHMARKS = "benchmarks.json"
 STABLE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 # === Types === #
@@ -121,6 +123,23 @@ def assemble(archives: list[Path], output: Path) -> list[dict]:
     return entries
 
 
+def benchmarks(directory: Path, output: Path) -> None:
+    """Place Each Entry's Published benchmarks.json Beside It: Nightly Results for Development, the Tag's for a Release Line."""
+    settings = policy.policy(directory, "release")
+    published = {
+        release.get("tag_name", "")
+        for release in registry.pages(settings, "releases")
+        if not release.get("draft") and any(asset.get("name") == BENCHMARKS for asset in release.get("assets", []))
+    }
+    for stamp in sorted(output.glob(f"*/{site.STAMP}")):
+        entry = json.loads(stamp.read_text(encoding="utf-8"))
+        tag = "nightly" if entry["entry"] == site.DEVELOPMENT else f"v{entry['version']}"
+        if tag in published:
+            data = notices.download(layout.download_url(settings, tag, BENCHMARKS), operation="Download Benchmark Results")
+            (stamp.parent / BENCHMARKS).write_bytes(data)
+            print(f"{entry['entry']}: benchmarks from {tag}")
+
+
 def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Assemble the Documentation Site Image")
     parser.add_argument("--archive", action="append", type=Path, default=[], help="Assemble These Archives Instead of Downloading")
@@ -146,6 +165,8 @@ def main(arguments: list[str] | None = None) -> int:
         output = policy.inside(directory, OUTPUT)
         for entry in assemble(archives, output):
             print(f"{entry['entry']}: {entry['label']}")
+        if not options.archive:
+            benchmarks(directory, output)
         site.pack(output, policy.inside(directory, f"{site.OUTPUT}/{IMAGE}"))
     except (policy.ToolError, OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
         print(f"Documentation Image: {error}", file=sys.stderr)

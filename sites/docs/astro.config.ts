@@ -73,7 +73,14 @@ export default defineConfig({
         },
         { label: "SDKs", items: [{ autogenerate: { directory: "../../docs/sdks" } }] },
         { label: "Operations Reference", items: [{ autogenerate: { directory: "../../target/docs/generated/reference/operations" } }] },
-        { label: "Project", items: [{ autogenerate: { directory: "../../docs/project" } }, "contributing"] },
+        {
+          label: "Project",
+          items: [
+            { autogenerate: { directory: "../../docs/project" } },
+            "contributing",
+            { label: "Benchmarks", link: `${base}benchmarks/` },
+          ],
+        },
       ],
     }),
   ],
