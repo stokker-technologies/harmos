@@ -18,6 +18,7 @@ from xml.etree import ElementTree
 
 # Third Party Imports
 # Local Imports
+from ..build import paths
 from . import policy
 
 # Type Checking Imports
@@ -48,6 +49,7 @@ def measurements(rows: list[dict], tier: str, revision: str, threshold: float) -
         benchmarks.append(
             {
                 "tier": tier,
+                "platform": paths.target(),
                 "bench": row["bench"],
                 "case": row["case"],
                 "metric": row["metric"],
@@ -65,9 +67,9 @@ def measurements(rows: list[dict], tier: str, revision: str, threshold: float) -
     return {"schema": SCHEMA, "benchmarks": benchmarks}
 
 
-def identity(row: dict) -> tuple[str, str, str, str, str]:
+def identity(row: dict) -> tuple[str, str, str, str, str, str]:
     """The Stable Key Of One Published Row Across Runs, Channels And Repositories."""
-    return row["tier"], row["bench"], row["case"], row["metric"], row["unit"]
+    return row["tier"], row["platform"], row["bench"], row["case"], row["metric"], row["unit"]
 
 
 def collect(directory: Path) -> tuple[dict, list[Path]]:

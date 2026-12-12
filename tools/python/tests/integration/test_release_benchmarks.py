@@ -130,6 +130,7 @@ class BenchmarkRelease(unittest.TestCase):
             self.assertEqual((index["schema"], index["version"]), ("benchmarks.v1", "nightly"))
             self.assertEqual([(row["tier"], row["bench"]) for row in index["benchmarks"]], [("micro", "query"), ("system", "storage")])
             self.assertEqual([row["threshold_percent"] for row in index["benchmarks"]], [10, None])
+            self.assertEqual({row["platform"] for row in index["benchmarks"]}, {harmos_tools.build.paths.target()})
             duplicate = directory / "target/nightly-reports/again/benchmarks-system.json"
             duplicate.parent.mkdir(parents=True)
             duplicate.write_text(json.dumps(system))
@@ -137,6 +138,14 @@ class BenchmarkRelease(unittest.TestCase):
                 reports.collect(directory)
         finally:
             temporary_directory.cleanup()
+
+    def test_baselines_survive_runner_replacement_but_not_platform_or_toolchain_changes(self) -> None:
+        identity = {"platform": ["linux", "x86_64", "image-1", "cpu-1"], "runner": "one", "profile": "bench", "arguments": [], "rustc": "1"}
+        same = harmos_tools.test.benchmark.baseline_identity(identity)
+        replaced = {**identity, "platform": ["linux", "x86_64", "image-2", "cpu-2"], "runner": "two"}
+        self.assertEqual(harmos_tools.test.benchmark.baseline_identity(replaced), same)
+        for changed in ({"platform": ["windows", "x86_64"]}, {"rustc": "2"}):
+            self.assertNotEqual(harmos_tools.test.benchmark.baseline_identity({**identity, **changed}), same)
 
     def test_native_measurements_survive_runner_failure_and_stay_finite(self) -> None:
         temporary_directory = tempfile.TemporaryDirectory()
