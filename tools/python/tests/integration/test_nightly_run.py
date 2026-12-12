@@ -109,6 +109,31 @@ class NightlyRunTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     tasks.main(["ci", "nightly-freshness"])
 
+            # An Open Release Review Takes The Build: Dev Dispatches Nightly Onto It Unless Its Head Is Published.
+            review_head = "c" * 40
+            reviews = [{"head": {"ref": "release/v1.2.3", "sha": review_head}}]
+            with (
+                patch.dict(os.environ, environment, clear=True),
+                patch.object(harmos_tools.ci.nightly_freshness.subprocess, "run") as run,
+                patch.object(review, "request") as request,
+                patch.object(review, "pages", side_effect=lambda endpoint, key: reviews if endpoint.startswith("pulls") else []),
+            ):
+                run.return_value = SimpleNamespace(returncode=0, stdout="", stderr="")
+                for published, dispatched in (("b" * 40, True), (review_head, False)):
+                    run.reset_mock()
+                    request.return_value = {"object": {"sha": published}}
+                    self.assertEqual(tasks.main(["ci", "nightly-freshness"]), 0)
+                    self.assertEqual(output.read_text().splitlines()[-1], "build=false")
+                    posts = [call.args[0] for call in run.call_args_list if "POST" in call.args[0]]
+                    self.assertEqual(bool(posts), dispatched)
+                    if dispatched:
+                        self.assertIn("ref=release/v1.2.3", posts[0])
+                os.environ.update(
+                    {"GITHUB_REF": "refs/heads/release/v1.2.3", "GITHUB_SHA": review_head, "GITHUB_EVENT_NAME": "workflow_dispatch"}
+                )
+                self.assertEqual(tasks.main(["ci", "nightly-freshness"]), 0)
+                self.assertEqual(output.read_text().splitlines()[-1], "build=true")
+
             # Publish Through The Same Channel-Aware Entry Point As Stable Releases.
             with patch.object(nightly, "publish") as publish:
                 self.assertEqual(tasks.main(["release:publish", "--channel", "nightly"]), 0)
@@ -128,6 +153,23 @@ class NightlyRunTests(unittest.TestCase):
                     report.assert_called_with(Path(temporary), results, environment["RUN_URL"])
         finally:
             temporary_directory.cleanup()
+
+    def test_stable_release_reuses_the_newest_nightly_results_of_its_review(self) -> None:
+        runs = {"head_sha=h": [{"id": 4}, {"id": 9}], "branch=release%2Fv1.2.3": [{"id": 3}]}
+        artifacts = {4: [{"name": "results-bench_micro", "expired": False}], 9: [{"name": "results-x", "expired": True}], 3: []}
+
+        def pages(endpoint: str, key: str) -> list[dict]:
+            if key == "artifacts":
+                return artifacts[int(endpoint.split("/")[2])]
+            return next((value for query, value in runs.items() if query in endpoint), [])
+
+        with patch.object(review, "pages", side_effect=pages):
+            self.assertEqual(review.nightly_run("h", "release/v1.2.3"), "4")
+            artifacts[4] = []
+            artifacts[3] = [{"name": "results-bench_system", "expired": False}]
+            self.assertEqual(review.nightly_run("h", "release/v1.2.3"), "3")
+            artifacts[3] = []
+            self.assertEqual(review.nightly_run("h", "release/v1.2.3"), "")
 
 
 # === Public Functions === #

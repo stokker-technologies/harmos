@@ -150,9 +150,9 @@ def stage(
     documentation = documentation_archive(directory, root, tag, channel, profile=profile)
     if documentation is not None:
         files.append(describe(root, documentation))
-    if channel == "nightly":
-        for destination in reports.stage(directory, shared, tag[1:]):
-            files.append(describe(root, destination))
+    # Stable Releases Carry The Results Of The Nightly That Built Their Review Branch, In The Same Layout.
+    for destination in reports.stage(directory, shared, tag[1:]):
+        files.append(describe(root, destination))
     manifest = layout.downloads(
         settings,
         version=tag[1:],

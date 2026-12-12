@@ -8,6 +8,9 @@ name: Publication
       profile:
         type: string
         default: release
+      nightly-run:
+        type: string
+        default: ''
       build-run:
         type: string
         default: ''
@@ -93,6 +96,14 @@ jobs:
         name: build-docs-${{ inputs.profile }}-any
         path: target/docs
         run-id: ${{ inputs.build-run || github.run_id }}
+        github-token: ${{ github.token }}
+    - name: Download Nightly Results Of The Review Branch
+      if: '!inputs.report && inputs.channel == ''stable'' && inputs.nightly-run != '''''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        pattern: results-*
+        path: target/nightly-reports
+        run-id: ${{ inputs.nightly-run }}
         github-token: ${{ github.token }}
     - name: Download Nightly Documentation
       if: inputs.report && fromJSON(inputs.results).docs.result == 'success'
