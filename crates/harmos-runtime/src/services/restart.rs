@@ -46,6 +46,14 @@ type Answer = std::result::Result<std::result::Result<(), Failure>, ServiceExit>
 
 /* === Structs === */
 
+#[derive(Debug, thiserror::Error)]
+#[error("after the attempt {ended}")]
+struct EndedAttempt {
+    ended: String,
+    #[source]
+    cleanup: Arc<dyn std::error::Error + Send + Sync>,
+}
+
 struct Health {
     credit: usize,
     failures: usize,
@@ -218,12 +226,31 @@ async fn conclude<A: Application>(
         cleanup.finalized.store(true, Ordering::Release);
         return Ok(());
     };
+    let error = after(answer, *stopping.borrow(), error);
     if let Ok(Err(failure)) = answer {
         let failed = attempt_failed(failure.source.clone());
         cleanup.record(Err(failed));
     }
     report.quiesce();
     Err(error)
+}
+
+// A refused cleanup names how the attempt before it ended, because a resident's
+// cleanup usually refuses for that reason and its own error cannot say so.
+fn after(answer: &Answer, stopping: bool, error: Error) -> Error {
+    let Error::TaskFailed { domain, source } = error else {
+        return error;
+    };
+    let ended = match answer {
+        Ok(Ok(())) if stopping => "was stopped".to_owned(),
+        Ok(Ok(())) => "returned before a stop was requested".to_owned(),
+        Ok(Err(failure)) => format!("failed: {}", failure.message),
+        Err(exit) => format!("ended: {exit}"),
+    };
+    Error::TaskFailed {
+        domain,
+        source: Arc::new(EndedAttempt { ended, cleanup: source }),
+    }
 }
 
 fn terminal(answer: &Answer, exhausted: bool, stopping: &watch::Sender<bool>) -> Option<Outcome> {

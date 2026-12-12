@@ -53,6 +53,7 @@ struct Cleanup {
 struct Owned(Arc<Cleanup>);
 struct PhysicalStop(Arc<Cleanup>);
 struct StopWait(Arc<Cleanup>);
+struct EarlyExit(Arc<Cleanup>);
 
 /* === Enums === */
 
@@ -144,6 +145,21 @@ impl harmos_runtime::services::Resident<super::Bank> for Owned {
         self.0.finalizing.notify_one();
         self.0.release.notified().await;
         Ok(())
+    }
+}
+
+impl harmos_runtime::services::Resident<Bank> for EarlyExit {
+    type Error = std::io::Error;
+
+    async fn run(&mut self, context: harmos_runtime::services::ServiceContext<Bank>) -> Result<(), Self::Error> {
+        context.ready();
+        Ok(())
+    }
+
+    async fn finalize(&mut self) -> Result<(), Self::Error> {
+        self.0.attempts.fetch_add(1, Ordering::SeqCst);
+        self.0.finalizing.notify_one();
+        Err(std::io::Error::other("cleanup refused"))
     }
 }
 
@@ -301,6 +317,28 @@ async fn cleanup_releases_resident() {
 }
 
 #[tokio::test]
+async fn refused_cleanup_names_how_the_attempt_ended() {
+    // A Resident Returns Before Any Stop, Then Refuses Its Cleanup
+    let cleanup = Arc::new(Cleanup::default());
+    let runtime = crate::support::app::start::<Bank>(Ledger::default(), (), |setup| {
+        assembly(setup);
+        setup.settings().service("early", EarlyExit(Arc::clone(&cleanup)));
+    })
+    .await
+    .unwrap();
+    cleanup.finalizing.notified().await;
+
+    // The Stop Reports The Refusal Together With The Early Return
+    let failure = crate::support::app::stop(&runtime).await.unwrap_err();
+    let failure = std::iter::successors(Some(&failure as &(dyn std::error::Error + 'static)), |error| error.source())
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(": ");
+    assert!(failure.contains("after the attempt returned before a stop was requested: cleanup refused"), "{failure}");
+    assert_eq!(cleanup.attempts.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn cleanup_retry_survives() {
     let cleanup = Arc::new(Cleanup::default());
     cleanup.failed.store(true, Ordering::SeqCst);
@@ -317,7 +355,7 @@ async fn cleanup_retry_survives() {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join(": ");
-    assert!(failure.contains("physical cleanup failed"), "{failure}");
+    assert!(failure.contains("after the attempt was stopped: physical cleanup failed"), "{failure}");
     assert!(!cleanup.dropped.load(Ordering::SeqCst));
     assert_eq!(cleanup.attempts.load(Ordering::SeqCst), 1);
 
