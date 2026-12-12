@@ -10,9 +10,14 @@
 name = "harmos-sdk"
 version = "0.1.30"
 description = "Harmos plugin carrier helpers and protocol contracts"
+readme = "README.md"
 requires-python = ">=3.13"
 license = "Apache-2.0"
 dependencies = ["grpcio>=1.85.1", "protobuf>=7.35.1,<8", "pydantic>=2.14,<3"]
+
+[project.urls]
+Source = "https://github.com/stokker-technologies/harmos"
+Changelog = "https://github.com/stokker-technologies/harmos/releases"
 
 [dependency-groups]
 dev = ["harmos-tools", "types-protobuf==7.35.1.20260906"]
