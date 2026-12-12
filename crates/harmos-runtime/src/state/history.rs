@@ -14,7 +14,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
 use std::future::Future;
 use std::num::NonZeroUsize;
@@ -77,6 +77,10 @@ pub(crate) struct Undoable<A: Application> {
 
 pub(crate) struct Undos<A: Application> {
     pub(crate) entries: BTreeMap<Position, Undoable<A>>,
+    // Each principal's undone entries, by the position of the undo that undid
+    // them, so redo and the truncation a new commit makes cost what the redo
+    // branch holds rather than what the whole history holds.
+    redos: HashMap<PrincipalId, BTreeMap<Position, Position>>,
 }
 
 pub(crate) struct Tail<A: Application> {
@@ -181,6 +185,20 @@ impl<A: Application> Reads<A> {
         answer.await.map_err(|_| Error::Unavailable)?
     }
 
+    pub(crate) fn blocking_entries(&self, after: Position, through: Position) -> Result<Vec<Entry<Recorded<A>>>, Error> {
+        let (reply, answer) = oneshot::channel();
+        self.sender
+            .blocking_send(ReadRequest::Entries {
+                after,
+                through,
+                reply,
+                trace: crate::supervision::executor::SpanContext::new(tracing::Span::current(), tracing::Span::none()),
+            })
+            .map_err(|_| Error::BeyondTail)?;
+
+        answer.blocking_recv().map_err(|_| Error::Unavailable)?
+    }
+
     #[tracing::instrument(target = "harmos::state", name = "state.state", level = "debug", skip_all)]
     pub(crate) async fn state(&self, origin: Origin<A::State>, at: Position) -> Result<At<A::State>, Error> {
         if origin.position > at {
@@ -241,6 +259,16 @@ impl<A: Application> fmt::Debug for Focus<A> {
 }
 
 impl<A: Application> Undos<A> {
+    pub(crate) fn new(entries: BTreeMap<Position, Undoable<A>>) -> Self {
+        let mut redos: HashMap<PrincipalId, BTreeMap<Position, Position>> = HashMap::new();
+        for (position, entry) in &entries {
+            if let Some(at) = entry.undone {
+                redos.entry(entry.principal.clone()).or_default().insert(at, *position);
+            }
+        }
+        Self { entries, redos }
+    }
+
     pub(crate) fn record(
         &mut self, position: Position, principal: Option<&PrincipalId>, link: Option<Link>,
         forward: &crate::operations::Response<A::Transaction>, inverse: Option<A::Transaction>,
@@ -249,11 +277,16 @@ impl<A: Application> Undos<A> {
             Some(Link::UndoOf(original)) => {
                 if let Some(entry) = self.entries.get_mut(&original) {
                     entry.undone = Some(position);
+                    self.redos.entry(entry.principal.clone()).or_default().insert(position, original);
                 }
             }
             Some(Link::RedoOf(original)) => {
                 if let Some(entry) = self.entries.get_mut(&original) {
-                    entry.undone = None;
+                    if let Some(at) = entry.undone.take()
+                        && let Some(branch) = self.redos.get_mut(&entry.principal)
+                    {
+                        branch.remove(&at);
+                    }
                     // The redo re-applied the change, so the inverse captured
                     // against the state it just left is the one that undoes it
                     // next time.
@@ -269,7 +302,11 @@ impl<A: Application> Undos<A> {
                 // restore, so redoing onto it would be a lie. The truncation is
                 // personal — undo is per principal, and another principal's
                 // redo is still guarded by the inverse's re-check on commit.
-                self.entries.retain(|_, entry| entry.principal != *principal || entry.undone.is_none());
+                if let Some(branch) = self.redos.remove(principal) {
+                    for original in branch.into_values() {
+                        self.entries.remove(&original);
+                    }
+                }
                 self.entries.insert(
                     position,
                     Undoable {
@@ -302,12 +339,13 @@ impl<A: Application> Undos<A> {
     pub(crate) fn redoable(
         &self, principal: &PrincipalId, focus: &Focus<A>,
     ) -> Option<(Position, crate::operations::Response<A::Transaction>)> {
-        self.entries
-            .iter()
-            .filter(|(_, entry)| entry.principal == *principal && focus.admits(&entry.forward))
-            .filter_map(|(position, entry)| entry.undone.map(|at| (at, *position, entry.forward.clone())))
-            .max_by_key(|(at, _position, _forward)| *at)
-            .map(|(_at, position, forward)| (position, forward))
+        self.redos
+            .get(principal)?
+            .values()
+            .rev()
+            .filter_map(|original| self.entries.get(original).map(|entry| (*original, entry)))
+            .find(|(_, entry)| focus.admits(&entry.forward))
+            .map(|(original, entry)| (original, entry.forward.clone()))
     }
 
     pub(crate) fn reversals(&self, principal: &PrincipalId, focus: &Focus<A>) -> Reversals {
@@ -320,7 +358,7 @@ impl<A: Application> Undos<A> {
 
 impl<A: Application> Default for Undos<A> {
     fn default() -> Self {
-        Self { entries: BTreeMap::new() }
+        Self::new(BTreeMap::new())
     }
 }
 
