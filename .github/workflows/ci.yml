@@ -71,37 +71,30 @@ jobs:
   check:
     needs: [impact]
     if: always() && needs.impact.result == 'success' && needs.impact.outputs.check == 'true'
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-check.yml
     with:
-      channel: stable
-      selection: ${{ github.event_name == 'push' && 'check_quick' || 'check' }}
       check-matrix: ${{ needs.impact.outputs.check_matrix }}
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+      quick: ${{ github.event_name == 'push' }}
   build_product:
     needs: [impact]
     if: always() && needs.impact.result == 'success' && needs.impact.outputs.build_product == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-build-product.yml
     with:
-      channel: stable
-      selection: build_product
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   build_tests:
     needs: [impact]
     if: always() && needs.impact.result == 'success' && needs.impact.outputs.build_tests == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-build-tests.yml
     with:
-      channel: stable
-      selection: build_tests
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   package_rust:
     needs:
     - impact
     - build_product
     if: always() && needs.impact.result == 'success' && needs.impact.outputs.package_rust == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-package.yml
     with:
-      channel: stable
-      selection: package_rust
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   prepare_test_fixtures:
     needs:
@@ -109,10 +102,8 @@ jobs:
     - build_product
     - build_tests
     if: always() && needs.impact.result == 'success' && needs.impact.outputs.prepare_test_fixtures == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-build-fixtures.yml
     with:
-      channel: stable
-      selection: prepare_test_fixtures
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   required:
     name: Check / CI / Required
@@ -164,28 +155,22 @@ jobs:
     - impact
     - build_product
     if: always() && needs.impact.result == 'success' && needs.impact.outputs.check_product == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-check-product.yml
     with:
-      channel: stable
-      selection: check_product
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   test_unit:
     needs:
     - impact
     - build_tests
     if: always() && needs.impact.result == 'success' && needs.impact.outputs.test_unit == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-test-unit.yml
     with:
-      channel: stable
-      selection: test_unit
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   test:
     needs: [impact, prepare_test_fixtures]
     if: always() && needs.impact.result == 'success' && needs.impact.outputs.test == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    uses: ./.github/workflows/validation.yml
+    uses: ./.github/workflows/validate-test.yml
     with:
-      channel: stable
-      selection: test
       test-matrix: ${{ needs.impact.outputs.test_matrix }}
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
 
