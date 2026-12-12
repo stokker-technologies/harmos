@@ -1,10 +1,21 @@
 # Harmos Protocol
 
+The Protocol Buffers contracts between Harmos hosts, plugins and product clients.
+To consume them, download `harmos-proto-<version>.zip` from a
+[release](https://github.com/stokker-technologies/harmos/releases) or export them
+with `harmos proto export --out proto` from the
+[`harmos` command](../README.md#command-line-tool). The rest of this page is
+for contributors changing the contracts.
+
+## Layout
+
 `harmos.model.v1` contains exchanged values without services; `harmos.host.v1`
 contains operations executed on the host; `harmos.plugin.v1` contains operations
 executed on a plugin and its connection carriers. Paths follow those packages.
 One resource owns one proto file, service, operation sections and wrapper pairs;
 nested resources are subfolders. Every service, call and message has a comment.
+
+## Rules
 
 Each method declares `(harmos.model.v1.callers)` as CLIENTS, PLUGINS or ALL.
 `mise run check -- --repository` checks these options alongside Buf format/lint.
@@ -25,6 +36,8 @@ record the clean pre-1.0 replacement and remaining hand-written integration work
 Products declare operation audiences in their protocol descriptors. Runtime assembly
 and SDK generation use those declarations directly; no composition file or caller
 override map is read.
+
+## Regenerate
 
 Regenerate through `mise run generate` (or one `--language`), and check drift with
 `mise run generate -- --check`. Generated output is never edited by hand. The native
