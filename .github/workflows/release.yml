@@ -242,7 +242,7 @@ jobs:
       id: nuget
       uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
       with:
-        user: ${{ vars.NUGET_USER }}
+        user: riccardostokker
     - name: Publish C# SDK
       run: dotnet nuget push "packages/Harmos.${GITHUB_REF_NAME#v}.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
       env:
