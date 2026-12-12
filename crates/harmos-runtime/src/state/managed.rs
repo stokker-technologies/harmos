@@ -62,6 +62,26 @@ impl<A: Application> ManagedState<A> {
         })
     }
 
+    // Reads the live state in place from a thread outside any async context, such
+    // as a UI thread rendering from a borrow: nothing is copied, and the reader
+    // waits only while the writer applies and publishes one transaction. Calling
+    // it from inside an async task panics.
+    pub fn blocking_read<R>(&self, read: impl FnOnce(&A::State) -> R) -> Result<At<R>, Error> {
+        if self.tracked.poisoned() {
+            return Err(self.tracked.unavailable());
+        }
+        let state = self.tracked.state.blocking_read();
+        // The Writer May Have Panicked While This Reader Waited For The Lock.
+        if self.tracked.poisoned() {
+            return Err(self.tracked.unavailable());
+        }
+
+        Ok(At {
+            value: read(&state.value),
+            position: state.position,
+        })
+    }
+
     #[tracing::instrument(target = "harmos::state", name = "state.at", level = "debug", skip_all)]
     pub async fn at(&self, origin: Origin<A::State>, at: Position) -> Result<At<A::State>, Error> {
         if self.tracked.poisoned() {

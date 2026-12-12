@@ -306,7 +306,7 @@ where
             position: snapshot.position,
         },
         plugins: snapshot.plugins,
-        undos: Undos { entries },
+        undos: Undos::new(entries),
         receipts,
         tail,
     })
