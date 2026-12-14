@@ -56,7 +56,10 @@ struct Owners {
     order: VecDeque<Vec<u8>>,
 }
 struct Session {
-    read: SnapshotRead,
+    /// The Cut Pages Read Through, Released Once the Query Ends So a Finished Session Pins No Storage History.
+    read: Option<SnapshotRead>,
+    identity: Vec<u8>,
+    cut: model::ReadCut,
     reader: Option<QueryReader>,
     sequence: u64,
     cached: Option<(u64, Bounds, Page)>,
@@ -83,7 +86,7 @@ impl Queries {
         let selected = state.order.iter().position(|id| {
             state.entries.get(id).is_some_and(|session| {
                 Arc::strong_count(session) == 1
-                    && session.try_lock().is_ok_and(|session| pinned.is_none_or(|pinned| !pinned.contains(session.read.identity())))
+                    && session.try_lock().is_ok_and(|session| pinned.is_none_or(|pinned| !pinned.contains(&session.identity)))
             })
         });
         let Some(index) = selected else { return false };
@@ -115,7 +118,9 @@ impl Queries {
             }
         }
         let session = Arc::new(tokio::sync::Mutex::new(Session {
-            read,
+            identity: read.identity().to_vec(),
+            cut: read.cut().clone(),
+            read: Some(read),
             reader: Some(reader),
             sequence: 0,
             cached: None,
@@ -184,8 +189,8 @@ pub(super) async fn list(
                 (identity, sequence, session)
             };
             let mut session = session.lock().await;
-            if !snapshots.contains(&session.read)
-                || at.as_ref().is_some_and(|at| at != session.read.cut())
+            if session.read.as_ref().is_some_and(|read| !snapshots.contains(read))
+                || at.as_ref().is_some_and(|at| *at != session.cut)
                 || session.failed
                 || session.inflight
             {
@@ -202,7 +207,7 @@ pub(super) async fn list(
             if sequence != session.sequence {
                 return Err(expired().into());
             }
-            let cut = session.read.cut().clone();
+            let cut = session.cut.clone();
             // Account For The Complete Cut, Token And Nested IPC Envelope Before Delivery.
             let overhead = field(cut.encoded_len()) + field(208) + 1 + prost::length_delimiter_len(maximum.get());
             let bytes = NonZeroUsize::new(maximum.get().saturating_sub(overhead)).ok_or_else(exhausted)?;
@@ -216,7 +221,7 @@ pub(super) async fn list(
                 Ok(step) => step,
                 Err(error) => {
                     session.failed = true;
-                    session.reader = None;
+                    (session.reader, session.read) = (None, None);
                     return Err(error.into());
                 }
             };
@@ -231,7 +236,12 @@ pub(super) async fn list(
                 }
                 QueryStep::Progress => (Vec::new(), snapshots.token(&identity, &plan, next)?),
                 QueryStep::Complete => {
+                    // Only the Cached Final Page Can Be Asked for Again. Replaying It Needs No Snapshot, Except a Retained One Whose
+                    // Owner Can Still Release It and So End the Replay; Holding That One Pins Nothing It Doesn't Already Pin.
                     session.reader = None;
+                    if !session.read.as_ref().is_some_and(SnapshotRead::retained) {
+                        session.read = None;
+                    }
                     (Vec::new(), String::new())
                 }
             };
@@ -240,7 +250,7 @@ pub(super) async fn list(
                 + if next_page_token.is_empty() { 0 } else { field(next_page_token.len()) };
             if encoded > maximum.get() {
                 session.failed = true;
-                session.reader = None;
+                (session.reader, session.read) = (None, None);
                 return Err(exhausted().into());
             }
 
