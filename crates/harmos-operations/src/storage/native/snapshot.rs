@@ -721,9 +721,11 @@ mod tests {
 
         // The Finished Session No Longer Holds Its Cut, So the Next Read Can Supersede It.
         let snapshots = context.resource::<SavedSnapshots>().unwrap();
-        let registry = snapshots.registry.lock().unwrap();
-        assert!(registry.entries.values().all(|held| registry.idle(held)), "a finished query still holds its cut");
-        drop(registry);
+        let idle = {
+            let registry = snapshots.registry.lock().unwrap();
+            registry.entries.values().all(|held| registry.idle(held))
+        };
+        assert!(idle, "a finished query still holds its cut");
         storage.close().await.unwrap();
     }
 
