@@ -236,8 +236,12 @@ pub(super) async fn list(
                 }
                 QueryStep::Progress => (Vec::new(), snapshots.token(&identity, &plan, next)?),
                 QueryStep::Complete => {
-                    // Only the Cached Final Page Can Be Asked for Again, and Replaying It Needs No Snapshot.
-                    (session.reader, session.read) = (None, None);
+                    // Only the Cached Final Page Can Be Asked for Again. Replaying It Needs No Snapshot, Except a Retained One Whose
+                    // Owner Can Still Release It and So End the Replay; Holding That One Pins Nothing It Doesn't Already Pin.
+                    session.reader = None;
+                    if !session.read.as_ref().is_some_and(SnapshotRead::retained) {
+                        session.read = None;
+                    }
                     (Vec::new(), String::new())
                 }
             };

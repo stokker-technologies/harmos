@@ -89,6 +89,10 @@ impl SnapshotRead {
     pub(super) fn observation(&self) -> Option<&Observation> {
         self.snapshot.observation.as_deref()
     }
+    /// The Cut Names a Snapshot Its Owner Retained and Releases Explicitly.
+    pub(crate) fn retained(&self) -> bool {
+        self.snapshot.cut.revisions.iter().any(|revision| revision.name == "storage.snapshot")
+    }
     pub(crate) fn snapshot(&self) -> Arc<Snapshot> {
         self.snapshot.snapshot.clone()
     }
