@@ -25,6 +25,7 @@ use std::{
     ops::Deref,
     str,
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 use tokio::sync;
 
@@ -57,6 +58,7 @@ struct HeldSnapshot {
     cut: model::ReadCut,
     hold: Hold,
     observation: Option<Arc<Observation>>,
+    used: Mutex<Instant>,
     _permit: sync::OwnedSemaphorePermit,
 }
 
@@ -105,13 +107,12 @@ impl Registry {
             && Arc::strong_count(&held.snapshot)
                 == self.entries.values().filter(|other| Arc::ptr_eq(&other.snapshot, &held.snapshot)).count()
     }
-    /// Release Idle Latest Cuts Except the Newest, Which Stays for Calls Continuing From the Cut Their Last Answer Named.
-    fn supersede(&mut self) {
-        let newest = self.order.iter().rev().find(|token| self.entries.get(*token).is_some_and(|held| held.hold == Hold::Latest)).cloned();
+    /// Release Idle Latest Cuts Unused for the Retention, Which Callers Continuing From a Cut Their Answer Named Can Still Read Until Then.
+    fn supersede(&mut self, retention: Duration) {
         let superseded = self
             .entries
             .iter()
-            .filter(|(token, held)| held.hold == Hold::Latest && Some(*token) != newest.as_ref() && self.idle(held))
+            .filter(|(_, held)| held.hold == Hold::Latest && self.idle(held) && held.used.lock().unwrap().elapsed() >= retention)
             .map(|(token, _)| token.clone())
             .collect::<BTreeSet<_>>();
         self.entries.retain(|token, _| !superseded.contains(token));
@@ -179,6 +180,7 @@ impl SavedSnapshots {
                 cut,
                 hold,
                 observation,
+                used: Mutex::new(Instant::now()),
                 _permit: permit,
             }),
         );
@@ -191,6 +193,7 @@ impl SavedSnapshots {
         if snapshot.snapshot.at() != &at || !snapshot.snapshot.is_available() {
             return Err(expired());
         }
+        *snapshot.used.lock().unwrap() = Instant::now();
         Ok(snapshot.clone())
     }
     pub(crate) fn read(&self, handle: SavedSnapshot) -> harmos_storage::Result<SnapshotRead> {
@@ -289,7 +292,7 @@ impl SavedSnapshots {
             let position = super::transfers::at(Some(base))?.expect("one storage position");
             if !explicit {
                 // An Unqualified Read Never Selects an Older Cut Again, So Idle Ones Stop Pinning Storage History.
-                self.registry.lock().unwrap().supersede();
+                self.registry.lock().unwrap().supersede(storage.settings().policy.cut_retention);
             }
             let permit = self.reserve()?;
             let (snapshot, identity) = if let Some(retained) = retained {
@@ -513,7 +516,8 @@ mod tests {
     use harmos_storage::{
         CompoundOutcome, FileMetadata, Identifier, MutationId, MutationItem, ObjectCatalog, ObjectDefinition, ObjectRetention, ObjectValue,
         PayloadEncoding, RecordInput, SchemaKey, StagedFile, StorageBackend, StorageBackends, StorageFilesystemSettings, StorageFuture,
-        StorageManager, StorageRequestSettings, StorageResponseSettings, StorageSettings, StoreHistory, StoredObject, WorkerOwner,
+        StorageManager, StoragePolicy, StorageRequestSettings, StorageResponseSettings, StorageSettings, StoreHistory, StoredObject,
+        WorkerOwner,
     };
 
     /* === Structs === */
@@ -554,6 +558,10 @@ mod tests {
     /* === Private Functions === */
 
     async fn start(primary: Arc<Backend>) -> StorageManager {
+        start_with(primary, StoragePolicy::default()).await
+    }
+
+    async fn start_with(primary: Arc<Backend>, policy: StoragePolicy) -> StorageManager {
         let count = NonZeroUsize::new(64).unwrap();
         let storage = StorageManager::with_catalog(
             ObjectCatalog::new().entry(ObjectDefinition::of::<Evidence>()),
@@ -563,7 +571,7 @@ mod tests {
             },
             StorageSettings {
                 transfer: Default::default(),
-                policy: Default::default(),
+                policy,
                 filesystem: StorageFilesystemSettings {
                     poll_interval: Duration::from_millis(100),
                     max_entries: count,
@@ -678,28 +686,41 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn implicit_reads_release_superseded_cuts() {
-        // Advance the Durable Cut Between Unqualified Reads.
-        let (storage, _context, _value) = object_fixture().await;
-        let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<Evidence>()).build().unwrap();
-        let snapshots = SavedSnapshots::new(NonZeroUsize::new(8).unwrap());
-        let mut cuts = Vec::new();
-        for id in 2..8 {
-            cuts.push(snapshots.resolve(&storage, None).await.unwrap().cut().clone());
-            let evidence = Evidence {
-                id,
-                scope: Identifier::new("evidence").unwrap(),
-            };
-            let value = catalog.encode(&evidence, NonZeroUsize::MAX).unwrap();
-            storage.mutate_once(&mutation(&storage, &format!("create-{id}")), vec![MutationItem::Create(value)]).await.unwrap();
-            storage.flush().await.unwrap();
-        }
+    async fn implicit_reads_release_superseded_cuts_after_their_retention() {
+        for (retention, kept) in [(Duration::ZERO, 1), (StoragePolicy::default().cut_retention, 6)] {
+            // Advance the Durable Cut Between Unqualified Reads.
+            let storage = start_with(
+                primary(),
+                StoragePolicy {
+                    cut_retention: retention,
+                    ..Default::default()
+                },
+            )
+            .await;
+            let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<Evidence>()).build().unwrap();
+            let snapshots = SavedSnapshots::new(NonZeroUsize::new(8).unwrap());
+            let mut cuts = Vec::new();
+            for id in 1..7 {
+                let evidence = Evidence {
+                    id,
+                    scope: Identifier::new("evidence").unwrap(),
+                };
+                let value = catalog.encode(&evidence, NonZeroUsize::MAX).unwrap();
+                storage.mutate_once(&mutation(&storage, &format!("create-{id}")), vec![MutationItem::Create(value)]).await.unwrap();
+                storage.flush().await.unwrap();
+                cuts.push(snapshots.resolve(&storage, None).await.unwrap().cut().clone());
+            }
+            assert!(cuts.windows(2).all(|pair| pair[0] != pair[1]), "every read selects a newer cut");
 
-        // Only the Current Cut and the One Before It Stay, So Older Ones No Longer Pin Storage History.
-        assert!(cuts.windows(2).all(|pair| pair[0] != pair[1]), "every read selects a newer cut");
-        let held = snapshots.registry.lock().unwrap().entries.len();
-        assert_eq!(held, 2, "{held} cuts held after {} unqualified reads", cuts.len());
-        storage.close().await.unwrap();
+            // Cuts Used Within the Retention Stay Readable; Older Idle Ones Stop Pinning Storage History.
+            let held = snapshots.registry.lock().unwrap().entries.len();
+            assert_eq!(held, kept, "{held} cuts held after {} unqualified reads with {retention:?} retention", cuts.len());
+            if kept == cuts.len() {
+                let first = snapshots.resolve(&storage, Some(cuts[0].clone())).await.unwrap();
+                assert_eq!(first.cut(), &cuts[0]);
+            }
+            storage.close().await.unwrap();
+        }
     }
 
     #[tokio::test]

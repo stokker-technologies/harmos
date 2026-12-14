@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 pub(super) const MAX_BATCH_BYTES: usize = 16 * 1024 * 1024;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
 const FLUSH_BYTES: NonZeroUsize = NonZeroUsize::new(1024 * 1024).unwrap();
+const CUT_RETENTION: Duration = Duration::from_secs(60);
 pub(super) const OBJECT_PRUNE_ENTRIES: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 pub(super) const SNAPSHOT_BYTES: usize = 1024 * 1024;
 
@@ -74,6 +75,9 @@ pub struct StoragePolicy {
     /// Queued Appends Persist Early Once Their Encoded Size Reaches This, Within the Atomic Batch Ceiling.
     #[serde(default = "flush_bytes")]
     pub flush_bytes: NonZeroUsize,
+    /// A Read Cut an Unqualified Read Issued Stays Readable at Least This Long After Its Last Use, Then Stops Pinning History.
+    #[serde(default = "cut_retention")]
+    pub cut_retention: Duration,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -126,6 +130,7 @@ impl Default for StoragePolicy {
             mutation_retention: Duration::from_secs(300),
             flush_interval: FLUSH_INTERVAL,
             flush_bytes: FLUSH_BYTES,
+            cut_retention: CUT_RETENTION,
         }
     }
 }
@@ -205,6 +210,9 @@ fn flush_interval() -> Duration {
 }
 fn flush_bytes() -> NonZeroUsize {
     FLUSH_BYTES
+}
+fn cut_retention() -> Duration {
+    CUT_RETENTION
 }
 
 /* === Tests === */
