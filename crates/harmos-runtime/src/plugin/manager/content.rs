@@ -38,6 +38,8 @@ use harmos_storage::{FileReference, StorageManager};
 
 /// An Installation Moved Aside Keeps Its Name With This Suffix Until It Is Removed.
 const ASIDE: &str = ".deleted";
+/// Retries Span About Two Seconds Before a Locked Installation Counts as In Use.
+const RENAME_ATTEMPTS: usize = 8;
 
 /* === Macros === */
 
@@ -205,7 +207,7 @@ pub(super) fn retire(name: &str, executable: &str, settings: &PluginManagerSetti
         ));
     }
     let aside = root.join(format!("{parent}{ASIDE}"));
-    fs::rename(&directory, &aside).map_err(|error| {
+    rename_settled(&directory, &aside).map_err(|error| {
         Error::new(
             "installation_in_use",
             format!("Remove Plugin `{name}` Installation {}: {error}", path.display()),
@@ -213,6 +215,23 @@ pub(super) fn retire(name: &str, executable: &str, settings: &PluginManagerSetti
         )
     })?;
     Ok(Some(Retired { directory, aside }))
+}
+
+/// Rename a Folder, Waiting Out the Brief Locks Windows Scanners and Indexers Hold on Files a Process Just Released.
+fn rename_settled(from: &Path, to: &Path) -> std::io::Result<()> {
+    // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION; Elsewhere a Refused Rename Is Final.
+    const TRANSIENT: [i32; 2] = [5, 32];
+    let mut delay = std::time::Duration::from_millis(25);
+    for _ in 0..RENAME_ATTEMPTS {
+        match fs::rename(from, to) {
+            Err(error) if cfg!(windows) && error.raw_os_error().is_some_and(|code| TRANSIENT.contains(&code)) => {
+                std::thread::sleep(delay);
+                delay = (delay * 2).min(std::time::Duration::from_millis(400));
+            }
+            result => return result,
+        }
+    }
+    fs::rename(from, to)
 }
 
 pub(super) fn remove(name: &str, executable: &str, settings: &PluginManagerSettings) -> Result<(), Error> {
