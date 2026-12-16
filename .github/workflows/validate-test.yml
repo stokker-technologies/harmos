@@ -23,7 +23,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   test_csharp:
-    name: Test / SDK / C# (${{ matrix.platform }})
+    name: SDK / C# (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
@@ -63,7 +63,7 @@ jobs:
           runner: windows-2022
           target: windows-x86_64
   test:
-    name: Test / ${{ matrix.label }} (${{ matrix.platform }})
+    name: ${{ matrix.label }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:

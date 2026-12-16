@@ -20,7 +20,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   package_csharp:
-    name: Package / C# SDK
+    name: C# SDK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -46,7 +46,7 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: python,uv,dotnet
   package_rust:
-    name: Package / Library (${{ matrix.platform }})
+    name: Library (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:

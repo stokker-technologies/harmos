@@ -20,7 +20,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   prepare_test_fixtures:
-    name: Build / Test Fixtures (${{ matrix.platform }})
+    name: Test Fixtures (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:
