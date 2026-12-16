@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
+include(cmake/Triplet.cmake)
 project(Harmos VERSION 0.1.14 LANGUAGES C CXX)
 
 find_package(Protobuf CONFIG REQUIRED)

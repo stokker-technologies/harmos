@@ -48,7 +48,7 @@ class PackagedConformance(unittest.TestCase):
         build.mkdir(parents=True, exist_ok=True)
         child_environment = environment(root)
 
-        # Add the SDK from a Consumer Outside the Library Tree.
+        # Add the SDK from a Consumer Outside the Library Tree, on the SDK's Dependency Triplet.
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         consumer = Path(scratch.name)
@@ -58,7 +58,9 @@ class PackagedConformance(unittest.TestCase):
         package = output(root, "build", profile) / "cpp/harmos-cpp.tar.gz"
         shutil.unpack_archive(package, library, format="gztar", filter="data")
         (consumer / "CMakeLists.txt").write_text(
-            "cmake_minimum_required(VERSION 3.24)\nproject(Consumer LANGUAGES C CXX)\n"
+            "cmake_minimum_required(VERSION 3.24)\n"
+            f'include("{(library / "sdk/cpp/cmake/Triplet.cmake").as_posix()}")\n'
+            "project(Consumer LANGUAGES C CXX)\n"
             f'add_subdirectory("{(library / "sdk/cpp").as_posix()}" harmos)\n'
             "if(NOT HARMOS_BUILD_TESTS)\n"
             "  foreach(target harmos_client_fixture harmos-cpp-client harmos-cpp-plugin harmos-cpp-tests harmos-cpp-conformance)\n"

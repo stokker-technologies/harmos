@@ -44,12 +44,13 @@ jobs:
         CI_OUTPUT_ARCHIVES: '[{"archive":"target/ci/build_rust_tests-fixtures-${{ env.PROFILE }}-${{ matrix.platform }}.tar.zst","paths":["target/build/{profile}/{target}/fixtures"],"profile":"${{
           env.PROFILE }}"},{"archive":"target/ci/build-tests-${{ env.PROFILE }}-${{ matrix.platform }}.tar.zst","paths":["target/build/{profile}/{target}/tests/archive.tar.zst","target/build/{profile}/{target}/tests/compiler.json"],"profile":"${{
           env.PROFILE }}"}]'
-    # Every Key Carries the Run Id, So Save Only When This Job Built Dependencies the Restored Archives Lacked.
+    # Only dev Writes; Every Key Carries the Run Id, So Save Only When This Job Built Dependencies the Restored Archives Lacked.
     - id: vcpkg_archives
       if: always() && steps.setup.outputs.vcpkg-cache-primary-key != ''
       run: mise run ci -- cpp-cache-digest
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: always() && steps.vcpkg_archives.outputs.digest != '' && steps.vcpkg_archives.outputs.digest != steps.setup.outputs.vcpkg-archives-digest
+      if: always() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.vcpkg_archives.outputs.digest != '' && steps.vcpkg_archives.outputs.digest
+        != steps.setup.outputs.vcpkg-archives-digest
       with:
         key: ${{ steps.setup.outputs.vcpkg-cache-primary-key }}
         path: .cache/vcpkg/archives
