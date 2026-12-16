@@ -59,9 +59,16 @@ type Session = (Executor, Runtime<Bank>, StateManager<Bank>);
 
 /* === Private Functions === */
 
+/// Stops and Drops the Session Outside the Measurement. Callgrind Counts Only the Benchmark's Own
+/// Thread, and Whether Shutdown and the Last Release of the State Land on It Is a Race.
+fn finish((executor, runtime, editor): Session) {
+    executor.block_on(async { runtime.stop().await.unwrap() });
+    drop((editor, runtime, executor));
+}
+
 /// A Started Runtime Whose Principal Already Made `HISTORY` Undoable Edits and Undid Half of Them.
 ///
-/// Startup and the Prior Session Stay Outside the Measurement.
+/// Startup, the Prior Session and Shutdown Stay Outside the Measurement.
 fn session() -> Session {
     let executor = Builder::new_current_thread().enable_all().build().unwrap();
     let graph = Ledger {
@@ -84,50 +91,50 @@ fn session() -> Session {
 }
 
 #[library_benchmark]
-#[bench::after_history(setup = session)]
-fn commit((executor, runtime, editor): Session) {
+#[bench::after_history(setup = session, teardown = finish)]
+fn commit((executor, runtime, editor): Session) -> Session {
     executor.block_on(async {
         for _ in 0..CALLS {
             black_box(editor.commit(deposit(1)).await.expect("accepted"));
         }
-        runtime.stop().await.unwrap();
     });
+    (executor, runtime, editor)
 }
 
 #[library_benchmark]
-#[bench::after_history(setup = session)]
-fn undo_redo((executor, runtime, editor): Session) {
+#[bench::after_history(setup = session, teardown = finish)]
+fn undo_redo((executor, runtime, editor): Session) -> Session {
     executor.block_on(async {
         for _ in 0..CALLS {
             black_box(editor.undo(alice(), Focus::all()).await.expect("undoable"));
             black_box(editor.redo(alice(), Focus::all()).await.expect("redoable"));
         }
-        runtime.stop().await.unwrap();
     });
+    (executor, runtime, editor)
 }
 
 #[library_benchmark]
-#[bench::after_history(setup = session)]
-fn reversals((executor, runtime, editor): Session) {
+#[bench::after_history(setup = session, teardown = finish)]
+fn reversals((executor, runtime, editor): Session) -> Session {
     let principal = PrincipalId::new("alice");
     executor.block_on(async {
         for _ in 0..CALLS {
             black_box(editor.reversals(principal.clone(), Focus::all()).await.expect("open"));
         }
-        runtime.stop().await.unwrap();
     });
+    (executor, runtime, editor)
 }
 
 #[library_benchmark]
-#[bench::after_history(setup = session)]
-fn read_borrowed((executor, runtime, editor): Session) {
+#[bench::after_history(setup = session, teardown = finish)]
+fn read_borrowed((executor, runtime, editor): Session) -> Session {
     let state: ManagedState<Bank> = editor.state();
     executor.block_on(async {
         for _ in 0..CALLS {
             black_box(state.read(|ledger| ledger.balance(HOUSE)).await.expect("open"));
         }
-        runtime.stop().await.unwrap();
     });
+    (executor, runtime, editor)
 }
 
 library_benchmark_group!(name = state, benchmarks = [commit, undo_redo, reversals, read_borrowed]);
