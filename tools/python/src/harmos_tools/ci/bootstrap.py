@@ -360,16 +360,19 @@ def main() -> None:
                     cargo_hash = hashlib.sha256((workspace / "Cargo.lock").read_bytes()).hexdigest()
                     mise_hash = hashlib.sha256((workspace / "mise.lock").read_bytes()).hexdigest()
                     uv_hash = hashlib.sha256((workspace / "uv.lock").read_bytes()).hexdigest()
+                    # Each Key Names Its Exact Inputs; the Prefix Restores the Newest Compatible dev Snapshot When They Change.
                     plan = {
-                        "cargo_downloads": {
-                            "path": ".cache/cargo/registry/\n.cache/cargo/git/",
-                            "key": f"ci-v6-cargo-{system}-{cargo_hash}",
-                        },
-                        "mise": {
-                            "path": "<MISE_DATA_DIR>",
-                            "key": f"ci-v6-mise-{system}-<CI_RUNNER_IMAGE_ID>-<MISE_ROOT_ID>-<WORKSPACE_ROOT_ID>-{mise_hash}",
-                        },
-                        "uv": {"path": ".cache/uv/", "key": f"ci-v6-uv-{system}-{uv_hash}"},
+                        name: {"path": path, "key": prefix + suffix, "restore-keys": prefix}
+                        for name, path, prefix, suffix in (
+                            ("cargo_downloads", ".cache/cargo/registry/\n.cache/cargo/git/", f"ci-v6-cargo-{system}-", cargo_hash),
+                            (
+                                "mise",
+                                "<MISE_DATA_DIR>",
+                                f"ci-v6-mise-{system}-<CI_RUNNER_IMAGE_ID>-<MISE_ROOT_ID>-<WORKSPACE_ROOT_ID>-",
+                                mise_hash,
+                            ),
+                            ("uv", ".cache/uv/", f"ci-v6-uv-{system}-", uv_hash),
+                        )
                     }
                     if tier := os.environ.get("CI_BENCH_TIER"):
                         prefix = f"ci-v6-bench-baselines-{system}-{mise_hash}-bench-{tier}-"

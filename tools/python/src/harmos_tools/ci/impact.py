@@ -47,7 +47,8 @@ JOBS = (
     "rehearsal",
 )
 # A Push To dev Also Counts Micro Instructions, Which Becomes The Baseline Pull Requests Gate Against.
-DEVELOPMENT = {"docs", "check", "build_product", "build_bench", "bench"}
+# dev Pushes Run Every Job Whose Caches Reviews Restore, Since Only dev May Write Them.
+DEVELOPMENT = {"docs", "check", "build_product", "build_tests", "build_bench", "bench"}
 CLASSES = {"docs", "rust", "rust_tests", "python", "csharp", "cpp", "package", "all"}
 PRODUCERS = {
     "bench": {"build_bench"},
