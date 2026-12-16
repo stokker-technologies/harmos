@@ -20,7 +20,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   coverage:
-    name: Test / Library / Coverage (unix)
+    name: Library / Coverage (unix)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

@@ -20,7 +20,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   check_product:
-    name: Check / ${{ matrix.suffix == '' && 'SDK / Python' || 'Generated' }}
+    name: ${{ matrix.suffix == '' && 'SDK / Python' || 'Generated' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:

@@ -24,7 +24,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   bench:
-    name: Bench / ${{ matrix.tier == 'micro' && 'Micro' || 'System' }} (unix)
+    name: ${{ matrix.tier == 'micro' && 'Micro' || 'System' }} (unix)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

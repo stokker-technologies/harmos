@@ -20,7 +20,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   build_product:
-    name: Build / Product (${{ matrix.platform }})
+    name: Product (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:

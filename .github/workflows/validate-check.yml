@@ -27,7 +27,7 @@ env:
 jobs:
   check_quick:
     if: inputs.quick
-    name: Check / Repository / Quick
+    name: Repository / Quick
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -41,7 +41,7 @@ jobs:
       MISE_ENABLE_TOOLS: python,uv,rust,node,pnpm,taplo,go,go:github.com/rhysd/actionlint/cmd/actionlint,aqua:koalaman/shellcheck,aqua:bufbuild/buf
   check:
     if: '!inputs.quick'
-    name: Check / ${{ matrix.label }}
+    name: ${{ matrix.label }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
