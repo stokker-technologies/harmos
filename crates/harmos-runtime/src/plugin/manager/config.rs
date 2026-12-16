@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{num::NonZeroUsize, path::PathBuf};
+use std::{num::NonZeroUsize, path::PathBuf, time::Duration};
 // Third Party Imports
 use prost::Message;
 // Local Imports
@@ -37,13 +37,17 @@ use harmos_protocol::model;
 pub struct PluginManagerSettings {
     pub namespace: String,
     pub state: PluginStateSettings,
+    /// The Plugin Folder: Each `<name>.<extension>` Bundle Is a Managed Entry, Added or Removed With Its File.
     pub directory: PathBuf,
+    /// The File Extension of Bundles in the Plugin Folder, Without the Dot.
+    pub extension: String,
+    /// How Often the Plugin Folder Is Checked for Added, Changed or Removed Bundles.
+    pub scan_interval: Duration,
     pub target: String,
     pub placement: PlacementSettings,
     pub bundle: Limits,
     pub entries: NonZeroUsize,
     pub create_receipts: NonZeroUsize,
-    pub registry_bytes: NonZeroUsize,
     pub command_capacity: NonZeroUsize,
     pub retained_cuts: NonZeroUsize,
     pub watch_capacity: NonZeroUsize,
@@ -73,11 +77,17 @@ impl Default for PluginStateSettings {
 
 impl PluginManagerSettings {
     pub(super) fn validate(&self) -> Result<(), Error> {
-        if self.namespace.is_empty() || self.target.is_empty() || !self.directory.is_absolute() {
+        if self.namespace.is_empty()
+            || self.target.is_empty()
+            || !self.directory.is_absolute()
+            || self.extension.is_empty()
+            || self.extension.contains(['.', '/', '\\'])
+            || self.scan_interval.is_zero()
+        {
             return Err(Error::new(
                 "invalid_settings",
                 "Configure Plugin Management",
-                "supply a namespace, native target and absolute installation directory",
+                "supply a namespace, native target, absolute plugin folder, bundle extension and positive scan interval",
             ));
         }
         if self.placement.reconnect_delay.is_zero() || self.placement.stop_grace.is_zero() {

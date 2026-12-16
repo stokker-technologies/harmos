@@ -37,8 +37,8 @@ use harmos_protocol::host::PluginDescription;
 
 use super::{
     Error, PluginManagerSettings,
-    content::Installation,
-    persistence::{Registry, SavedEntry, SavedMutation, Store, problem},
+    content::{Installation, Stamp},
+    persistence::{ConfiguredPlugin, PluginStore, Registry, SavedEntry, SavedMutation, Store, problem},
 };
 use crate::bundle::{self, Manifest};
 use crate::clock::Activity;
@@ -101,6 +101,9 @@ pub(super) struct Lifecycle {
 
 pub(super) struct Actor {
     pub(super) store: Store,
+    pub(super) storage: StorageManager,
+    /// The Bundles the Last Scan Saw, So the Next One Finds What Changed.
+    pub(super) bundles: BTreeMap<String, Stamp>,
     pub(super) states: Arc<dyn Persistence>,
     pub(super) guest_control: Option<GuestControl>,
     pub(super) registry: Registry,
@@ -165,6 +168,8 @@ pub(super) enum Command {
     Set(PluginsSetRequest, Reply<PluginsSetResponse>),
     Delete(PluginsDeleteRequest, Reply<PluginsDeleteResponse>),
     Restart(PluginsRestartRequest, Reply<PluginsRestartResponse>),
+    /// Check the Plugin Folder for Added, Changed or Removed Bundles.
+    Scan,
     Health {
         name: String,
         activation: u64,
@@ -187,42 +192,49 @@ impl Command {
 
 impl Actor {
     pub async fn open(
-        storage: StorageManager, settings: PluginManagerSettings, states: Arc<dyn Persistence>, lifecycle: Lifecycle,
-        mailboxes: (mpsc::Sender<Command>, mpsc::Receiver<Command>), participant: StopParticipant,
+        storage: StorageManager, config: Arc<dyn PluginStore>, settings: PluginManagerSettings, states: Arc<dyn Persistence>,
+        lifecycle: Lifecycle, mailboxes: (mpsc::Sender<Command>, mpsc::Receiver<Command>), participant: StopParticipant,
     ) -> Result<Self, Error> {
         let Lifecycle { attach, stage, activate } = lifecycle;
         let (commands, queries) = mailboxes;
-        let (store, mut registry) = Store::open(storage, &settings).await?;
-        if registry.entries.len() > settings.entries.get()
-            || (registry.creates.len()
-                + registry.entries.values().map(|entry| entry.settings_receipts.len() + entry.replacements.len()).sum::<usize>())
-                > settings.create_receipts.get()
-        {
-            return Err(Error::new(
-                "registry_capacity",
-                "Restore Plugin Registry",
-                "configure capacity for the persisted entries and replay receipts",
-            ));
-        }
-        super::content::sweep(&settings);
-        let mut entries = registry.values()?;
-        for (name, entry) in &mut entries {
-            entry.process = None;
-            entry.failure = None;
-            if entry.value.as_ref().is_some_and(|value| value.enabled) {
-                entry.state = PluginState::Connecting as i32;
-                entry.activation = next_activation(entry.activation)?;
-            } else {
-                entry.state = PluginState::Stopped as i32;
+        let (store, configured) = Store::open(config)?;
+        let mut registry = Registry::empty()?;
+
+        // The Plugin Folder Holds the Managed Entries; the Configuration Holds Remote Ones and Every Entry's Settings
+        let bundles = super::content::bundles(&settings)?;
+        for name in bundles.keys() {
+            let installation = super::content::read_bundle(name, &settings).and_then(|bytes| {
+                let digest = Sha256::digest(&bytes).to_vec();
+                Installation::unpack(name, &bytes, &settings).map(|installation| (installation, digest))
+            });
+            let (installation, digest) = match installation {
+                Ok((installation, digest)) => (Some(installation), digest),
+                Err(error) => {
+                    tracing::warn!(target: "harmos::plugin", plugin = %name, %error, "plugin bundle could not be installed");
+                    (None, Vec::new())
+                }
+            };
+            let placement = host::plugin_placement::Kind::Managed(host::PluginManaged { content: None, sha256: digest });
+            restore(&mut registry, name, placement, configured.entries.get(name), installation.as_ref())?;
+            if let Some(installation) = installation {
+                installation.commit();
             }
-            let saved = registry.entries.get_mut(name).expect("restored entry exists");
-            if saved.state_key == 0 {
-                let revision = entry.revision.as_slice().try_into().map_err(|error| problem("Restore Plugin State Identity", error))?;
-                saved.state_key = u64::from_be_bytes(revision);
-            }
-            saved.generation = entry.activation;
-            saved.entry = entry.encode_to_vec();
         }
+        for (name, configured) in &configured.entries {
+            if let Some(url) = &configured.remote {
+                let placement = host::plugin_placement::Kind::Remote(host::PluginRemote { url: url.clone() });
+                restore(&mut registry, name, placement, Some(configured), None)?;
+            }
+        }
+        if registry.entries.len() > settings.entries.get() {
+            return Err(Error::new("registry_capacity", "Restore Plugin Entries", "configure capacity for every plugin in the folder"));
+        }
+        let used = registry
+            .entries
+            .values()
+            .filter_map(|saved| saved.executable.as_deref().map(|executable| super::content::installation(executable).to_owned()))
+            .collect();
+        super::content::sweep(&settings, &used);
         let mut epoch = [0_u8; 16];
         getrandom::fill(&mut epoch).map_err(|error| problem("Create Plugin Read History", error))?;
         let history = model::History {
@@ -232,6 +244,8 @@ impl Actor {
         let changes = broadcast::channel(settings.watch_capacity.get()).0;
         let mut actor = Self {
             store,
+            storage,
+            bundles,
             states,
             guest_control: None,
             registry,
@@ -252,7 +266,8 @@ impl Actor {
         let prefix = super::state_prefix(&actor.settings.namespace);
         let keys = actor.registry.entries.values().map(|entry| format!("{prefix}{}", entry.state_key)).collect();
         actor.states.retain(prefix, keys).await?;
-        actor.store.save(&actor.registry).await?;
+        super::settings::materialize(&mut actor.registry)?;
+        actor.store.save(&actor.registry)?;
         actor.publish(None)?;
         Ok(actor)
     }
@@ -312,6 +327,11 @@ impl Actor {
                 Command::Restart(request, reply) => {
                     let name = request.name.clone();
                     let _ = reply.send(attributed(&name, self.restart(request).await));
+                }
+                Command::Scan => {
+                    if let Err(error) = self.scan().await {
+                        tracing::warn!(target: "harmos::plugin", %error, "plugin folder scan failed");
+                    }
                 }
                 Command::StateKey(..)
                 | Command::Activation(..)
@@ -547,7 +567,7 @@ impl Actor {
 
     pub(super) async fn commit(&mut self, mut registry: Registry, change: PluginChange) -> Result<(), Error> {
         super::settings::materialize(&mut registry)?;
-        self.store.save(&registry).await?;
+        self.store.save(&registry)?;
         self.registry = registry;
         self.publish(Some(change))
     }
@@ -611,7 +631,7 @@ impl Actor {
                 ));
             }
             host::plugin_placement::Kind::Managed(managed) => {
-                Some(Installation::prepare(&self.store.storage, managed, &self.settings).await?)
+                Some(Installation::upload(&request.name, &self.storage, managed, &self.settings).await?)
             }
         };
         let mut registry = self.registry.clone();
@@ -636,9 +656,9 @@ impl Actor {
             entry.name.clone(),
             SavedEntry {
                 entry: entry.encode_to_vec(),
-                state_key: u64::from_be_bytes(entry.revision.as_slice().try_into().expect("issued entry revisions contain eight bytes")),
-                executable: installation.as_ref().map(|installation| installation.executable().to_owned()),
-                executable_digest: installation.as_ref().map(Installation::digest),
+                state_key: state_key(&entry.name),
+                executable: installation.as_ref().map(|(installation, _)| installation.executable().to_owned()),
+                executable_digest: installation.as_ref().map(|(installation, _)| installation.digest()),
                 generation: entry.activation,
                 settings: Vec::new(),
                 settings_revision: Vec::new(),
@@ -653,12 +673,108 @@ impl Actor {
                 response: response.encode_to_vec(),
             },
         );
-        self.commit(registry, changed(entry.clone())).await?;
-        if let Some(installation) = installation {
+        // The Bundle in the Plugin Folder Is the Durable Entry; the Configuration Then Names Its Settings.
+        if let Some((_, bytes)) = &installation {
+            super::content::write_bundle(&entry.name, bytes, &self.settings)?;
+        }
+        if let Err(error) = self.commit(registry, changed(entry.clone())).await {
+            if installation.is_some() {
+                let _ = super::content::remove_bundle(&entry.name, &self.settings);
+            }
+            return Err(error);
+        }
+        if let Some((installation, _)) = installation {
             installation.commit();
+            self.bundles = super::content::bundles(&self.settings)?;
         }
         self.start(&entry.name);
         Ok(response)
+    }
+
+    /// Follow the Plugin Folder: a Removed Bundle Unloads Its Entry, an Added or Changed One Loads It.
+    async fn scan(&mut self) -> Result<(), Error> {
+        let current = super::content::bundles(&self.settings)?;
+        if current == self.bundles {
+            return Ok(());
+        }
+        let previous = mem::replace(&mut self.bundles, current.clone());
+        for name in previous.keys().filter(|name| !current.contains_key(*name)) {
+            self.unload(name).await?;
+        }
+        for (name, stamp) in &current {
+            if previous.get(name) != Some(stamp) {
+                self.load(name).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Stop and Forget an Entry Whose Bundle Left the Folder; Its Configuration Stays for the Bundle's Return.
+    async fn unload(&mut self, name: &str) -> Result<(), Error> {
+        let Some(saved) = self.registry.entries.get(name) else {
+            return Ok(());
+        };
+        let executable = saved.executable.clone();
+        let entry = PluginEntry::decode(saved.entry.as_slice()).map_err(|error| problem("Unload Plugin", error))?;
+        if !matches!(entry.placement.as_ref().and_then(|placement| placement.kind.as_ref()), Some(host::plugin_placement::Kind::Managed(_)))
+        {
+            return Ok(());
+        }
+        self.stop(name).await?;
+        if let Some(executable) = executable {
+            super::content::remove(name, &executable, &self.settings)?;
+        }
+        let mut registry = self.registry.clone();
+        registry.entries.remove(name);
+        let deleted = PluginChange {
+            kind: Some(host::plugin_change::Kind::Deleted(name.to_owned())),
+        };
+        self.commit(registry, deleted).await
+    }
+
+    /// Install a Bundle That Appeared or Changed in the Folder and Start Its Entry.
+    async fn load(&mut self, name: &str) -> Result<(), Error> {
+        let unpacked = super::content::read_bundle(name, &self.settings).and_then(|bytes| {
+            let digest = Sha256::digest(&bytes).to_vec();
+            Installation::unpack(name, &bytes, &self.settings).map(|installation| (installation, digest))
+        });
+        let (installation, digest) = match unpacked {
+            Ok((installation, digest)) => (Some(installation), digest),
+            Err(error) => {
+                tracing::warn!(target: "harmos::plugin", plugin = %name, %error, "plugin bundle could not be installed");
+                (None, Vec::new())
+            }
+        };
+        let previous = self.registry.entries.get(name).and_then(|saved| saved.executable.clone());
+        if self.registry.entries.contains_key(name) {
+            self.stop(name).await?;
+        }
+        let mut registry = self.registry.clone();
+        let placement = host::plugin_placement::Kind::Managed(host::PluginManaged { content: None, sha256: digest });
+        let configured = self.store.configured(&registry, name)?;
+        let generation = registry.entries.get(name).map_or(0, |saved| saved.generation);
+        restore(&mut registry, name, placement, configured.as_ref(), installation.as_ref())?;
+        let saved = registry.entries.get_mut(name).expect("restored entry exists");
+        let mut entry = PluginEntry::decode(saved.entry.as_slice()).map_err(|error| problem("Load Plugin", error))?;
+        if entry.activation != 0 {
+            entry.activation = next_activation(generation)?;
+        }
+        saved.generation = entry.activation;
+        saved.entry = entry.encode_to_vec();
+        if registry.entries.len() > self.settings.entries.get() {
+            return Err(Error::new("manager_capacity", "Load Plugin", "configure capacity for every plugin in the folder"));
+        }
+        self.commit(registry, changed(entry)).await?;
+        let current = installation.map(|installation| {
+            let executable = installation.executable().to_owned();
+            installation.commit();
+            executable
+        });
+        if let Some(previous) = previous.filter(|previous| current.as_ref() != Some(previous)) {
+            super::content::remove(name, &previous, &self.settings)?;
+        }
+        self.start(name);
+        Ok(())
     }
 
     pub(super) fn entry(&self, name: &str, revision: &[u8], action: &str) -> Result<PluginEntry, Error> {
@@ -794,6 +910,11 @@ impl Actor {
             };
             return Err(self.revive(entry, error).await);
         }
+        if saved.executable.is_some() || self.bundles.contains_key(&entry.name) {
+            super::content::remove_bundle(&entry.name, &self.settings)?;
+            self.bundles.remove(&entry.name);
+        }
+        self.store.forget(&self.registry, &entry.name)?;
         let key = format!("{}{}", super::state_prefix(&self.settings.namespace), saved.state_key);
         self.states.retire(key).await?;
         if let Some(retired) = retired {
@@ -1051,6 +1172,46 @@ impl Actor {
 
 /* === Private Functions === */
 
+/// Add One Entry Restored From the Plugin Folder or the Configuration.
+fn restore(
+    registry: &mut Registry, name: &str, placement: host::plugin_placement::Kind, configured: Option<&ConfiguredPlugin>,
+    installation: Option<&Installation>,
+) -> Result<(), Error> {
+    let enabled = configured.is_none_or(|configured| configured.enabled);
+    let activation = u64::from(enabled);
+    let entry = PluginEntry {
+        name: name.to_owned(),
+        origin: configured.map(|configured| configured.origin.clone()).unwrap_or_default(),
+        placement: Some(host::PluginPlacement { kind: Some(placement) }),
+        value: Some(host::PluginValue { enabled }),
+        revision: registry.revision()?,
+        state: if enabled { PluginState::Connecting } else { PluginState::Stopped } as i32,
+        activation,
+        ..Default::default()
+    };
+    let settings = configured.filter(|configured| !configured.settings.values.is_empty()).map(|configured| configured.settings.encode_to_vec());
+    registry.entries.insert(
+        name.to_owned(),
+        SavedEntry {
+            entry: entry.encode_to_vec(),
+            state_key: state_key(name),
+            executable: installation.map(|installation| installation.executable().to_owned()),
+            executable_digest: installation.map(Installation::digest),
+            generation: activation,
+            settings: settings.unwrap_or_default(),
+            settings_revision: Vec::new(),
+            settings_receipts: BTreeMap::new(),
+            replacements: BTreeMap::new(),
+        },
+    );
+    Ok(())
+}
+
+/// The Durable Plugin State Key of an Entry Name, Stable Across Restarts.
+pub(super) fn state_key(name: &str) -> u64 {
+    u64::from_be_bytes(Sha256::digest(name.as_bytes())[..8].try_into().expect("a SHA-256 digest has eight leading bytes"))
+}
+
 pub(super) fn is_guest(entry: &PluginEntry) -> bool {
     matches!(entry.placement.as_ref().and_then(|placement| placement.kind.as_ref()), Some(host::plugin_placement::Kind::Guest(_)))
 }
@@ -1177,7 +1338,7 @@ pub(super) fn managed(saved: &SavedEntry, settings: &PluginManagerSettings) -> R
         .as_ref()
         .ok_or_else(|| Error::new("executable_missing", "Start Managed Plugin", "recreate the entry from a verified bundle"))?;
     bundle::validate_path(executable).map_err(|error| problem("Verify Installed Executable Path", error))?;
-    let executable = settings.directory.join(executable);
+    let executable = super::content::installations(settings).join(executable);
     let bytes = fs::read(&executable).map_err(|error| problem("Read Installed Executable", error))?;
     let digest: [u8; 32] = Sha256::digest(&bytes).into();
     if saved.executable_digest != Some(digest) {

@@ -24,7 +24,7 @@ pub(crate) mod settings;
 
 pub use config::{PluginManagerSettings, PluginStateSettings};
 pub use harmos_operations::plugins::{Error, Management};
-pub use persistence::catalog;
+pub use persistence::{ConfiguredPlugin, PluginStore, PluginsConfig};
 
 /* === Imports === */
 
@@ -84,6 +84,7 @@ pub struct Manager {
 
 struct Inner {
     storage: StorageManager,
+    config: Arc<dyn PluginStore>,
     settings: PluginManagerSettings,
     commands: OnceLock<Commands>,
     states: OnceLock<Arc<dyn Persistence>>,
@@ -106,11 +107,13 @@ impl Manager {
         self.call(move |reply| actor::Command::Activation(name.into(), reply)).await
     }
 
-    pub fn new(storage: StorageManager, settings: PluginManagerSettings) -> Result<Self, Error> {
+    /// A Manager Whose Managed Plugins Are the Bundles in `settings.directory` and Whose Configuration `config` Keeps.
+    pub fn new(storage: StorageManager, settings: PluginManagerSettings, config: Arc<dyn PluginStore>) -> Result<Self, Error> {
         settings.validate()?;
         Ok(Self {
             inner: Arc::new(Inner {
                 storage,
+                config,
                 settings,
                 commands: OnceLock::new(),
                 states: OnceLock::new(),
@@ -172,6 +175,7 @@ impl Manager {
             .map_err(|_| Error::new("already_started", "Start Plugin State", "start the manager only once"))?;
         let actor = actor::Actor::open(
             self.inner.storage.engine(),
+            self.inner.config.clone(),
             self.inner.settings.clone(),
             states,
             actor::Lifecycle { attach, stage, activate },
@@ -179,6 +183,7 @@ impl Manager {
             runtime.stop_participant(),
         )
         .await?;
+        let scans = sender.clone();
         #[cfg(feature = "plugin-guest")]
         let actor = {
             let mut actor = actor;
@@ -234,6 +239,19 @@ impl Manager {
             });
             actor
         };
+        // Follow the Plugin Folder Until the Manager Stops Receiving.
+        let interval = self.inner.settings.scan_interval;
+        tokio::spawn(async move {
+            let mut ticks = tokio::time::interval(interval);
+            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            ticks.tick().await;
+            loop {
+                ticks.tick().await;
+                if scans.send(actor::Command::Scan).await.is_err() {
+                    break;
+                }
+            }
+        });
         tokio::spawn(actor.run(receiver, startup));
         Ok(())
     }

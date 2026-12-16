@@ -92,7 +92,8 @@ impl Actor {
         if retained >= self.settings.create_receipts.get() {
             return Err(Error::new("receipt_capacity", "Replace Plugin", "configure capacity for retained mutation receipts"));
         }
-        let installation = Installation::prepare(&self.store.storage, bundle, &self.settings).await?;
+        let (installation, bytes) = Installation::upload(&request.name, &self.storage, bundle, &self.settings).await?;
+        let previous_bundle = super::content::read_bundle(&request.name, &self.settings).ok();
         let executable = installation.executable().to_owned();
         let digest = installation.digest();
         // A Running Candidate Must Never Be Removed by TempDir's Synchronous Drop.
@@ -173,7 +174,11 @@ impl Actor {
                     response: response.encode_to_vec(),
                 },
             );
-            self.store.save(&registry).await?;
+            super::content::write_bundle(&entry.name, &bytes, &self.settings)?;
+            if let Err(error) = self.store.save(&registry) {
+                restore_bundle(&entry.name, previous_bundle.as_deref(), &self.settings);
+                return Err(error);
+            }
             let activation = match prepared.take() {
                 Some(prepared) => {
                     let activating = tokio::spawn((self.activate)(prepared));
@@ -185,7 +190,8 @@ impl Actor {
                 Ok(attached) => attached,
                 Err(error) => {
                     unreaped = matches!(error, grpc::Error::Reap(_));
-                    if let Err(restore) = self.store.save(&self.registry).await {
+                    restore_bundle(&entry.name, previous_bundle.as_deref(), &self.settings);
+                    if let Err(restore) = self.store.save(&self.registry) {
                         installed = true;
                         return Err(Error::new(
                             "replacement_restore",
@@ -200,13 +206,17 @@ impl Actor {
             };
             installed = true;
             self.registry = registry;
+            self.bundles = super::content::bundles(&self.settings)?;
             self.publish(Some(changed(entry.clone())))?;
             let stopped = self.stop(&entry.name).await;
             if let Some(attached) = attached {
                 self.monitor(&entry.name, entry.activation, Ok(Box::pin(async move { Ok(attached) })), None);
             }
             let cleaned = stopped.and_then(|()| {
-                previous_executable.as_deref().map_or(Ok(()), |executable| super::content::remove(&entry.name, executable, &self.settings))
+                previous_executable
+                    .as_deref()
+                    .filter(|previous| *previous != executable)
+                    .map_or(Ok(()), |previous| super::content::remove(&entry.name, previous, &self.settings))
             });
             if let Err(error) = cleaned {
                 let failure = problem("Replace Plugin Cleanup", &error);
@@ -219,12 +229,12 @@ impl Actor {
         if result.is_err() && !installed {
             if let Some(prepared) = &mut prepared {
                 prepared
-                    .stop(self.store.storage.clock(), &self.settings.placement)
+                    .stop(self.storage.clock(), &self.settings.placement)
                     .await
                     .map_err(|error| problem("Reap Staged Replacement", error))?;
             }
             // A Failed Reap Retains the Candidate's Installation.
-            if !unreaped {
+            if !unreaped && previous_executable.as_deref() != Some(executable.as_str()) {
                 super::content::remove(&entry.name, &executable, &self.settings)?;
             }
         }
@@ -235,5 +245,16 @@ impl Actor {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+/// Put the Serving Bundle Back After a Failed Replacement; the Next Scan Reports a Bundle It Cannot Restore.
+fn restore_bundle(name: &str, previous: Option<&[u8]>, settings: &super::PluginManagerSettings) {
+    let restored = match previous {
+        Some(previous) => super::content::write_bundle(name, previous, settings),
+        None => super::content::remove_bundle(name, settings),
+    };
+    if let Err(error) = restored {
+        tracing::error!(target: "harmos::plugin", plugin = %name, %error, "the serving plugin bundle could not be restored");
+    }
+}
 
 /* === Tests === */
