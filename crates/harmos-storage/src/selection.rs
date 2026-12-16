@@ -92,7 +92,7 @@ impl Entry for ObjectEntry {
     // Latest selection is resolved by the backend; matching checks identity only.
     fn matches(&self, selection: &ObjectSelection) -> bool {
         self.version.check_position(&self.position).is_ok()
-            && selection.schema.as_ref().is_none_or(|key| key == &self.value.schema)
+            && selection.selects(&self.value.schema)
             && selection.key.as_ref().is_none_or(|key| key == &self.value.item)
     }
 
@@ -130,7 +130,7 @@ impl Entry for StoredRecord {
     }
 
     fn matches(&self, selection: &RecordSelection) -> bool {
-        self.schema == selection.schema
+        selection.selects(&self.schema)
             && optional(&selection.scope, self.scope.as_ref())
             && optional(&selection.item, Some(&self.item))
             && within(selection.source_start, selection.source_end, self.source_time)

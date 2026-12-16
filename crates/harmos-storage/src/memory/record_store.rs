@@ -25,7 +25,7 @@ use std::{
 // Third Party Imports
 
 // Local Imports
-use super::{Identifier, RecordView, Result, SchemaKey, StoredRecord};
+use super::{Identifier, RecordSelection, RecordView, Result, SchemaKey, StoredRecord};
 
 /* === Constants === */
 
@@ -116,11 +116,24 @@ impl RecordStore {
         ranks[offset - 1]
     }
 
-    pub(super) fn selected(&self, schema: &SchemaKey, after: u64, cut: u64) -> impl Iterator<Item = (&StoredRecord, usize)> {
-        self.selected_views(schema, after, cut).map(|view| (view.record(), view.encoded_bytes()))
+    pub(super) fn selected<'a>(
+        &'a self, selection: &'a RecordSelection, after: u64, cut: u64,
+    ) -> impl Iterator<Item = (&'a StoredRecord, usize)> {
+        self.selected_views(selection, after, cut).map(|view| (view.record(), view.encoded_bytes()))
     }
 
-    pub(super) fn selected_views(&self, schema: &SchemaKey, after: u64, cut: u64) -> impl Iterator<Item = &RecordView> {
+    pub(super) fn selected_views<'a>(
+        &'a self, selection: &'a RecordSelection, after: u64, cut: u64,
+    ) -> Box<dyn Iterator<Item = &'a RecordView> + 'a> {
+        if selection.any_revision {
+            // Every Revision of One Id: Scan the Cut in Position Order Instead of One Rank.
+            let range = (after < cut).then(|| self.values.range((Excluded(after), Included(cut))));
+            return Box::new(range.into_iter().flatten().map(|(_, view)| view).filter(|view| selection.selects(&view.record().schema)));
+        }
+        Box::new(self.ranked(&selection.schema, after, cut))
+    }
+
+    fn ranked(&self, schema: &SchemaKey, after: u64, cut: u64) -> impl Iterator<Item = &RecordView> {
         let key = serde_json::to_string(schema).unwrap();
         let mut contiguous = (self.ranks.len() == 1 && after < cut).then(|| self.values.range((Excluded(after), Included(cut))));
         self.ranks

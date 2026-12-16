@@ -101,6 +101,7 @@ pub(crate) async fn saved_records(storage: &StorageManager, schema: &SchemaKey) 
                 item: None,
                 source_start: None,
                 source_end: None,
+                any_revision: false,
             }),
             transforms: Vec::new(),
             slice: RowSlice::default(),

@@ -201,6 +201,7 @@ async fn close_ends_live_followers_and_open_producers() {
                 item: None,
                 source_start: None,
                 source_end: None,
+                any_revision: false,
             },
         )
         .await

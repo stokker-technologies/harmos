@@ -159,6 +159,7 @@ fn records() -> Source {
         item: Some(Identifier::new("markers").unwrap()),
         source_start: None,
         source_end: None,
+        any_revision: false,
     })
 }
 

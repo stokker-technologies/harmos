@@ -274,6 +274,7 @@ pub(crate) mod tests {
                     },
                     every: NonZeroU64::new(1).unwrap(),
                     max_bytes: NonZeroUsize::new(64 * 1024).unwrap(),
+                    superseded: Vec::new(),
                 }),
             });
         })

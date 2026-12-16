@@ -107,7 +107,7 @@ pub struct StorageWork {
 
 /* === Traits === */
 
-pub trait StorageBackend: Any + Send + Sync + 'static {
+pub trait StorageBackend: crate::StorageLayout + Any + Send + Sync + 'static {
     /// Copy One Retained Cut to an Empty, Offline Backend of a Supported Kind.
     fn copy_to<'a>(&'a self, _snapshot: &'a BackendSnapshot, _target: &'a dyn StorageBackend) -> StorageFuture<'a, ()> {
         unsupported("copy backend; register a backend implementing consistent copies")

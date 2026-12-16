@@ -170,6 +170,7 @@ async fn fallback(backend: &dyn StorageBackend, snapshot: &BackendSnapshot, read
                 item: None,
                 source_start: None,
                 source_end: None,
+                any_revision: false,
             };
             let rows = backend.list_records(snapshot, &selection, page).await?;
             let bytes = rows.iter().try_fold(0usize, |total, row| Ok::<_, Error>(total.saturating_add(crate::encoded_size(row)?)))?;
@@ -200,6 +201,7 @@ async fn fallback(backend: &dyn StorageBackend, snapshot: &BackendSnapshot, read
                 schema: Some(read.source.schema.clone()),
                 key: None,
                 versions: ObjectVersions::Latest,
+                any_revision: false,
             };
             let rows = backend.list_object_revisions(snapshot, &selection, page).await?;
             let bytes = rows.iter().try_fold(0usize, |total, row| Ok::<_, Error>(total.saturating_add(crate::encoded_size(row)?)))?;

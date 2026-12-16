@@ -245,6 +245,7 @@ fn policy(every: u64) -> SnapshotPolicy {
         schema: schema(),
         every: NonZeroU64::new(every).unwrap(),
         max_bytes: NonZeroUsize::new(64 * 1024).unwrap(),
+        superseded: Vec::new(),
     }
 }
 

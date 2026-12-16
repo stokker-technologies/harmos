@@ -27,7 +27,7 @@ use super::{
     StoredObject,
 };
 use crate::Result;
-use harmos_domain::model::storage::catalog::{decode_admitted, object_schema};
+use harmos_domain::model::storage::catalog::object_schema;
 use harmos_domain::model::storage::object_key;
 
 /* === Constants === */
@@ -306,7 +306,7 @@ impl StorageManager {
         if matches!(&point.version, ObjectVersion::Exact(version) if version != &object.version) {
             return Err(invalid("backend returned a different object revision"));
         }
-        let value = decode_admitted::<T>(&object.value, &schema)?;
+        let value = self.inner.catalog.decode_current::<T>(&object.value, budget)?;
         let revision = ObjectRevision {
             value,
             position: object.position,

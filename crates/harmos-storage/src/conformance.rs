@@ -11,6 +11,8 @@
 
 /* === Modules === */
 
+pub mod formats;
+
 /* === Re-Exports === */
 
 /* === Imports === */
@@ -83,6 +85,7 @@ pub async fn compound_mutations(storage: &StorageManager, fixture: CompoundFixtu
         item: Some(fixture.record.item.clone()),
         source_start: None,
         source_end: None,
+        any_revision: false,
     };
     let window = storage.mutation_window()?.id;
     let opening = storage.get_saved_position();
@@ -271,6 +274,7 @@ pub async fn scoped_deletion(storage: &StorageManager, fixture: ScopeFixture) ->
         item: None,
         source_start: None,
         source_end: None,
+        any_revision: false,
     };
     let samples = StreamSelection {
         schema: fixture.sample.record.schema,
@@ -339,6 +343,7 @@ pub async fn check_retained_scope(storage: &StorageManager, proof: &RetainedScop
         item: None,
         source_start: None,
         source_end: None,
+        any_revision: false,
     };
     let samples = StreamSelection {
         schema: proof.fixture.sample.record.schema.clone(),

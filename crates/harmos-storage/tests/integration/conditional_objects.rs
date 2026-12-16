@@ -236,6 +236,7 @@ async fn conditional_objects_keep_conflicts_indexes_and_receipts_atomic_across_r
                     schema: Some(definition.source.schema.clone()),
                     key: None,
                     versions: ObjectVersions::Latest,
+                    any_revision: false,
                 },
                 ScanPage {
                     after: 0,

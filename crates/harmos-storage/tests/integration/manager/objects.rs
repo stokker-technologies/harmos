@@ -160,6 +160,8 @@ async fn numeric_keys_roundtrip() {
 
 #[path = "objects/object_codec_preserves_identity_and_refuses_forged_values.rs"]
 mod object_codec_preserves_identity_and_refuses_forged_values;
+#[path = "objects/superseded_objects_upgrade_on_read.rs"]
+mod superseded_objects_upgrade_on_read;
 
 #[test]
 fn ambiguous_catalog_refused() {

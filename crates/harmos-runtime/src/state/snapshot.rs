@@ -61,6 +61,16 @@ pub struct SnapshotPolicy {
     pub schema: SchemaKey,
     pub every: NonZeroU64,
     pub max_bytes: NonZeroUsize,
+    /// Older State Shapes a Retained Snapshot May Hold; Recovery Upgrades Them to `schema`.
+    pub superseded: Vec<SupersededSnapshot>,
+}
+
+/// One Older Snapshot State Shape and the Step That Rewrites It as the Next Shape.
+#[derive(Clone, Debug)]
+pub struct SupersededSnapshot {
+    pub schema: SchemaKey,
+    pub next: SchemaKey,
+    pub(crate) upgrade: fn(&serde_json::Value) -> serde_json::Result<serde_json::Value>,
 }
 
 pub(crate) struct Snapshots<A: Application> {
@@ -84,6 +94,21 @@ pub(crate) struct Restored<A: Application> {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl SupersededSnapshot {
+    /// Declare `Old`, Snapshotted as `schema`, as Superseded by `Old::Next`, Snapshotted as `next`.
+    pub fn of<Old>(schema: SchemaKey, next: SchemaKey) -> Self
+    where
+        Old: harmos_domain::Superseded + DeserializeOwned,
+        Old::Next: Serialize,
+    {
+        Self {
+            schema,
+            next,
+            upgrade: upgrade_state::<Old>,
+        }
+    }
+}
 
 impl<A: Application> Snapshots<A> {
     pub(crate) fn new(policy: SnapshotPolicy) -> Self
@@ -181,5 +206,15 @@ impl<A: Application> Snapshots<A> {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+fn upgrade_state<Old>(value: &serde_json::Value) -> serde_json::Result<serde_json::Value>
+where
+    Old: harmos_domain::Superseded + DeserializeOwned,
+    Old::Next: Serialize,
+{
+    let old = Old::deserialize(value)?;
+    let next = old.upgrade().map_err(serde::de::Error::custom)?;
+    serde_json::to_value(next)
+}
 
 /* === Tests === */
