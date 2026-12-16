@@ -116,6 +116,7 @@ impl Mapped {
                 item,
                 source_start: None,
                 source_end: None,
+                any_revision: false,
             }),
             transforms: vec![],
             slice: RowSlice { offset: 0, limit: None },

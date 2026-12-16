@@ -974,6 +974,7 @@ mod tests {
             item: Some(record.item.clone()),
             source_start: None,
             source_end: None,
+            any_revision: false,
         });
         let frames = Arc::new(Mutex::new(Vec::new()));
         let captured = frames.clone();

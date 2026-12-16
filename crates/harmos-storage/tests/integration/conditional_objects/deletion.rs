@@ -208,6 +208,7 @@ async fn scoped_delete_reclaims_after_cut_release() {
         item: None,
         source_start: None,
         source_end: None,
+        any_revision: false,
     };
     let samples = StreamSelection {
         schema: first.schema.clone(),
@@ -568,6 +569,7 @@ async fn durable_compound_watch_pages_only_complete_frontiers_and_resyncs_deleti
         item: None,
         source_start: None,
         source_end: None,
+        any_revision: false,
     };
     let mut records = storage.follow::<StoredRecord>(Some(&opening), selection.clone()).await.unwrap();
     let mut accepted = storage.follow::<StoredRecord>(Some(&opening), selection.clone()).await.unwrap();

@@ -83,6 +83,10 @@ pub struct RecordSelection {
     pub item: Option<Identifier>,
     pub source_start: Option<SystemTime>,
     pub source_end: Option<SystemTime>,
+    /// Match Every Stored Revision of `schema.id`, Not Only `schema.version`. Typed Record Reads
+    /// Set It When Superseded Shapes Are Declared, and Upgrade Those Records on Decode.
+    #[serde(default)]
+    pub any_revision: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -181,6 +185,13 @@ impl ObjectSelection {
     }
 }
 
+impl RecordSelection {
+    /// Whether a Stored Record Schema Falls Inside This Selection.
+    pub fn selects(&self, key: &SchemaKey) -> bool {
+        if self.any_revision { self.schema.id == key.id } else { self.schema == *key }
+    }
+}
+
 impl Source {
     pub fn grant_scope(&self) -> String {
         match self {
@@ -205,6 +216,10 @@ impl Source {
 
     pub fn validate(&self) -> Result<()> {
         match self {
+            Self::Records(selection) if selection.any_revision => Err(crate::Error::InvalidInput {
+                field: "record selection",
+                reason: "every-revision selection is only available to typed record reads",
+            }),
             Self::Records(selection) => window(selection.source_start, selection.source_end),
             Self::Stream(selection) => window(selection.source_start, selection.source_end),
             Self::Objects(selection) if selection.any_revision => Err(crate::Error::InvalidInput {

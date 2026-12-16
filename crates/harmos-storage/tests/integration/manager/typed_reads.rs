@@ -71,6 +71,7 @@ fn samples() -> RecordSelection {
         item: None,
         source_start: None,
         source_end: None,
+        any_revision: false,
     }
 }
 
@@ -150,6 +151,7 @@ async fn typed_records_page() {
         at: storage.get_saved_position(),
         selection: samples(),
         after,
+        superseded: Vec::new(),
     };
 
     let mut reader = storage.list_records::<Sample>(read(0)).await.unwrap();
@@ -198,6 +200,7 @@ async fn typed_owner_retained() {
             at: storage.get_saved_position(),
             selection: samples(),
             after: 0,
+            superseded: Vec::new(),
         })
         .await
         .unwrap();
@@ -226,6 +229,7 @@ async fn unwritten_schema_empty() {
             at: at.clone(),
             selection: samples(),
             after: 0,
+            superseded: Vec::new(),
         })
         .await
         .unwrap();

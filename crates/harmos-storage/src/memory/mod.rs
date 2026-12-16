@@ -714,10 +714,11 @@ impl StorageBackend for Backend {
             let rows = if limit == 0 { page.rows.get() } else { page.rows.get().min(limit) };
             let mut entries = Vec::new();
             let mut bytes = 0usize;
-            for view in image.records.selected_views(&selection.schema, page.after, snapshot.at.sequence) {
+            for view in image.records.selected_views(selection, page.after, snapshot.at.sequence) {
                 self.control.record_rows_examined.fetch_add(1, Ordering::Relaxed);
                 let row = view.record();
-                if !record_matches(row, &selection.schema, &selection.scope, &selection.item)
+                if !selection.selects(&row.schema)
+                    || !record_matches(row, &row.schema, &selection.scope, &selection.item)
                     || !window(selection.source_start, selection.source_end, row.source_time)
                 {
                     continue;
@@ -742,7 +743,12 @@ impl StorageBackend for Backend {
     ) -> StorageFuture<'a, Option<u64>> {
         Box::pin(async move {
             let image = self.image(snapshot)?;
-            if selection.scope.is_some() || selection.item.is_some() || selection.source_start.is_some() || selection.source_end.is_some() {
+            if selection.any_revision
+                || selection.scope.is_some()
+                || selection.item.is_some()
+                || selection.source_start.is_some()
+                || selection.source_end.is_some()
+            {
                 return Ok(None);
             }
             Ok(Some(image.records.seek(&selection.schema, offset, snapshot.at.sequence)))

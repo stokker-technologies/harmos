@@ -84,6 +84,7 @@ async fn filtered_physical_pages_return_progress_without_rescanning_the_prefix()
             item: None,
             source_start: None,
             source_end: None,
+            any_revision: false,
         }),
         transforms: vec![
             Transform::Filter(Filter {

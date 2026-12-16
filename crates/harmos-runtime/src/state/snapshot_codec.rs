@@ -232,10 +232,11 @@ where
 {
     bytes.verify(policy.max_bytes.get()).map_err(Incompatible::unreadable)?;
     let reader = std::io::BufReader::new(bytes.reader().map_err(Incompatible::unreadable)?);
-    let snapshot: Snapshot<A::State> = serde_json::from_reader(reader).map_err(Incompatible::unreadable)?;
-    if snapshot.schema != policy.schema || snapshot.position != bytes.manifest().position {
+    let snapshot: Snapshot<Box<serde_json::value::RawValue>> = serde_json::from_reader(reader).map_err(Incompatible::unreadable)?;
+    if snapshot.position != bytes.manifest().position {
         return Err(invalid());
     }
+    let value = state::<A::State>(&snapshot.schema, &snapshot.state, policy)?;
     for (kind, id, version) in &snapshot.definitions {
         catalog.validate(*kind, id, *version).map_err(Incompatible::of)?;
     }
@@ -301,10 +302,7 @@ where
     }
     trim(&mut tail, tail_limit);
     Ok(Restored {
-        state: At {
-            value: snapshot.state,
-            position: snapshot.position,
-        },
+        state: At { value, position: snapshot.position },
         plugins: snapshot.plugins,
         undos: Undos::new(entries),
         receipts,
@@ -319,6 +317,28 @@ fn transaction<A: Application>(
 ) -> std::result::Result<crate::operations::Response<A::Transaction>, Incompatible> {
     let bytes = serde_json::to_vec(&value.payload).map_err(Incompatible::unreadable)?;
     catalog.decode_transaction(&value.id, value.version, &bytes).map(crate::operations::Response::new).map_err(Incompatible::of)
+}
+
+// The Current Shape Decodes Directly; a Superseded One Upgrades Step by Step to `policy.schema`.
+fn state<S: DeserializeOwned>(
+    schema: &SchemaKey, raw: &serde_json::value::RawValue, policy: &SnapshotPolicy,
+) -> std::result::Result<S, Incompatible> {
+    if *schema == policy.schema {
+        return serde_json::from_str(raw.get()).map_err(Incompatible::unreadable);
+    }
+    let mut value: serde_json::Value = serde_json::from_str(raw.get()).map_err(Incompatible::unreadable)?;
+    let mut at = schema;
+    for _ in 0..policy.superseded.len() {
+        let Some(step) = policy.superseded.iter().find(|step| step.schema == *at) else {
+            break;
+        };
+        value = (step.upgrade)(&value).map_err(Incompatible::unreadable)?;
+        at = &step.next;
+        if *at == policy.schema {
+            return serde_json::from_value(value).map_err(Incompatible::unreadable);
+        }
+    }
+    Err(Incompatible::unreadable(format!("managed state snapshot revision {} of {} has no upgrade path", schema.version, schema.id)))
 }
 
 fn invalid() -> Incompatible {
@@ -379,5 +399,52 @@ mod tests {
         let error = encoding_failure(serde_json::to_writer(&mut out, &Refusing).unwrap_err());
         assert!(matches!(&error, Error::TaskFailed { domain: "state snapshot encoding", .. }), "{error:?}");
         assert!(std::error::Error::source(&error).unwrap().to_string().contains("a map key must be a string"));
+    }
+
+    #[derive(serde::Deserialize)]
+    struct BalanceV1 {
+        cents: i64,
+    }
+
+    impl harmos_domain::Superseded for BalanceV1 {
+        type Next = f64;
+        fn upgrade(self) -> harmos_domain::Result<f64> {
+            Ok(self.cents as f64 / 100.0)
+        }
+    }
+
+    fn key(version: u32) -> SchemaKey {
+        SchemaKey {
+            id: harmos_domain::Identifier::new("bank.balance").unwrap(),
+            version: std::num::NonZeroU32::new(version).unwrap(),
+            payload_encoding: crate::storage::PayloadEncoding::PostcardV1,
+        }
+    }
+
+    fn policy(superseded: Vec<super::super::snapshot::SupersededSnapshot>) -> SnapshotPolicy {
+        SnapshotPolicy {
+            schema: key(2),
+            every: std::num::NonZeroU64::MIN,
+            max_bytes: std::num::NonZeroUsize::MIN,
+            superseded,
+        }
+    }
+
+    #[test]
+    fn superseded_snapshot_states_upgrade_to_the_policy_shape() {
+        let raw = serde_json::value::RawValue::from_string(r#"{"cents":1250}"#.to_owned()).unwrap();
+        let steps = [super::super::snapshot::SupersededSnapshot::of::<BalanceV1>(key(1), key(2))].into();
+        assert_eq!(super::state::<f64>(&key(1), &raw, &policy(steps)).unwrap(), 12.5);
+        let current = serde_json::value::RawValue::from_string("3.5".to_owned()).unwrap();
+        assert_eq!(super::state::<f64>(&key(2), &current, &policy(Vec::new())).unwrap(), 3.5);
+    }
+
+    #[test]
+    fn snapshot_states_without_an_upgrade_path_are_refused() {
+        let raw = serde_json::value::RawValue::from_string(r#"{"cents":1250}"#.to_owned()).unwrap();
+        let error = super::state::<f64>(&key(1), &raw, &policy(Vec::new())).expect_err("refused");
+        assert!(error.to_string().contains("has no upgrade path"), "{error}");
+        let wrong = [super::super::snapshot::SupersededSnapshot::of::<BalanceV1>(key(1), key(3))].into();
+        assert!(super::state::<f64>(&key(1), &raw, &policy(wrong)).is_err());
     }
 }

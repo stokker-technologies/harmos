@@ -167,6 +167,7 @@ async fn storage_trace_handoffs() {
         item: None,
         source_start: None,
         source_end: None,
+        any_revision: false,
     };
     let request = tracing::dispatcher::with_default(&dispatch, || tracing::debug_span!("reader_request"));
     let mut reader = f
@@ -984,8 +985,10 @@ async fn retained_observer_traced() {
                         item: None,
                         source_start: None,
                         source_end: None,
+                        any_revision: false,
                     },
                     after: 0,
+                    superseded: Vec::new(),
                 })
                 .await
                 .unwrap();

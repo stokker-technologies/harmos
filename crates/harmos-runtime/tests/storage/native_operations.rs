@@ -69,6 +69,7 @@ fn records() -> Source {
         item: None,
         source_start: None,
         source_end: None,
+        any_revision: false,
     })
 }
 

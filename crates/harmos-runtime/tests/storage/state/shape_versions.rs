@@ -318,6 +318,7 @@ fn managed(snapshot: bool) -> harmos_runtime::config::ManagedStorageSettings {
             schema: crate::storage::schema(),
             every: NonZeroU64::new(100).unwrap(),
             max_bytes: NonZeroUsize::new(64 * 1024).unwrap(),
+            superseded: Vec::new(),
         }),
     }
 }
@@ -368,6 +369,7 @@ async fn historical_plugin_values(storage: &StorageManager, schema: &harmos_runt
             item: None,
             source_start: None,
             source_end: None,
+            any_revision: false,
         }),
         Source::Objects(ObjectSelection {
             schema: Some(schema.clone()),

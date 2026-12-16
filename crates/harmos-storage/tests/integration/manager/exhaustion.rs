@@ -79,6 +79,7 @@ async fn oversized_batch_refused() {
         item: None,
         source_start: None,
         source_end: None,
+        any_revision: false,
     };
     let page = ScanPage {
         after: 0,

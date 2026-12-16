@@ -130,7 +130,7 @@ impl Entry for StoredRecord {
     }
 
     fn matches(&self, selection: &RecordSelection) -> bool {
-        self.schema == selection.schema
+        selection.selects(&self.schema)
             && optional(&selection.scope, self.scope.as_ref())
             && optional(&selection.item, Some(&self.item))
             && within(selection.source_start, selection.source_end, self.source_time)

@@ -23,9 +23,9 @@ use std::sync::Arc;
 use tokio::sync::OwnedSemaphorePermit;
 
 // Local Imports
-use super::ObjectSelection;
 use super::Source;
 use super::reader::query_slot;
+use super::{ObjectSelection, RecordSelection};
 use crate::backend::ScanPage;
 use crate::execution::Context;
 use crate::manager::Inner;
@@ -93,10 +93,17 @@ impl StorageManager {
     #[tracing::instrument(name = "storage.manager.list_records", level = "trace", skip_all)]
     pub async fn list_records<T: Message + MemorySize>(&self, read: RecordRead) -> Result<RecordReader<T>> {
         Source::Records(read.selection.clone()).validate()?;
-
-        let mut pages = Pages::open(self, read.at, read.selection).await?;
+        if read.superseded.is_empty() {
+            let mut pages = Pages::open(self, read.at, read.selection).await?;
+            pages.after = read.after;
+            return Ok(RecordReader::new(Box::new(pages)));
+        }
+        // Superseded Shapes Share the Schema Id; Select Every Revision and Upgrade on Decode.
+        let schema = read.selection.schema.clone();
+        let selection = RecordSelection { any_revision: true, ..read.selection };
+        let mut pages = Pages::open(self, read.at, selection).await?;
         pages.after = read.after;
-        Ok(RecordReader::new(Box::new(pages)))
+        Ok(RecordReader::upgrading(Box::new(pages), schema, read.superseded)?)
     }
 }
 

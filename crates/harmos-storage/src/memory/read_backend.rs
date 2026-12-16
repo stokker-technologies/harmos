@@ -356,9 +356,10 @@ impl Backend {
             let image = self.image(snapshot)?;
             let mut entries = Vec::new();
             let mut bytes = 0usize;
-            for (row, size) in image.records.selected(&selection.schema, page.after, snapshot.at.sequence) {
+            for (row, size) in image.records.selected(selection, page.after, snapshot.at.sequence) {
                 self.control.record_rows_examined.fetch_add(1, Ordering::Relaxed);
-                if !record_matches(row, &selection.schema, &selection.scope, &selection.item)
+                if !selection.selects(&row.schema)
+                    || !record_matches(row, &row.schema, &selection.scope, &selection.item)
                     || !window(selection.source_start, selection.source_end, row.source_time)
                 {
                     continue;
