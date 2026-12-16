@@ -92,8 +92,7 @@ impl Actor {
         if retained >= self.settings.create_receipts.get() {
             return Err(Error::new("receipt_capacity", "Replace Plugin", "configure capacity for retained mutation receipts"));
         }
-        let (installation, bytes) = Installation::upload(&request.name, &self.storage, bundle, &self.settings).await?;
-        let previous_bundle = super::content::read_bundle(&request.name, &self.settings).ok();
+        let installation = Installation::upload(&request.name, &self.storage, bundle, &self.settings).await?;
         let executable = installation.executable().to_owned();
         let digest = installation.digest();
         // A Running Candidate Must Never Be Removed by TempDir's Synchronous Drop.
@@ -174,11 +173,6 @@ impl Actor {
                     response: response.encode_to_vec(),
                 },
             );
-            super::content::write_bundle(&entry.name, &bytes, &self.settings)?;
-            if let Err(error) = self.store.save(&registry) {
-                restore_bundle(&entry.name, previous_bundle.as_deref(), &self.settings);
-                return Err(error);
-            }
             let activation = match prepared.take() {
                 Some(prepared) => {
                     let activating = tokio::spawn((self.activate)(prepared));
@@ -190,15 +184,6 @@ impl Actor {
                 Ok(attached) => attached,
                 Err(error) => {
                     unreaped = matches!(error, grpc::Error::Reap(_));
-                    restore_bundle(&entry.name, previous_bundle.as_deref(), &self.settings);
-                    if let Err(restore) = self.store.save(&self.registry) {
-                        installed = true;
-                        return Err(Error::new(
-                            "replacement_restore",
-                            format!("Restore Plugin After Failed Replacement: {restore}; activation: {error}"),
-                            "keep the previous serving bundle and repair the registry backend",
-                        ));
-                    }
                     return Err(error
                         .lifecycle_failure(&entry.name)
                         .map_or_else(|| problem("Activate Plugin Replacement", error), |failure| Error(Box::new(failure))));
@@ -206,7 +191,6 @@ impl Actor {
             };
             installed = true;
             self.registry = registry;
-            self.bundles = super::content::bundles(&self.settings)?;
             self.publish(Some(changed(entry.clone())))?;
             let stopped = self.stop(&entry.name).await;
             if let Some(attached) = attached {
@@ -245,16 +229,5 @@ impl Actor {
 /* === Public Functions === */
 
 /* === Private Functions === */
-
-/// Put the Serving Bundle Back After a Failed Replacement; the Next Scan Reports a Bundle It Cannot Restore.
-fn restore_bundle(name: &str, previous: Option<&[u8]>, settings: &super::PluginManagerSettings) {
-    let restored = match previous {
-        Some(previous) => super::content::write_bundle(name, previous, settings),
-        None => super::content::remove_bundle(name, settings),
-    };
-    if let Err(error) = restored {
-        tracing::error!(target: "harmos::plugin", plugin = %name, %error, "the serving plugin bundle could not be restored");
-    }
-}
 
 /* === Tests === */

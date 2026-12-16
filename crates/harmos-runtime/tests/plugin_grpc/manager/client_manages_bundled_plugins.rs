@@ -31,11 +31,12 @@ use harmos_protocol::host::PluginsWatchRequest;
 use harmos_protocol::host::{PluginPlacement, PluginsReplaceRequest, plugin_placement};
 use harmos_protocol::host::{PluginValue, PluginsSetRequest};
 use harmos_protocol::model::Failure;
+use harmos_runtime::plugin::manager::{Install, InstallSource};
 
 /* === Tests === */
 
 #[tokio::test]
-async fn managed_bundle_version_survives_activation_replacement_and_manager_restart() {
+async fn managed_bundle_version_survives_activation_replacement_and_reinstall() {
     // Read the Executable Once for Both Launch Modes
     let bytes = fs::read(plugin_grpc::support::binary("harmos-bundle-version-fixture")).unwrap();
     for command in [false, true] {
@@ -69,7 +70,8 @@ async fn managed_bundle_version_survives_activation_replacement_and_manager_rest
         let backends = Backends::new();
         let mut host = Host::start(root.path(), &backends).await;
         let original = host.upload("original", original.bytes().to_vec()).await;
-        let replacement = host.upload("replacement", replacement.bytes().to_vec()).await;
+        let reinstall = replacement.bytes().to_vec();
+        let replacement = host.upload("replacement", reinstall.clone()).await;
         let mut entries = Vec::new();
         let mut processes = Vec::new();
         for enabled in [true, false] {
@@ -172,12 +174,22 @@ async fn managed_bundle_version_survives_activation_replacement_and_manager_rest
             second.assert_exited().await;
         }
 
-        // A New Manager Reconstructs Both Entries From Their Installed Manifests
+        // A New Manager Reconstructs Both Entries From the Application's Bundle Bytes
         let mut host = Host::start(root.path(), &backends).await;
         let mut processes = Vec::new();
         for ready in entries {
             let mut watch = host.client.watch(PluginsWatchRequest { name: Some(ready.name.clone()), at: None }).await.unwrap().into_inner();
-            let restored = support::state(&mut watch, &ready.name, PluginState::Ready, ready.activation + 1).await;
+            host.manager
+                .install(Install {
+                    name: ready.name.clone(),
+                    source: InstallSource::Bundle(reinstall.clone()),
+                    enabled: true,
+                    origin: "installation".into(),
+                    settings: Default::default(),
+                })
+                .await
+                .unwrap();
+            let restored = support::state(&mut watch, &ready.name, PluginState::Ready, 1).await;
             assert_eq!(restored.origin, "installation");
             assert_eq!(restored.description.as_ref().unwrap().version, replacement_identity.version.to_string());
             let live = host.manager.activation(&ready.name).await.unwrap();
@@ -410,7 +422,7 @@ async fn restart_during_startup_reaps_before_reusing_the_installation() {
 }
 
 #[tokio::test]
-async fn command_bundle_installs_starts_restarts_and_restores() {
+async fn command_bundle_installs_starts_restarts_and_deletes() {
     // Install an Interpreter and Script Without Native Executable Metadata.
     let root = tempfile::tempdir().unwrap();
     let backends = Backends::new();
@@ -437,15 +449,8 @@ async fn command_bundle_installs_starts_restarts_and_restores() {
     first.assert_exited().await;
     let ready = support::state(&mut watch, "command", PluginState::Ready, restarted.activation).await;
     let second = support::Process::observe(ready.process.unwrap().id).await;
-    drop(watch);
-    host.close().await;
-    second.assert_exited().await;
 
-    // Persisted Command Entries Restore and Delete Through the Same Manager.
-    let mut host = Host::start(root.path(), &backends).await;
-    let mut watch = host.client.watch(PluginsWatchRequest { name: Some("command".into()), at: None }).await.unwrap().into_inner();
-    let ready = support::state(&mut watch, "command", PluginState::Ready, 1).await;
-    let third = support::Process::observe(ready.process.unwrap().id).await;
+    // Command Entries Delete Through the Same Manager.
     host.client
         .delete(PluginsDeleteRequest {
             name: ready.name,
@@ -453,7 +458,7 @@ async fn command_bundle_installs_starts_restarts_and_restores() {
         })
         .await
         .unwrap();
-    third.assert_exited().await;
+    second.assert_exited().await;
     assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
     drop(watch);
     host.close().await;

@@ -158,7 +158,7 @@ async fn runtime() -> (Arc<Runtime<Model>>, Duration, TempDir) {
     let started = Instant::now();
     let preparation_bytes = nz(64 * 1024 * 1024);
     let directory = tempfile::tempdir().unwrap();
-    let catalog = manager::catalog();
+    let catalog = harmos_runtime::storage::ObjectCatalog::new();
     let history = StoreHistory {
         store: Identifier::new("test-store").unwrap(),
         epoch: Identifier::new("test-epoch").unwrap(),
@@ -210,7 +210,6 @@ async fn runtime() -> (Arc<Runtime<Model>>, Duration, TempDir) {
             bundle: Default::default(),
             entries: nz(16),
             create_receipts: nz(64),
-            registry_bytes: nz(1024 * 1024),
             command_capacity: nz(16),
             retained_cuts: nz(64),
             watch_capacity: nz(16),

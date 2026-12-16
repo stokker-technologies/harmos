@@ -32,7 +32,7 @@ use crate::streams;
 use crate::transactions::{Transactions, transactions_state_catalog};
 #[cfg(feature = "simulation")]
 use harmos_runtime::StartupError;
-use harmos_runtime::plugin::manager::{self, Manager};
+use harmos_runtime::plugin::manager::Manager;
 use harmos_runtime::prelude::*;
 
 /* === Constants === */
@@ -73,8 +73,8 @@ impl Lifecycle for SchematicEditor {
         {
             std::fs::create_dir_all(config.settings.recordings())?;
             let root = std::fs::canonicalize(config.settings.recordings())?;
-            let storage =
-                crate::services::queries::attach(setup, manager::catalog(), config.settings.storage()).map_err(io::Error::other)?;
+            let storage = crate::services::queries::attach(setup, harmos_runtime::storage::ObjectCatalog::new(), config.settings.storage())
+                .map_err(io::Error::other)?;
             let settings = config.settings.plugins(root.join("plugins"));
             let manager = Manager::new(storage, settings).map_err(io::Error::other)?;
             setup.settings().plugins(manager.clone());

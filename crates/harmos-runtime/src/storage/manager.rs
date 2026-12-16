@@ -71,7 +71,7 @@ impl Deref for StorageManager {
 impl StorageManager {
     pub(crate) fn default_in_memory() -> Result<Self> {
         Self::in_memory(
-            crate::plugin::manager::catalog(),
+            ObjectCatalog::new(),
             StorageSettings {
                 transfer: Default::default(),
                 policy: Default::default(),
