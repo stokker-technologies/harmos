@@ -23,7 +23,7 @@ from pathlib import Path
 # Local Imports
 from .. import csharp
 from ..process import spawn_flags
-from ..task.execute import command, task
+from ..task.execute import command
 
 # Type Checking Imports
 
@@ -32,7 +32,7 @@ from ..task.execute import command, task
 
 # === Constants === #
 
-OPERATIONS = ("native-dependencies", "restore-permissions", "sdk-tools", "csharp-runtime", "cpp-cache", "cpp-cache-digest", "quick-check")
+OPERATIONS = ("native-dependencies", "restore-permissions", "sdk-tools", "csharp-runtime", "cpp-cache", "cpp-cache-digest")
 
 # === Types === #
 
@@ -83,10 +83,6 @@ def main(arguments: list[str] | None = None) -> int:
                 stream.write("digest=" + hashlib.sha256("\n".join(names).encode()).hexdigest() + "\n")
             finally:
                 stream.close()
-        case "quick-check":
-            task("format", "--check")
-            task("lint", "--language", "python")
-            task("check:repository")
     return 0
 
 

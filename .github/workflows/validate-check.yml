@@ -8,9 +8,6 @@ name: Validation / Check
       check-matrix:
         type: string
         default: ''
-      quick:
-        type: boolean
-        default: false
 permissions:
   contents: read
 env:
@@ -25,22 +22,7 @@ env:
   GIT_CONFIG_KEY_0: core.longpaths
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
-  check_quick:
-    if: inputs.quick
-    name: Repository / Quick
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-    - uses: ./.github/actions/setup
-      with:
-        platform: unix
-    - name: Run Quick Checks
-      run: mise run ci -- quick-check
-    env:
-      MISE_ENABLE_TOOLS: python,uv,rust,node,pnpm,taplo,go,go:github.com/rhysd/actionlint/cmd/actionlint,aqua:koalaman/shellcheck,aqua:bufbuild/buf
   check:
-    if: '!inputs.quick'
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
@@ -88,7 +70,7 @@ jobs:
       SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
       SCCACHE_CACHE_SIZE: 8G
       COMPILER_CACHE_MODE: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && 'READ_WRITE' || 'READ_ONLY' }}
-      CI_CACHE_PROFILE: test
+      CI_CACHE_PROFILE: check
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.check-matrix) }}

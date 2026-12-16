@@ -78,7 +78,6 @@ jobs:
     with:
       check-matrix: ${{ needs.impact.outputs.check_matrix }}
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
-      quick: ${{ github.event_name == 'push' }}
   build_product:
     name: Build
     needs: [impact]
