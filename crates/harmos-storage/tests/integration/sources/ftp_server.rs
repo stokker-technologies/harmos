@@ -18,6 +18,8 @@
 // Standard Library Imports
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 // Third Party Imports
 use libunftp::ServerBuilder;
@@ -45,17 +47,25 @@ use unftp_sbe_fs::Filesystem;
 
 /// Serve `root` to Anonymous Logins; Control and Data Ports Are Bound to Port 0.
 pub(super) async fn start(root: &Path) -> SocketAddr {
+    start_counted(root).await.0
+}
+
+/// Serve `root` Like `start`, Counting the Control Connections Clients Open.
+pub(super) async fn start_counted(root: &Path) -> (SocketAddr, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let root = root.to_owned();
+    let connections = Arc::new(AtomicUsize::new(0));
+    let counted = connections.clone();
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
+            counted.fetch_add(1, Ordering::SeqCst);
             let root = root.clone();
             let server = ServerBuilder::new(Box::new(move || Filesystem::new(root.clone()).unwrap())).passive_ports(0..=0).build().unwrap();
             tokio::spawn(server.service(stream));
         }
     });
-    address
+    (address, connections)
 }
 
 /// Serve `root` Like `start`, Answering MLSD and MLST as a Server Without Them Does: `500 Unknown command.`
