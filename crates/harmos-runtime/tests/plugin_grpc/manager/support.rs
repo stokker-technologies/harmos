@@ -70,7 +70,7 @@ use harmos_runtime::{
     Identifier, Result, Runtime,
     clock::Clock,
     grpc,
-    plugin::manager::{self, Manager, PluginManagerSettings},
+    plugin::manager::{Manager, PluginManagerSettings},
     storage::{StorageBackends, StorageManager},
 };
 use harmos_storage::FileMetadata;
@@ -117,7 +117,7 @@ pub struct Peer {
 impl Backends {
     pub fn new() -> Self {
         Self {
-            data: Arc::new(Backend::with_catalog(manager::catalog(), history())),
+            data: Arc::new(Backend::with_catalog(harmos_runtime::storage::ObjectCatalog::new(), history())),
             recovery: Arc::new(RecoveryBackend::new(history())),
         }
     }
@@ -130,7 +130,7 @@ impl Host {
     pub async fn with_clock(root: &Path, backends: &Backends, clock: Clock) -> Self {
         report::diagnostics();
         let storage = StorageManager::with_catalog(
-            manager::catalog(),
+            harmos_runtime::storage::ObjectCatalog::new(),
             StorageBackends {
                 primary: backends.data.clone(),
                 state: backends.recovery.clone(),
@@ -277,7 +277,6 @@ pub fn settings(root: &Path) -> PluginManagerSettings {
         bundle: Default::default(),
         entries: nz(16),
         create_receipts: nz(64),
-        registry_bytes: nz(1024 * 1024),
         command_capacity: nz(16),
         retained_cuts: nz(64),
         watch_capacity: nz(16),

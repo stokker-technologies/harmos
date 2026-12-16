@@ -40,7 +40,7 @@ use harmos_protocol::model::Callers;
 use harmos_protocol::schema::with_method_callers;
 use harmos_runtime::plugin::{
     grpc::PlacementSettings,
-    manager::{self, Manager, PluginManagerSettings},
+    manager::{Manager, PluginManagerSettings},
 };
 use harmos_runtime::storage::{StorageBackends, StorageManager};
 use harmos_runtime::{
@@ -294,7 +294,7 @@ pub async fn runtime(owner: Arc<ProviderOwner>, lane: Lane, clock: Clock) -> Arc
 pub fn entries() -> (StorageManager, Manager, TempDir) {
     use std::time::Duration;
     let root = tempfile::tempdir().unwrap();
-    let catalog = manager::catalog();
+    let catalog = harmos_runtime::storage::ObjectCatalog::new();
     let storage = StorageManager::with_catalog(
         catalog.clone(),
         StorageBackends {
@@ -319,7 +319,6 @@ pub fn entries() -> (StorageManager, Manager, TempDir) {
         bundle: Default::default(),
         entries: NonZeroUsize::new(16).unwrap(),
         create_receipts: NonZeroUsize::new(64).unwrap(),
-        registry_bytes: NonZeroUsize::new(1024 * 1024).unwrap(),
         command_capacity: NonZeroUsize::new(16).unwrap(),
         retained_cuts: NonZeroUsize::new(64).unwrap(),
         watch_capacity: NonZeroUsize::new(16).unwrap(),

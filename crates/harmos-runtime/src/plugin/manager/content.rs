@@ -21,7 +21,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 // Third Party Imports
 use sha2::{Digest, Sha256};
-use tempfile::TempDir;
 // Local Imports
 use super::{
     Error, PluginManagerSettings,
@@ -48,7 +47,8 @@ const RENAME_ATTEMPTS: usize = 8;
 /* === Structs === */
 
 pub(super) struct Installation {
-    directory: TempDir,
+    /// The Folder This Installation Unpacked, Removed Unless Committed; `None` When It Reuses an Earlier One.
+    directory: Option<PathBuf>,
     executable: String,
     digest: [u8; 32],
 }
@@ -66,7 +66,10 @@ pub(super) struct Retired {
 /* === Implementations === */
 
 impl Installation {
-    pub async fn prepare(storage: &StorageManager, managed: &host::PluginManaged, settings: &PluginManagerSettings) -> Result<Self, Error> {
+    /// Read an Uploaded Bundle, Verify It Against Its Declared Digest and Unpack It.
+    pub async fn upload(
+        name: &str, storage: &StorageManager, managed: &host::PluginManaged, settings: &PluginManagerSettings,
+    ) -> Result<Self, Error> {
         let reference: FileReference = managed
             .content
             .clone()
@@ -99,7 +102,12 @@ impl Installation {
                 "upload the original bundle and supply its SHA-256 digest",
             ));
         }
-        let bundle = Bundle::inspect(&bytes, settings.bundle).map_err(|error| problem("Verify Plugin Bundle", error))?;
+        Self::unpack(name, &bytes, settings)
+    }
+
+    /// Verify a Bundle and Unpack It Into a Fresh Installation Folder.
+    pub fn unpack(name: &str, bytes: &[u8], settings: &PluginManagerSettings) -> Result<Self, Error> {
+        let bundle = Bundle::inspect(bytes, settings.bundle).map_err(|error| problem("Verify Plugin Bundle", error))?;
         let (executable, digest) = if bundle.manifest().launch.is_some() {
             // The Reserved Manifest Is the Verified Entry Point for Command Bundles.
             let manifest = serde_json::to_vec(bundle.manifest()).map_err(|error| problem("Encode Installed Manifest", error))?;
@@ -131,16 +139,31 @@ impl Installation {
             let digest = Sha256::digest(bundle.file(&executable).expect("verified executable exists")).into();
             (executable, digest)
         };
-        fs::create_dir_all(&settings.directory).map_err(|error| problem("Create Plugin Directory", error))?;
-        let directory = bundle.extract(&settings.directory).map_err(|error| problem("Install Verified Plugin Bundle", error))?;
+        // One Folder per Entry and Bundle Digest: an Unchanged Bundle Reuses Its Earlier Unpacked Copy.
+        let installed = &settings.directory;
+        let parent = format!("{name}-{}", &bundle::digest(bytes)[..16]);
+        let path = installed.join(&parent);
+        let directory = if path.join("manifest.json").is_file() {
+            None
+        } else {
+            fs::create_dir_all(installed).map_err(|error| problem("Create Plugin Directory", error))?;
+            let staged = bundle.extract(installed).map_err(|error| problem("Install Verified Plugin Bundle", error))?;
+            let _ = fs::remove_dir_all(&path);
+            fs::rename(staged.path(), &path).map_err(|error| problem("Install Verified Plugin Bundle", error))?;
+            let _ = staged.keep();
+            Some(path.clone())
+        };
+        let installation = Self {
+            directory,
+            executable: format!("{parent}/{executable}"),
+            digest,
+        };
         if let Some(launch) = &bundle.manifest().launch {
-            Managed::launch(launch, directory.path()).map_err(|error| {
+            Managed::launch(launch, &path).map_err(|error| {
                 Error::new("launch_program", error.to_string(), &format!("install {} at its declared location and retry", launch[0]))
             })?;
         }
-        let parent = directory.path().file_name().and_then(|name| name.to_str()).expect("installation directory has a UTF-8 name");
-        let executable = format!("{parent}/{executable}");
-        Ok(Self { directory, executable, digest })
+        Ok(installation)
     }
     pub fn executable(&self) -> &str {
         &self.executable
@@ -148,8 +171,17 @@ impl Installation {
     pub fn digest(&self) -> [u8; 32] {
         self.digest
     }
-    pub fn commit(self) {
-        let _ = self.directory.keep();
+    /// Keep the Unpacked Folder; Dropping an Uncommitted Fresh Installation Removes It.
+    pub fn commit(mut self) {
+        self.directory = None;
+    }
+}
+
+impl Drop for Installation {
+    fn drop(&mut self) {
+        if let Some(directory) = self.directory.take() {
+            let _ = fs::remove_dir_all(directory);
+        }
     }
 }
 

@@ -37,13 +37,13 @@ use harmos_protocol::model;
 pub struct PluginManagerSettings {
     pub namespace: String,
     pub state: PluginStateSettings,
+    /// Where Verified Bundles Unpack; Disposable, Since the Application Installs Its Entries at Every Start.
     pub directory: PathBuf,
     pub target: String,
     pub placement: PlacementSettings,
     pub bundle: Limits,
     pub entries: NonZeroUsize,
     pub create_receipts: NonZeroUsize,
-    pub registry_bytes: NonZeroUsize,
     pub command_capacity: NonZeroUsize,
     pub retained_cuts: NonZeroUsize,
     pub watch_capacity: NonZeroUsize,
