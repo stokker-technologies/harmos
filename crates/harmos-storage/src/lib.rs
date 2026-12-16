@@ -55,6 +55,7 @@ mod snapshot;
 pub mod sources;
 mod staging;
 pub mod state;
+pub mod tools;
 
 mod worker;
 pub mod writes;

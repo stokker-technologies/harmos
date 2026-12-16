@@ -95,17 +95,18 @@ pub trait StorageLayout: Send + Sync + 'static {
     fn layout_fingerprint(&self) -> StorageFuture<'_, LayoutFingerprint>;
 
     /// Atomically Rewrite the Root to an Older Layout Before an Older Build Opens It.
-    /// Backends Without Declared Down Steps Refuse.
-    fn downgrade(&self, to: NonZeroU32) -> StorageFuture<'_, OpenOutcome> {
+    /// Backends Without Declared Down Steps Refuse With an `Irreversible` Incompatibility.
+    fn downgrade(&self, to: NonZeroU32) -> StorageFuture<'_, ()> {
         let format = self.format();
         Box::pin(async move {
-            Ok(OpenOutcome::Refused(Incompatible {
+            OpenOutcome::Refused(Incompatible {
                 found: Some(to.get()),
                 minimum: format.minimum,
                 version: format.version,
                 format: format.id,
                 reason: IncompatibleReason::Irreversible,
-            }))
+            })
+            .check()
         })
     }
 }
