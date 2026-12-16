@@ -133,6 +133,7 @@ async fn scan(mapped: &Mapped, offset: usize, limit: usize) -> Vec<(f64, f64)> {
             item: None,
             source_start: None,
             source_end: None,
+            any_revision: false,
         }),
         transforms: vec![],
         slice: RowSlice { offset: 0, limit: None },

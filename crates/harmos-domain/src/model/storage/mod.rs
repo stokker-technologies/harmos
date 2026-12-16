@@ -34,7 +34,7 @@ pub mod writes;
 /* === Re-Exports === */
 
 pub use arrow::ArrowIpc;
-pub use catalog::{ObjectCatalog, ObjectDefinition, ObjectHandle, StoredObject};
+pub use catalog::{ObjectCatalog, ObjectDefinition, ObjectHandle, StoredObject, Superseded};
 pub use compound::{CompoundOutcome, CompoundReceipt, MutationItem};
 pub use data::{RecordInput, RecordWrite, StoredRecord, StoredRow, StreamInput, StreamWrite};
 pub use directory::{DirectoryCompletion, DirectoryEntry, DirectoryEvent, DirectoryRule, DirectorySelection};

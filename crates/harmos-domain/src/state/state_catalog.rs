@@ -23,7 +23,7 @@ use std::sync::Arc;
 use serde::{Serialize, de::DeserializeOwned};
 
 // Local Imports
-use super::{CatalogCodec, DecodeError, DefinitionId, Invertible, Kind, PreparationError, Prepared, RecordEntry, Transaction};
+use super::{CatalogCodec, DecodeError, DefinitionId, Invertible, Kind, PreparationError, Prepared, RecordEntry, Restored, Transaction};
 
 /* === Constants === */
 
@@ -36,7 +36,7 @@ pub type StateDecoder<C> = Arc<dyn Fn(&DefinitionId, u32, &[u8]) -> Result<Optio
 
 type Erased = Box<dyn Any + Send + Sync>;
 type Prepare<C> = dyn Fn(&C) -> Result<Option<Prepared>, PreparationError> + Send + Sync;
-type Restore<C> = dyn Fn(&serde_json::Value) -> Result<C, serde_json::Error> + Send + Sync;
+type Restore<C> = dyn Fn(&serde_json::Value) -> Result<Restored<C>, serde_json::Error> + Send + Sync;
 type Wrap<C> = dyn Fn(Erased) -> Option<C> + Send + Sync;
 type Reverse<S, C> = dyn Fn(&C, &S) -> Option<Erased> + Send + Sync;
 
@@ -56,6 +56,8 @@ struct Entry<S, C> {
     version: u32,
     type_id: TypeId,
     declared: bool,
+    /// The Successor Revision of a Superseded Shape.
+    next: Option<u32>,
     inverse: Option<Inverse<S, C>>,
     prepare: Arc<Prepare<C>>,
     restore: Arc<Restore<C>>,
@@ -199,10 +201,34 @@ impl<S: 'static, C: 'static> StateCatalog<S, C> {
             version,
             type_id: TypeId::of::<T>(),
             declared: !matches!(entry.disposition, Disposition::Undeclared),
+            next: None,
             inverse,
             prepare: Arc::new(move |value| project(value).map(|value| entry.prepare(value)).transpose()),
-            restore: Arc::new(move |value| serde::Deserialize::deserialize(value).map(wrap)),
+            restore: Arc::new(move |value| serde::Deserialize::deserialize(value).map(wrap).map(Restored::Value)),
             wrap: Arc::new(move |value| value.downcast::<T>().ok().map(|value| wrap(*value))),
+        }));
+        self
+    }
+
+    /// Register a Released Shape of a Transaction So Its Journal Entries Upgrade on Replay.
+    /// It Shares Its Identity With the Current Transaction and Is Never Written.
+    pub fn superseded<T>(mut self, entry: TransactionEntry<S, T>) -> Self
+    where
+        T: crate::Superseded + crate::schema::Described + DeserializeOwned + Send + Sync + 'static,
+        T::Next: crate::schema::Described + Serialize,
+    {
+        let (id, version) = entry.definition();
+        let next = RecordEntry::<T::Next>::new(entry.id()).definition().1;
+        self.entries.push(Arc::new(Entry {
+            id,
+            version,
+            type_id: TypeId::of::<T>(),
+            declared: true,
+            next: Some(next),
+            inverse: None,
+            prepare: Arc::new(|_| Ok(None)),
+            restore: Arc::new(move |value| super::upgrade_payload::<T>(value).map(|payload| Restored::Upgraded { version: next, payload })),
+            wrap: Arc::new(|_| None),
         }));
         self
     }
@@ -236,8 +262,22 @@ impl<S: 'static, C: 'static> StateCatalog<S, C> {
                     .into());
                 }
             }
+            self.validate_upgrades(entry)?;
         }
         Ok(())
+    }
+
+    /// A Superseded Transaction's Successors Reach a Current Revision of Its Identity.
+    fn validate_upgrades(&self, entry: &Entry<S, C>) -> crate::Result<()> {
+        let mut cursor = entry;
+        for _ in 0..=self.entries.len() {
+            let Some(next) = cursor.next else { return Ok(()) };
+            cursor =
+                self.entries.iter().find(|candidate| candidate.id == entry.id && candidate.version == next).ok_or_else(|| {
+                    crate::MessageError::new(format!("transaction `{}` upgrades to unregistered revision {next}", entry.id))
+                })?;
+        }
+        Err(crate::MessageError::new(format!("transaction `{}` upgrades form a cycle", entry.id)).into())
     }
 
     pub fn build(self) -> crate::Result<Self> {
@@ -263,9 +303,16 @@ impl<S: 'static, C: 'static> StateCatalog<S, C> {
     }
 
     pub fn restore<'de, D: serde::Deserializer<'de>>(&self, id: &DefinitionId, version: u32, payload: D) -> Result<Option<C>, D::Error> {
-        let Some(entry) = self.entries.iter().find(|entry| &entry.id == id && entry.version == version) else { return Ok(None) };
-        let value = <serde_json::Value as serde::Deserialize>::deserialize(payload)?;
-        (entry.restore)(&value).map(Some).map_err(serde::de::Error::custom)
+        let mut value = <serde_json::Value as serde::Deserialize>::deserialize(payload)?;
+        let mut version = version;
+        for _ in 0..=self.entries.len() {
+            let Some(entry) = self.entries.iter().find(|entry| &entry.id == id && entry.version == version) else { return Ok(None) };
+            match (entry.restore)(&value).map_err(serde::de::Error::custom)? {
+                Restored::Value(change) => return Ok(Some(change)),
+                Restored::Upgraded { version: next, payload } => (version, value) = (next, payload),
+            }
+        }
+        Err(serde::de::Error::custom("transaction upgrades form a cycle"))
     }
 
     pub fn decode(&self, id: &DefinitionId, version: u32, bytes: &[u8]) -> Result<Option<C>, DecodeError> {
@@ -335,6 +382,53 @@ mod tests {
         fn inverse(&self, before: &i64) -> Self {
             Self { value: *before }
         }
+    }
+
+    /// The Released Shape Moved a Value by a Delta; the Current Shape Replaces It.
+    #[derive(crate::Described, Serialize, serde::Deserialize, Debug, PartialEq)]
+    #[harmos_path(crate)]
+    struct ReplaceV1 {
+        value: i32,
+    }
+
+    impl crate::Superseded for ReplaceV1 {
+        type Next = Replace;
+        fn upgrade(self) -> crate::Result<Replace> {
+            Ok(Replace { value: i64::from(self.value) })
+        }
+    }
+
+    #[test]
+    fn superseded_transactions_replay_as_their_successor() {
+        let current = TransactionEntry::<i64, Replace>::new("sheet.replace").reversible::<Replace>();
+        let released = TransactionEntry::<i64, ReplaceV1>::new("sheet.replace");
+        let catalog =
+            StateCatalog::new().transaction(current, std::convert::identity, |value| Some(value)).superseded(released).build().unwrap();
+        assert_ne!(released.definition().1, current.definition().1);
+        assert_eq!(catalog.definitions().len(), 2, "both revisions are declared for recovery");
+
+        let (id, version) = released.definition();
+        let payload = serde_json::to_vec(&ReplaceV1 { value: 5 }).unwrap();
+        assert_eq!(catalog.decode(&id, version, &payload).unwrap(), Some(Replace { value: 5 }));
+
+        let prepared = Prepared {
+            id,
+            version,
+            payload: serde_json::to_value(ReplaceV1 { value: 6 }).unwrap(),
+        };
+        let mut state = 0;
+        catalog.replay(&prepared, &mut state).unwrap();
+        assert_eq!(state, 6);
+        assert!(
+            catalog.prepare(&Replace { value: 1 }).unwrap().unwrap().version == current.definition().1,
+            "writes use the current revision"
+        );
+    }
+
+    #[test]
+    fn superseded_transactions_need_a_registered_successor() {
+        let released = TransactionEntry::<i64, ReplaceV1>::new("sheet.replace");
+        assert!(StateCatalog::<i64, Replace>::new().superseded(released).build().is_err());
     }
 
     #[test]

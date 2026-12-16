@@ -200,6 +200,13 @@ impl harmos_runtime::state::Record for Observed {
     const ENTRY: harmos_runtime::state::RecordEntry<Self> = harmos_runtime::state::RecordEntry::new("shape.observed");
 }
 
+impl harmos_domain::Superseded for Observed {
+    type Next = Changed;
+    fn upgrade(self) -> harmos_domain::Result<Changed> {
+        Ok(Changed { before: self.before.to_string() })
+    }
+}
+
 impl harmos_runtime::state::Record for Changed {
     const ENTRY: harmos_runtime::state::RecordEntry<Self> = harmos_runtime::state::RecordEntry::new("shape.observed");
 }
@@ -311,6 +318,7 @@ fn managed(snapshot: bool) -> harmos_runtime::config::ManagedStorageSettings {
             schema: crate::storage::schema(),
             every: NonZeroU64::new(100).unwrap(),
             max_bytes: NonZeroUsize::new(64 * 1024).unwrap(),
+            superseded: Vec::new(),
         }),
     }
 }
@@ -361,11 +369,13 @@ async fn historical_plugin_values(storage: &StorageManager, schema: &harmos_runt
             item: None,
             source_start: None,
             source_end: None,
+            any_revision: false,
         }),
         Source::Objects(ObjectSelection {
             schema: Some(schema.clone()),
             key: None,
             versions: ObjectVersions::Revisions,
+            any_revision: false,
         }),
     ] {
         let mut reader = storage
@@ -563,6 +573,46 @@ async fn changed_record_shape_refuses_root_and_preserves_history() {
         assert_eq!(runtime.state.state().read(|state| *state).await.unwrap().value, 7);
         crate::support::app::stop(&runtime).await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn superseded_record_shape_upgrades_on_recovery() {
+    for snapshot in [false, true] {
+        let data = Arc::new(crate::storage::Backend::with_catalog(stored_plugin_objects_catalog(), crate::storage::history()));
+        let recovery = Arc::new(harmos_storage::memory::RecoveryBackend::new(crate::storage::history()));
+        let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
+        let runtime = original(&disk, snapshot).await;
+        runtime.records.publish(Observed { before: 3 }).await.unwrap();
+        runtime.state.commit(Add { amount: 7 }).await.unwrap();
+        crate::support::app::stop(&runtime).await.unwrap();
+
+        // The Released Record Shape Is Registered as Superseded, So Its Journal Entries Upgrade.
+        let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
+        let registry = new_facts_registry().superseded(<Observed as harmos_runtime::state::Record>::ENTRY);
+        let runtime = Runtime::<Model<true>>::start_with(0, (), |setup| {
+            setup.settings().storage(&disk).register(changes_state_catalog()).register(registry).managed_storage(managed(snapshot));
+        })
+        .await
+        .expect("a superseded record shape opens the root");
+        assert_eq!(runtime.state.state().read(|state| *state).await.unwrap().value, 7);
+        runtime.records.publish(Changed { before: "new".into() }).await.unwrap();
+        crate::support::app::stop(&runtime).await.unwrap();
+    }
+}
+
+#[test]
+fn superseded_records_restore_as_their_successor() {
+    let registry = new_facts_registry().superseded(<Observed as harmos_runtime::state::Record>::ENTRY).build().unwrap();
+    let (id, revision) = Observed { before: 9 }.identify();
+    let encoded = serde_json::to_value(Observed { before: 9 }).unwrap();
+    let Some(NewFacts::Changed(changed)) = registry.restore(&id, revision, &encoded).unwrap() else { panic!("upgraded record") };
+    assert_eq!(changed, Changed { before: "9".into() });
+    assert!(
+        harmos_runtime::state::RecordRegistry::<Facts>::new()
+            .superseded(<Observed as harmos_runtime::state::Record>::ENTRY)
+            .build()
+            .is_err()
+    );
 }
 
 #[tokio::test]

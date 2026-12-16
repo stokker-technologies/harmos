@@ -23,9 +23,9 @@ use std::sync::Arc;
 use tokio::sync::OwnedSemaphorePermit;
 
 // Local Imports
-use super::ObjectSelection;
 use super::Source;
 use super::reader::query_slot;
+use super::{ObjectSelection, RecordSelection};
 use crate::backend::ScanPage;
 use crate::execution::Context;
 use crate::manager::Inner;
@@ -73,13 +73,19 @@ impl StorageManager {
         self.inner.catalog.handle::<T>()?;
         let schema = object_schema::<T>()?;
         let key = read.key.map(|key| object_key(key, self.inner.settings.scan_bytes())).transpose()?;
+        // Superseded Shapes of This Identity Are Read Too, and Upgraded on Decode.
+        let any_revision = self.inner.catalog.has_superseded(&schema.id)?;
         let selection = ObjectSelection {
             schema: Some(schema.clone()),
             key,
             versions: read.versions,
+            any_revision,
         };
         let pages = Pages::open(self, read.at, selection).await?;
-        Ok(ObjectReader::new(Box::new(pages), schema))
+        if !any_revision {
+            return Ok(ObjectReader::new(Box::new(pages), schema));
+        }
+        Ok(ObjectReader::upgrading(Box::new(pages), schema, self.inner.catalog.clone(), self.inner.settings.scan_bytes()))
     }
 }
 
@@ -87,10 +93,17 @@ impl StorageManager {
     #[tracing::instrument(name = "storage.manager.list_records", level = "trace", skip_all)]
     pub async fn list_records<T: Message + MemorySize>(&self, read: RecordRead) -> Result<RecordReader<T>> {
         Source::Records(read.selection.clone()).validate()?;
-
-        let mut pages = Pages::open(self, read.at, read.selection).await?;
+        if read.superseded.is_empty() {
+            let mut pages = Pages::open(self, read.at, read.selection).await?;
+            pages.after = read.after;
+            return Ok(RecordReader::new(Box::new(pages)));
+        }
+        // Superseded Shapes Share the Schema Id; Select Every Revision and Upgrade on Decode.
+        let schema = read.selection.schema.clone();
+        let selection = RecordSelection { any_revision: true, ..read.selection };
+        let mut pages = Pages::open(self, read.at, selection).await?;
         pages.after = read.after;
-        Ok(RecordReader::new(Box::new(pages)))
+        Ok(RecordReader::upgrading(Box::new(pages), schema, read.superseded)?)
     }
 }
 

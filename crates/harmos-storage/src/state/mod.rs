@@ -66,7 +66,7 @@ pub struct RecoveryPage {
 
 /* === Traits === */
 
-pub trait StateBackend: Send + Sync + 'static {
+pub trait StateBackend: crate::StorageLayout + Send + Sync + 'static {
     fn get_history(&self) -> &StoreHistory;
     fn create_recovery_session(&self) -> StorageFuture<'_, RecoveryPosition>;
 

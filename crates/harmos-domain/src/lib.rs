@@ -29,6 +29,7 @@ pub use aggregate::Aggregate;
 pub use error::{Error, Result};
 pub use identity::{DefinitionId, Identified, IdentityError, QualifiedId, artifact_subset, stream_subset};
 pub use metadata::{Identifier, IdentifierError, Metadata};
+pub use model::storage::Superseded;
 pub use schema::marker::{FRAGMENT_LIMIT, PREFIX};
 pub use streams::{Definition, StreamEntry, StreamSpec};
 pub use value::{VALUE_DEPTH, Value, ValueError};

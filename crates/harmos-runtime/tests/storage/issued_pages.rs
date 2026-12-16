@@ -76,6 +76,7 @@ async fn issued_pages_keep_their_cut_while_newer_writes_are_blocked() {
         item: None,
         source_start: None,
         source_end: None,
+        any_revision: false,
     }));
     let selection = storage::ListRowsRequest {
         merge: None,
@@ -195,6 +196,7 @@ async fn issued_pages_keep_their_cut_while_newer_writes_are_blocked() {
         item: Some(Identifier::new("different").unwrap()),
         source_start: None,
         source_end: None,
+        any_revision: false,
     }));
     changed.page.as_mut().unwrap().page_token = first.next_page_token.clone();
     assert!(fixture.runtime.operations.call_native::<storage::ListRows>(changed).await.is_err());

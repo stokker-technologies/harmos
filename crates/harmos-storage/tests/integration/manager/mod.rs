@@ -39,6 +39,7 @@ mod objects;
 mod policy;
 mod retention;
 mod small_prefixes_publish_before_later_large_admissions;
+mod superseded_records;
 mod typed_reads;
 #[path = "../../support/waveforms.rs"]
 pub(crate) mod waveforms;

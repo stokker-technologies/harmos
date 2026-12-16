@@ -63,6 +63,9 @@ use samples::SampleStore;
 
 /* === Constants === */
 
+const PRIMARY_FORMAT: &str = "harmos.memory";
+const RECOVERY_FORMAT: &str = "harmos.memory.recovery";
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -420,6 +423,40 @@ impl Backend {
     }
 }
 
+/// The Memory Backend Has No Durable Layout; Its Single Version Never Migrates.
+fn memory_format(id: &str) -> StorageFormat {
+    let first = std::num::NonZeroU32::MIN;
+    StorageFormat {
+        id: Identifier::new(id).expect("valid memory format identity"),
+        version: first,
+        minimum: first,
+    }
+}
+
+impl StorageLayout for Backend {
+    fn format(&self) -> StorageFormat {
+        memory_format(PRIMARY_FORMAT)
+    }
+    fn open_outcome(&self) -> OpenOutcome {
+        OpenOutcome::Current
+    }
+    fn layout_fingerprint(&self) -> StorageFuture<'_, LayoutFingerprint> {
+        Box::pin(async { Ok(LayoutFingerprint::of(PRIMARY_FORMAT.as_bytes())) })
+    }
+}
+
+impl StorageLayout for RecoveryBackend {
+    fn format(&self) -> StorageFormat {
+        memory_format(RECOVERY_FORMAT)
+    }
+    fn open_outcome(&self) -> OpenOutcome {
+        OpenOutcome::Current
+    }
+    fn layout_fingerprint(&self) -> StorageFuture<'_, LayoutFingerprint> {
+        Box::pin(async { Ok(LayoutFingerprint::of(RECOVERY_FORMAT.as_bytes())) })
+    }
+}
+
 impl StorageBackend for Backend {
     fn copy_to<'a>(&'a self, snapshot: &'a BackendSnapshot, target: &'a dyn StorageBackend) -> StorageFuture<'a, ()> {
         self.copy_image(snapshot, target)
@@ -677,10 +714,11 @@ impl StorageBackend for Backend {
             let rows = if limit == 0 { page.rows.get() } else { page.rows.get().min(limit) };
             let mut entries = Vec::new();
             let mut bytes = 0usize;
-            for view in image.records.selected_views(&selection.schema, page.after, snapshot.at.sequence) {
+            for view in image.records.selected_views(selection, page.after, snapshot.at.sequence) {
                 self.control.record_rows_examined.fetch_add(1, Ordering::Relaxed);
                 let row = view.record();
-                if !record_matches(row, &selection.schema, &selection.scope, &selection.item)
+                if !selection.selects(&row.schema)
+                    || !record_matches(row, &row.schema, &selection.scope, &selection.item)
                     || !window(selection.source_start, selection.source_end, row.source_time)
                 {
                     continue;
@@ -705,7 +743,12 @@ impl StorageBackend for Backend {
     ) -> StorageFuture<'a, Option<u64>> {
         Box::pin(async move {
             let image = self.image(snapshot)?;
-            if selection.scope.is_some() || selection.item.is_some() || selection.source_start.is_some() || selection.source_end.is_some() {
+            if selection.any_revision
+                || selection.scope.is_some()
+                || selection.item.is_some()
+                || selection.source_start.is_some()
+                || selection.source_end.is_some()
+            {
                 return Ok(None);
             }
             Ok(Some(image.records.seek(&selection.schema, offset, snapshot.at.sequence)))
@@ -798,13 +841,7 @@ impl StorageBackend for Backend {
             |value| &value.position,
             |object| {
                 self.catalog.validate_value(&object.value, NonZeroUsize::MAX)?;
-                let definition = self
-                    .catalog
-                    .definitions()
-                    .iter()
-                    .try_for_each(|definition| if definition.schema().unwrap() == object.value.schema { Err(*definition) } else { Ok(()) })
-                    .err()
-                    .unwrap();
+                let definition = self.catalog.definition(&object.value.schema)?;
                 let fields = (definition.declaration().fields)().to_vec();
                 self.object_schemas.lock().unwrap().insert((object.value.schema.id.to_string(), object.value.schema.version.get()), fields);
                 Ok(())

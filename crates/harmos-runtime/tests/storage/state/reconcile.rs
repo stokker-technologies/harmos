@@ -134,6 +134,7 @@ async fn restore(journal: harmos_runtime::state::StateManager<Bank>, storage: St
                 item: Some(Identifier::new("saved-balance").unwrap()),
                 source_start: None,
                 source_end: None,
+                any_revision: false,
             }),
             transforms: vec![Transform::Project(Project {
                 fields: vec![Projection {

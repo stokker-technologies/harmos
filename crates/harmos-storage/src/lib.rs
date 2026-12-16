@@ -35,6 +35,7 @@ mod file_production;
 mod file_reads;
 pub mod follow;
 mod frozen_file;
+mod layout;
 mod local;
 mod manager;
 pub mod memory;
@@ -54,6 +55,7 @@ mod snapshot;
 pub mod sources;
 mod staging;
 pub mod state;
+pub mod tools;
 
 mod worker;
 pub mod writes;
@@ -82,8 +84,9 @@ pub use harmos_domain::model::storage::{
     MutationId, MutationItem, MutationWindow, ObjectCatalog, ObjectDefinition, ObjectEntry, ObjectHandle, ObjectKey, ObjectPoint,
     ObjectReceipt, ObjectRetention, ObjectRevision, ObjectValue, ObjectVersion, ObjectVersionToken, PayloadEncoding, RecordInput,
     RecordWrite, RecoveryPosition, SchemaKey, StagedFile, StorageCursor, StorageInfo, StoreHistory, StoredIdentity, StoredObject,
-    StoredRecord, StoredRow, StreamInput, StreamWrite,
+    StoredRecord, StoredRow, StreamInput, StreamWrite, Superseded,
 };
+pub use layout::{Incompatible, IncompatibleReason, LayoutFingerprint, OpenOutcome, StorageFormat, StorageLayout};
 pub use manager::{StorageManager, StorageMetrics, WorkerOwner, encoded_size};
 pub use objects::{CompareExchange, ObjectExchange, ObjectGroup};
 pub use opened_capture::OpenedCapture;

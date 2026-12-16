@@ -28,6 +28,7 @@ async fn durable_watch_waits_for_commit_advances_filters_and_reports_retention_g
         item: Some(Identifier::new("selected").unwrap()),
         source_start: None,
         source_end: None,
+        any_revision: false,
     };
     let mut watcher = fixture.storage.follow::<StoredRecord>(Some(&first), selection.clone()).await.unwrap();
     fixture.data.control.block_write.store(true, Ordering::Release);

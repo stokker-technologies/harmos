@@ -322,6 +322,8 @@ impl StorageManager {
         catalog.validate()?;
         settings.validate()?;
         let StorageBackends { primary, state: state_backend } = backends;
+        open_layout(primary.as_ref())?;
+        open_layout(state_backend.as_ref())?;
         primary.get_history().check(state_backend.get_history())?;
         let history = primary.get_history().clone();
         let position = StorageCursor { history: history.clone(), sequence: 0 };
@@ -406,4 +408,62 @@ impl StorageManager {
 
 /* === Private Functions === */
 
+/// Refuse a Root Its Backend Could Not Open, and Record Upgrades Completed Before Attachment.
+fn open_layout(backend: &dyn crate::StorageLayout) -> Result<()> {
+    let format = backend.format();
+    format.validate()?;
+    let outcome = backend.open_outcome();
+    if let crate::OpenOutcome::Upgraded { from, to } = &outcome {
+        if *to != format.version || from >= to || *from < format.minimum {
+            return Err(Error::InvalidInput {
+                field: "storage open outcome",
+                reason: "the reported upgrade differs from the declared format",
+            });
+        }
+        tracing::info!(format = %format.id, from = from.get(), to = to.get(), "storage layout upgraded");
+    }
+    outcome.check()
+}
+
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::num::NonZeroU32;
+
+    struct Opened(crate::OpenOutcome);
+
+    impl crate::StorageLayout for Opened {
+        fn format(&self) -> crate::StorageFormat {
+            crate::StorageFormat {
+                id: crate::Identifier::new("acme.sqlite").unwrap(),
+                version: NonZeroU32::new(3).unwrap(),
+                minimum: NonZeroU32::new(2).unwrap(),
+            }
+        }
+        fn open_outcome(&self) -> crate::OpenOutcome {
+            self.0.clone()
+        }
+        fn layout_fingerprint(&self) -> crate::StorageFuture<'_, crate::LayoutFingerprint> {
+            Box::pin(async { Ok(crate::LayoutFingerprint::of(b"acme")) })
+        }
+    }
+
+    fn upgraded(from: u32, to: u32) -> crate::OpenOutcome {
+        crate::OpenOutcome::Upgraded {
+            from: NonZeroU32::new(from).unwrap(),
+            to: NonZeroU32::new(to).unwrap(),
+        }
+    }
+
+    #[test]
+    fn attachment_refuses_roots_the_backend_refused() {
+        assert!(open_layout(&Opened(crate::OpenOutcome::Current)).is_ok());
+        assert!(open_layout(&Opened(upgraded(2, 3))).is_ok());
+        let refusal = crate::StorageLayout::format(&Opened(crate::OpenOutcome::Current)).classify(Some(4)).unwrap_err();
+        assert!(open_layout(&Opened(crate::OpenOutcome::Refused(refusal))).is_err());
+        assert!(open_layout(&Opened(upgraded(1, 3))).is_err(), "upgrades start inside the declared range");
+        assert!(open_layout(&Opened(upgraded(2, 4))).is_err(), "upgrades end at the declared version");
+    }
+}

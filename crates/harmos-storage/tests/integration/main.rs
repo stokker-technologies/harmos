@@ -17,6 +17,7 @@ mod columnar_snapshot;
 mod conditional_objects;
 mod directory;
 mod file_sessions;
+mod formats;
 mod identities;
 mod index_seek;
 mod manager;
