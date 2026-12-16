@@ -11,6 +11,8 @@
 
 /* === Modules === */
 
+pub mod formats;
+
 /* === Re-Exports === */
 
 /* === Imports === */

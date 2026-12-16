@@ -43,6 +43,7 @@ pub use harmos_storage::{
     StorageFilesystemSettings, StorageFuture, StoragePolicy, StorageRequestSettings, StorageResponseSettings, StorageSchema,
     StorageSettings, StorageWork, StoreHistory, StoredObject, StoredRecord, StoredRow, StreamInput, encoded_size,
 };
+pub use harmos_storage::{Incompatible, IncompatibleReason, LayoutFingerprint, OpenOutcome, StorageFormat, StorageLayout};
 
 /* === Imports === */
 

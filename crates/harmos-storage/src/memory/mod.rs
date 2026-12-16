@@ -63,6 +63,9 @@ use samples::SampleStore;
 
 /* === Constants === */
 
+const PRIMARY_FORMAT: &str = "harmos.memory";
+const RECOVERY_FORMAT: &str = "harmos.memory.recovery";
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -417,6 +420,40 @@ impl Backend {
 
     fn at(&self, sequence: u64) -> StorageCursor {
         StorageCursor { history: self.history.clone(), sequence }
+    }
+}
+
+/// The Memory Backend Has No Durable Layout; Its Single Version Never Migrates.
+fn memory_format(id: &str) -> StorageFormat {
+    let first = std::num::NonZeroU32::MIN;
+    StorageFormat {
+        id: Identifier::new(id).expect("valid memory format identity"),
+        version: first,
+        minimum: first,
+    }
+}
+
+impl StorageLayout for Backend {
+    fn format(&self) -> StorageFormat {
+        memory_format(PRIMARY_FORMAT)
+    }
+    fn open_outcome(&self) -> OpenOutcome {
+        OpenOutcome::Current
+    }
+    fn layout_fingerprint(&self) -> StorageFuture<'_, LayoutFingerprint> {
+        Box::pin(async { Ok(LayoutFingerprint::of(PRIMARY_FORMAT.as_bytes())) })
+    }
+}
+
+impl StorageLayout for RecoveryBackend {
+    fn format(&self) -> StorageFormat {
+        memory_format(RECOVERY_FORMAT)
+    }
+    fn open_outcome(&self) -> OpenOutcome {
+        OpenOutcome::Current
+    }
+    fn layout_fingerprint(&self) -> StorageFuture<'_, LayoutFingerprint> {
+        Box::pin(async { Ok(LayoutFingerprint::of(RECOVERY_FORMAT.as_bytes())) })
     }
 }
 
@@ -798,13 +835,7 @@ impl StorageBackend for Backend {
             |value| &value.position,
             |object| {
                 self.catalog.validate_value(&object.value, NonZeroUsize::MAX)?;
-                let definition = self
-                    .catalog
-                    .definitions()
-                    .iter()
-                    .try_for_each(|definition| if definition.schema().unwrap() == object.value.schema { Err(*definition) } else { Ok(()) })
-                    .err()
-                    .unwrap();
+                let definition = self.catalog.definition(&object.value.schema)?;
                 let fields = (definition.declaration().fields)().to_vec();
                 self.object_schemas.lock().unwrap().insert((object.value.schema.id.to_string(), object.value.schema.version.get()), fields);
                 Ok(())

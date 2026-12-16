@@ -43,6 +43,14 @@ pub struct ObjectDefinition {
     verify: fn(&ObjectValue, NonZeroUsize) -> Result<()>,
 
     verify_admitted: fn(&ObjectValue, NonZeroUsize, usize) -> Result<()>,
+    upgrade: Option<fn() -> Upgrade>,
+}
+
+/// The Declared Step From a Superseded Stored Shape to Its Successor.
+#[derive(Clone, Copy, Debug)]
+struct Upgrade {
+    next: fn() -> Result<SchemaKey>,
+    apply: fn(&ObjectValue, NonZeroUsize) -> Result<ObjectValue>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -80,6 +88,21 @@ pub trait StoredObject: Identified + schema::Described + crate::Message + Memory
     }
 }
 
+/// A Stored Shape Replaced by a Newer Definition of the Same Identity.
+/// Register It With `ObjectDefinition::superseded` So Stored Revisions Upgrade on Read.
+/// Superseded Types Are Read-Only: Writes and Typed Reads Use the Current Definition.
+pub trait Superseded: StoredObject + Sized {
+    type Next: StoredObject;
+
+    /// Pure and Deterministic: Replaying One Cut Must Yield One Value. The Key and Scope Must Not Change.
+    fn upgrade(self) -> Result<Self::Next>;
+
+    /// Convert at an Edge, Such as an Export or an Older Client; Never Used to Rewrite Storage.
+    fn downgrade(_next: Self::Next) -> Result<Self> {
+        Err(invalid("this stored shape declares no downgrade"))
+    }
+}
+
 /* === Implementations === */
 
 impl ObjectCatalog {
@@ -112,6 +135,9 @@ impl ObjectCatalog {
             .find(|entry| (entry.type_id)() == std::any::TypeId::of::<T>())
             .copied()
             .ok_or_else(|| invalid("object type is absent from the catalog"))?;
+        if definition.upgrade.is_some() {
+            return Err(invalid("object type is superseded; use its current definition"));
+        }
         Ok(ObjectHandle {
             definition,
             marker: std::marker::PhantomData,
@@ -122,6 +148,23 @@ impl ObjectCatalog {
     }
     pub fn decode<T: StoredObject>(&self, value: &ObjectValue, max_payload_bytes: NonZeroUsize) -> Result<T> {
         self.handle::<T>()?.decode(value, max_payload_bytes)
+    }
+
+    /// Decode a Stored Revision as `T`, Upgrading Superseded Shapes Through Their Declared Steps.
+    /// A Revision Without a Path to `T` Is Refused Rather Than Converted.
+    pub fn decode_current<T: StoredObject>(&self, value: &ObjectValue, max_payload_bytes: NonZeroUsize) -> Result<T> {
+        let schema = object_schema::<T>()?;
+        if value.schema == schema {
+            return decode_admitted::<T>(value, &schema);
+        }
+        let mut current = self.definition(&value.schema)?.upgrade_value(value, max_payload_bytes)?;
+        for _ in 0..MAX_DEFINITIONS {
+            if current.schema == schema {
+                return decode_admitted::<T>(&current, &schema);
+            }
+            current = self.definition(&current.schema)?.upgrade_value(&current, max_payload_bytes)?;
+        }
+        Err(invalid("object upgrades do not reach the requested definition"))
     }
     pub fn validate(&self) -> Result<()> {
         let count = self.definition_count();
@@ -177,6 +220,28 @@ impl ObjectCatalog {
                 }
             }
         }
+        self.validate_upgrades(count)
+    }
+
+    /// Each Superseded Shape Names a Registered Successor of Its Identity, and Following
+    /// Successors Reaches a Current Definition Without a Cycle.
+    fn validate_upgrades(&self, count: usize) -> Result<()> {
+        for entry in self.definitions() {
+            let mut cursor = *entry;
+            let mut steps = 0usize;
+            while let Some(upgrade) = cursor.upgrade.map(|upgrade| upgrade()) {
+                let from = cursor.schema()?;
+                let next = (upgrade.next)()?;
+                if next.id != from.id {
+                    return Err(invalid("an object upgrade changes its schema identity"));
+                }
+                cursor = self.definition(&next).map_err(|_| invalid("an object upgrade targets an unregistered definition"))?;
+                steps += 1;
+                if steps > count {
+                    return Err(invalid("object upgrades form a cycle"));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -201,21 +266,7 @@ impl<T: StoredObject> ObjectHandle<T> {
         self.definition
     }
     pub fn encode(&self, value: &T, max_payload_bytes: NonZeroUsize) -> Result<ObjectValue> {
-        value.validate()?;
-        let schema = object_schema::<T>()?;
-        let item = object_key(value.key(), max_payload_bytes)?;
-        let length = value.encoded_size();
-        check_length(length, max_payload_bytes)?;
-        let payload = value.encode();
-        if payload.len() != length {
-            return Err(invalid("object codec reported an inconsistent length"));
-        }
-        Ok(ObjectValue {
-            schema,
-            item,
-            payload,
-            scope: value.scope().cloned(),
-        })
+        encode::<T>(value, max_payload_bytes)
     }
 
     pub fn decode(&self, value: &ObjectValue, max_payload_bytes: NonZeroUsize) -> Result<T> {
@@ -257,7 +308,33 @@ impl ObjectDefinition {
             retention: T::RETENTION,
             verify: verify::<T>,
             verify_admitted: verify_admitted::<T>,
+            upgrade: None,
         }
+    }
+
+    /// Register a Superseded Shape: Its Revisions Stay Readable and Upgrade to `T::Next` on Read.
+    pub const fn superseded<T: Superseded>() -> Self {
+        Self {
+            type_id: std::any::TypeId::of::<T>,
+            schema: object_schema::<T>,
+            declaration: T::DEFINITION,
+            retention: T::RETENTION,
+            verify: verify::<T>,
+            verify_admitted: verify_admitted::<T>,
+            upgrade: Some(upgrade_of::<T>),
+        }
+    }
+
+    pub fn is_superseded(&self) -> bool {
+        self.upgrade.is_some()
+    }
+
+    fn upgrade_value(&self, value: &ObjectValue, max_payload_bytes: NonZeroUsize) -> Result<ObjectValue> {
+        let upgrade = self
+            .upgrade
+            .map(|upgrade| upgrade())
+            .ok_or_else(|| invalid("stored object revision has no path to the requested definition"))?;
+        (upgrade.apply)(value, max_payload_bytes)
     }
 }
 
@@ -327,6 +404,43 @@ pub fn decode_admitted<T: StoredObject>(value: &ObjectValue, schema: &SchemaKey)
 }
 
 /* === Private Functions === */
+
+fn encode<T: StoredObject>(value: &T, max_payload_bytes: NonZeroUsize) -> Result<ObjectValue> {
+    value.validate()?;
+    let schema = object_schema::<T>()?;
+    let item = object_key(value.key(), max_payload_bytes)?;
+    let length = value.encoded_size();
+    check_length(length, max_payload_bytes)?;
+    let payload = value.encode();
+    if payload.len() != length {
+        return Err(invalid("object codec reported an inconsistent length"));
+    }
+    Ok(ObjectValue {
+        schema,
+        item,
+        payload,
+        scope: value.scope().cloned(),
+    })
+}
+
+fn upgrade_of<T: Superseded>() -> Upgrade {
+    Upgrade {
+        next: object_schema::<T::Next>,
+        apply: upgrade::<T>,
+    }
+}
+
+fn upgrade<T: Superseded>(value: &ObjectValue, max_payload_bytes: NonZeroUsize) -> Result<ObjectValue> {
+    let next = decode::<T>(value, max_payload_bytes)?.upgrade()?;
+    let upgraded = encode::<T::Next>(&next, max_payload_bytes)?;
+    if upgraded.item != value.item {
+        return Err(invalid("an object upgrade changed its stored key"));
+    }
+    if upgraded.scope != value.scope {
+        return Err(invalid("an object upgrade changed its scope"));
+    }
+    Ok(upgraded)
+}
 
 fn decode<T: StoredObject>(value: &ObjectValue, max_payload_bytes: NonZeroUsize) -> Result<T> {
     check_length(value.payload.len(), max_payload_bytes)?;
@@ -401,6 +515,93 @@ mod tests {
             &self.id
         }
     }
+    #[derive(crate::Message, Clone, Debug, Default, PartialEq)]
+    #[harmos_path(crate)]
+    struct DocumentV1 {
+        id: String,
+        value: u32,
+    }
+    impl crate::Identified for DocumentV1 {
+        const ID: &'static str = "example.document";
+    }
+    impl StoredObject for DocumentV1 {
+        type Key = str;
+        const RETENTION: ObjectRetention = ObjectRetention::All;
+        fn key(&self) -> &str {
+            &self.id
+        }
+    }
+    impl Superseded for DocumentV1 {
+        type Next = Document;
+        fn upgrade(self) -> Result<Document> {
+            Ok(Document {
+                id: self.id,
+                value: u64::from(self.value) * 10,
+            })
+        }
+        fn downgrade(next: Document) -> Result<Self> {
+            let value = u32::try_from(next.value / 10).map_err(|_| invalid("value exceeds the v1 range"))?;
+            Ok(Self { id: next.id, value })
+        }
+    }
+
+    #[derive(crate::Message, Clone, Debug, Default)]
+    #[harmos_path(crate)]
+    struct Renamed {
+        id: String,
+    }
+    impl crate::Identified for Renamed {
+        const ID: &'static str = "example.document";
+    }
+    impl StoredObject for Renamed {
+        type Key = str;
+        const RETENTION: ObjectRetention = ObjectRetention::All;
+        fn key(&self) -> &str {
+            &self.id
+        }
+    }
+    impl Superseded for Renamed {
+        type Next = Other;
+        fn upgrade(self) -> Result<Other> {
+            Ok(Other { id: self.id })
+        }
+    }
+
+    fn bytes() -> NonZeroUsize {
+        NonZeroUsize::new(4096).unwrap()
+    }
+
+    #[test]
+    fn superseded_revisions_upgrade_on_read() {
+        let catalog = ObjectCatalog::new()
+            .entry(ObjectDefinition::of::<Document>())
+            .entry(ObjectDefinition::superseded::<DocumentV1>())
+            .build()
+            .unwrap();
+        let stored = encode(&DocumentV1 { id: "one".into(), value: 4 }, bytes()).unwrap();
+        assert_ne!(stored.schema, object_schema::<Document>().unwrap());
+        catalog.validate_value(&stored, bytes()).unwrap();
+        let current: Document = catalog.decode_current(&stored, bytes()).unwrap();
+        assert_eq!(current, Document { id: "one".into(), value: 40 });
+        assert_eq!(DocumentV1::downgrade(current).unwrap(), DocumentV1 { id: "one".into(), value: 4 });
+        assert!(catalog.handle::<DocumentV1>().is_err(), "superseded shapes are read-only");
+    }
+
+    #[test]
+    fn stored_revisions_without_a_path_are_refused() {
+        let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<Document>()).build().unwrap();
+        let stored = encode(&DocumentV1 { id: "one".into(), value: 4 }, bytes()).unwrap();
+        assert!(catalog.decode_current::<Document>(&stored, bytes()).is_err());
+    }
+
+    #[test]
+    fn upgrades_stay_within_one_identity_and_reach_a_registered_definition() {
+        let missing = ObjectCatalog::new().entry(ObjectDefinition::superseded::<DocumentV1>()).build();
+        assert!(missing.is_err(), "the successor must be registered");
+        let renamed = ObjectCatalog::new().entry(ObjectDefinition::of::<Other>()).entry(ObjectDefinition::superseded::<Renamed>()).build();
+        assert!(renamed.is_err(), "an upgrade cannot change identity");
+    }
+
     #[test]
     fn typed_handles_require_a_registered_entry() {
         let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<Document>()).build().unwrap();
