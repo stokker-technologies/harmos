@@ -366,6 +366,7 @@ async fn historical_plugin_values(storage: &StorageManager, schema: &harmos_runt
             schema: Some(schema.clone()),
             key: None,
             versions: ObjectVersions::Revisions,
+            any_revision: false,
         }),
     ] {
         let mut reader = storage

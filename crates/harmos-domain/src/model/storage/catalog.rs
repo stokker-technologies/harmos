@@ -150,6 +150,16 @@ impl ObjectCatalog {
         self.handle::<T>()?.decode(value, max_payload_bytes)
     }
 
+    /// Whether Any Superseded Shape of `id` Is Registered.
+    pub fn has_superseded(&self, id: &Identifier) -> Result<bool> {
+        for definition in self.definitions().iter().filter(|definition| definition.is_superseded()) {
+            if definition.schema()?.id == *id {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Decode a Stored Revision as `T`, Upgrading Superseded Shapes Through Their Declared Steps.
     /// A Revision Without a Path to `T` Is Refused Rather Than Converted.
     pub fn decode_current<T: StoredObject>(&self, value: &ObjectValue, max_payload_bytes: NonZeroUsize) -> Result<T> {

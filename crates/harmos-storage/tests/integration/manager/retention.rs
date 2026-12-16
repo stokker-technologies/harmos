@@ -109,6 +109,7 @@ async fn labels(
                 schema: Some(schema.clone()),
                 key: None,
                 versions,
+                any_revision: false,
             }),
             transforms: vec![Transform::Project(Project {
                 fields: vec![Projection {

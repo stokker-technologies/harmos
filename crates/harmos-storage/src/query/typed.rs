@@ -73,13 +73,19 @@ impl StorageManager {
         self.inner.catalog.handle::<T>()?;
         let schema = object_schema::<T>()?;
         let key = read.key.map(|key| object_key(key, self.inner.settings.scan_bytes())).transpose()?;
+        // Superseded Shapes of This Identity Are Read Too, and Upgraded on Decode.
+        let any_revision = self.inner.catalog.has_superseded(&schema.id)?;
         let selection = ObjectSelection {
             schema: Some(schema.clone()),
             key,
             versions: read.versions,
+            any_revision,
         };
         let pages = Pages::open(self, read.at, selection).await?;
-        Ok(ObjectReader::new(Box::new(pages), schema))
+        if !any_revision {
+            return Ok(ObjectReader::new(Box::new(pages), schema));
+        }
+        Ok(ObjectReader::upgrading(Box::new(pages), schema, self.inner.catalog.clone(), self.inner.settings.scan_bytes()))
     }
 }
 

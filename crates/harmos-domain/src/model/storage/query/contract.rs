@@ -70,6 +70,10 @@ pub struct ObjectSelection {
     pub schema: Option<SchemaKey>,
     pub key: Option<ObjectKey>,
     pub versions: ObjectVersions,
+    /// Match Every Stored Revision of `schema.id`, Not Only `schema.version`. Typed Object Reads
+    /// Use It to Upgrade Superseded Revisions; Latest Then Resolves Across Revisions of One Key.
+    #[serde(default)]
+    pub any_revision: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -166,6 +170,15 @@ impl ObjectSelection {
     pub fn follows_revisions(&self) -> bool {
         self.versions == ObjectVersions::Revisions
     }
+
+    /// Whether a Stored Object Schema Falls Inside This Selection.
+    pub fn selects(&self, key: &SchemaKey) -> bool {
+        match &self.schema {
+            None => true,
+            Some(selected) if self.any_revision => selected.id == key.id,
+            Some(selected) => selected == key,
+        }
+    }
 }
 
 impl Source {
@@ -194,6 +207,10 @@ impl Source {
         match self {
             Self::Records(selection) => window(selection.source_start, selection.source_end),
             Self::Stream(selection) => window(selection.source_start, selection.source_end),
+            Self::Objects(selection) if selection.any_revision => Err(crate::Error::InvalidInput {
+                field: "object selection",
+                reason: "every-revision selection is only available to typed object reads",
+            }),
             Self::Objects(_) | Self::Schemas(_) | Self::Files(_) => Ok(()),
         }
     }

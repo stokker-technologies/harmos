@@ -731,6 +731,7 @@ mod tests {
             schema: Some(value.schema.clone()),
             key: None,
             versions: harmos_storage::query::ObjectVersions::Latest,
+            any_revision: false,
         });
         let mut page = None;
         loop {

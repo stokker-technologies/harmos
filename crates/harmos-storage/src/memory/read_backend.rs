@@ -300,7 +300,7 @@ impl Backend {
             let pruned = image.pruned_objects.iter().any(|(position, (schema, item))| {
                 *position > page.after
                     && *position <= snapshot.at.sequence
-                    && selection.schema.as_ref().is_none_or(|selected| selected == schema)
+                    && selection.selects(schema)
                     && selection.key.as_ref().is_none_or(|selected| selected == item)
             });
             if selection.versions == ObjectVersions::Revisions && pruned {
@@ -310,7 +310,7 @@ impl Backend {
                 });
             }
             let selected = |object: &ObjectEntry| {
-                selection.schema.as_ref().is_none_or(|schema| schema == &object.value.schema)
+                selection.selects(&object.value.schema)
                     && selection.key.as_ref().is_none_or(|item| item == &object.value.item)
                     && !image.deleted_objects.iter().any(|(position, (schema, item))| {
                         *position <= snapshot.at.sequence

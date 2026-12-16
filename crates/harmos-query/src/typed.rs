@@ -15,6 +15,7 @@
 
 // Standard Library Imports
 use std::marker::PhantomData;
+use std::num::NonZeroUsize;
 
 // Third Party Imports
 
@@ -24,7 +25,7 @@ use crate::{BackendFailure, Error, Result};
 use harmos_domain::model::storage::catalog::decode_admitted;
 use harmos_domain::model::storage::query::{ObjectVersions, RecordSelection, StreamSelection};
 use harmos_domain::model::storage::{
-    ObjectEntry, ObjectRevision, ReadBatch, ReadPages, SchemaKey, StorageCursor, StoredObject, StoredRecord, StoredRow,
+    ObjectCatalog, ObjectEntry, ObjectRevision, ReadBatch, ReadPages, SchemaKey, StorageCursor, StoredObject, StoredRecord, StoredRow,
 };
 use harmos_domain::{MemorySize, Message};
 
@@ -60,7 +61,14 @@ pub struct StreamReader {
 pub struct ObjectReader<T> {
     pages: DecodedPages<ObjectEntry>,
     schema: SchemaKey,
+    upgrades: Option<Upgrades>,
     _value: PhantomData<fn() -> T>,
+}
+
+/// The Catalog That Upgrades Superseded Revisions to the Reader's Definition.
+struct Upgrades {
+    catalog: ObjectCatalog,
+    max_payload_bytes: NonZeroUsize,
 }
 
 pub struct RecordReader<T> {
@@ -118,6 +126,19 @@ impl<T> ObjectReader<T> {
         Self {
             pages: DecodedPages::new(source),
             schema,
+            upgrades: None,
+            _value: PhantomData,
+        }
+    }
+
+    /// Read Every Stored Revision of the Definition, Upgrading Superseded Ones Through `catalog`.
+    pub fn upgrading(
+        source: Box<dyn PageSource<ObjectEntry>>, schema: SchemaKey, catalog: ObjectCatalog, max_payload_bytes: NonZeroUsize,
+    ) -> Self {
+        Self {
+            pages: DecodedPages::new(source),
+            schema,
+            upgrades: Some(Upgrades { catalog, max_payload_bytes }),
             _value: PhantomData,
         }
     }
@@ -142,10 +163,17 @@ impl<T: StoredObject> ObjectReader<T> {
     #[tracing::instrument(name = "storage.query.typed.next", level = "trace", skip_all)]
     pub async fn next(&mut self) -> Result<Option<ReadBatch<Vec<ObjectRevision<T>>>>> {
         let schema = &self.schema;
+        let upgrades = &self.upgrades;
         self.pages
             .next(|entry| {
+                let value = match upgrades {
+                    Some(upgrades) if entry.value.schema != *schema => {
+                        upgrades.catalog.decode_current::<T>(&entry.value, upgrades.max_payload_bytes)?
+                    }
+                    _ => decode_admitted::<T>(&entry.value, schema)?,
+                };
                 Ok(ObjectRevision {
-                    value: decode_admitted::<T>(&entry.value, schema)?,
+                    value,
                     position: entry.position,
                     version: entry.version,
                 })

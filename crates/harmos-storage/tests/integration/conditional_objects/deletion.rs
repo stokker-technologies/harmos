@@ -575,6 +575,7 @@ async fn durable_compound_watch_pages_only_complete_frontiers_and_resyncs_deleti
         schema: Some(value.schema.clone()),
         key: None,
         versions: ObjectVersions::Revisions,
+        any_revision: false,
     };
     let mut objects = storage.follow::<ObjectEntry>(Some(&opening), objects).await.unwrap();
     let record = fixture::record(&value.schema, &Identifier::new("large-record").unwrap(), &vec![0; 40_000]);
