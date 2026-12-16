@@ -22,7 +22,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from grpc import StatusCode
 from grpc.aio import EOF, AioRpcError
 
-from harmos import CLASSIFICATION_REFUSED, SettingDeclaration, SettingValue, model
+from harmos import CLASSIFICATION_CANCELLED, CLASSIFICATION_REFUSED, SettingDeclaration, SettingValue, model
 from harmos._generated.proto.host.v1.invocations_pb2 import InvocationsCreateRequest
 from harmos._generated.proto.host.v1.time_pb2 import TimeGetResponse, TimeSleepRequest, TimeSleepResponse
 from harmos._generated.proto.plugin.v1.instance_pb2 import (
@@ -32,7 +32,7 @@ from harmos._generated.proto.plugin.v1.instance_pb2 import (
     InstanceStopRequest,
 )
 from harmos._generated.proto.plugin.v1.instance_pb2_grpc import InstanceStub
-from harmos._generated.proto.plugin.v1.invocation_pb2 import ChildResponse, Request
+from harmos._generated.proto.plugin.v1.invocation_pb2 import Cancel, ChildResponse, Request
 from harmos._generated.proto.plugin.v1.stream_pb2 import SamplesSelection, Window
 from harmos._invocation import Context, ProtocolError
 
@@ -91,6 +91,7 @@ class HostClockAndState(IsolatedAsyncioTestCase):
             {
                 "conformance.author.wait",
                 "conformance.author.state",
+                "conformance.author.spin",
                 "conformance.finalize",
                 "conformance.files.list",
                 "conformance.files.read",
@@ -146,6 +147,25 @@ class HostClockAndState(IsolatedAsyncioTestCase):
         call = await calls.invoke(client, "conformance.step.0", Value(value=b"after refusal"))
         terminal = await call.read()
         self.assertEqual(Value.FromString(terminal.response.payload).value, b"after refusal")
+        self.assertIs(await call.read(), EOF)
+
+    async def test_cancel_ends_a_handler_that_never_calls_the_host(self) -> None:
+        # Serve a Handler Looping on Local Awaits Only.
+        author = Author()
+        plugin = Plugin(id="conformance", version="1.0.0", register=lambda ctx: ctx.register(Catalog(author)))
+        endpoint = await plugin.start("127.0.0.1:0")
+        self.addAsyncCleanup(endpoint.stop)
+        channel = grpc.aio.insecure_channel(endpoint.address)
+        self.addAsyncCleanup(channel.close)
+        client = InstanceStub(channel)
+
+        # The Host's Cancel Interrupts the Loop and Answers the Invocation as Cancelled.
+        call = await calls.invoke(client, "conformance.author.spin", Value())
+        await author.spinning.wait()
+        await call.write(InstanceInvokeRequest(cancel=Cancel(reason="Stop Grace Elapsed")))
+        failure = (await call.read()).response.failure
+        self.assertEqual(failure.classification, CLASSIFICATION_CANCELLED)
+        self.assertEqual(failure.message, "Stop Grace Elapsed")
         self.assertIs(await call.read(), EOF)
 
     async def test_host_clock_and_state(self) -> None:

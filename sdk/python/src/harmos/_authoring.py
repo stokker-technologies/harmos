@@ -498,6 +498,7 @@ class _Service:
         execution = Context(request, self.description.id, self.requires, output, served=self.served)
         execution._instance = getattr(handler, "__self__", None)
         running = asyncio.create_task(_execute(handler, execution, value, definition, output, self.failure_mapper))
+        execution._running = running
         reading = asyncio.create_task(_read_invoke(request_iterator, execution, output))
         try:
             while True:
@@ -634,6 +635,11 @@ async def _execute(
         if not isinstance(value, definition.response):
             raise TypeError("Handler Returned the Wrong Protobuf Type")
         result = Response(payload=value.SerializeToString())
+    except asyncio.CancelledError:
+        # The Host Cancelled the Invocation: Answer It as Cancelled; a Released Scope Has No One to Answer.
+        if execution._output is None or not execution._cancelled.is_set():
+            raise
+        result = Response(failure=execution._cancel_failure().value)
     except OperationError as failure:
         result = Response(failure=failure.value)
     except Exception as error:
