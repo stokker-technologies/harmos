@@ -21,7 +21,7 @@ use std::sync::Arc;
 // Local Imports
 use crate::manager::backend::{Backend, RecoveryBackend, history};
 use harmos_domain::Identified;
-use harmos_storage::conformance::formats::{LayoutConformance, StorageConformance, check};
+use harmos_storage::conformance::formats::{HistoryFixture, LayoutConformance, StorageConformance, check, history_digest};
 use harmos_storage::{
     Identifier, LayoutFingerprint, ObjectCatalog, ObjectDefinition, ObjectRetention, OpenOutcome, StorageFormat, StorageFuture,
     StorageLayout, StoredObject, Superseded,
@@ -138,6 +138,7 @@ async fn memory_backend_formats_are_locked() {
     let lock = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/storage.lock");
     let report = check(StorageConformance {
         lock,
+        histories: vec![],
         layouts: vec![
             LayoutConformance {
                 fresh: Arc::new(Backend::with_catalog(ObjectCatalog::new(), history())),
@@ -162,6 +163,7 @@ async fn layout_changes_need_a_version_bump_and_matching_upgrades() {
     // Unchanged Released Layout.
     let clean = check(StorageConformance {
         lock: lock.clone(),
+        histories: vec![],
         layouts: vec![LayoutConformance {
             fresh: layout(1, OpenOutcome::Current, "v1"),
             upgraded: vec![],
@@ -175,6 +177,7 @@ async fn layout_changes_need_a_version_bump_and_matching_upgrades() {
     // Edited Schema at the Released Version.
     let edited = check(StorageConformance {
         lock: lock.clone(),
+        histories: vec![],
         layouts: vec![LayoutConformance {
             fresh: layout(1, OpenOutcome::Current, "v1 + column"),
             upgraded: vec![],
@@ -188,6 +191,7 @@ async fn layout_changes_need_a_version_bump_and_matching_upgrades() {
     // A New Version Whose Upgrade Path Produces a Different Layout Than a Fresh Root.
     let drifted = check(StorageConformance {
         lock: lock.clone(),
+        histories: vec![],
         layouts: vec![LayoutConformance {
             fresh: layout(2, OpenOutcome::Current, "v2"),
             upgraded: vec![layout(2, upgraded(1, 2), "v2 drifted")],
@@ -202,6 +206,7 @@ async fn layout_changes_need_a_version_bump_and_matching_upgrades() {
     // A Fixture That Did Not Upgrade.
     let stale = check(StorageConformance {
         lock: lock.clone(),
+        histories: vec![],
         layouts: vec![LayoutConformance {
             fresh: layout(1, OpenOutcome::Current, "v1"),
             upgraded: vec![layout(1, OpenOutcome::Current, "v1")],
@@ -227,6 +232,7 @@ async fn released_object_revisions_keep_a_path_to_the_current_shape() {
     let dropped = ObjectCatalog::new().entry(ObjectDefinition::of::<Note>());
     let report = check(StorageConformance {
         lock: lock.clone(),
+        histories: vec![],
         layouts: layouts(),
         objects: Some(&dropped),
     })
@@ -238,6 +244,7 @@ async fn released_object_revisions_keep_a_path_to_the_current_shape() {
     let migrated = ObjectCatalog::new().entry(ObjectDefinition::of::<Note>()).entry(ObjectDefinition::superseded::<NoteV1>());
     let report = check(StorageConformance {
         lock: lock.clone(),
+        histories: vec![],
         layouts: layouts(),
         objects: Some(&migrated),
     })
@@ -245,4 +252,70 @@ async fn released_object_revisions_keep_a_path_to_the_current_shape() {
     .unwrap();
     assert_eq!(report.violations.len(), 1, "{report}");
     assert!(report.violations[0].contains(&format!("revision {} is not released yet", revision::<Note>())), "{report}");
+}
+
+#[tokio::test]
+async fn upgraded_fixtures_keep_their_recorded_history() {
+    let catalog = || ObjectCatalog::new().entry(ObjectDefinition::of::<Note>());
+    let primary = Arc::new(Backend::with_catalog(catalog(), history()));
+    let storage = harmos_storage::StorageManager::with_catalog(
+        catalog(),
+        harmos_storage::StorageBackends {
+            primary: primary.clone(),
+            state: Arc::new(RecoveryBackend::new(history())),
+        },
+        crate::manager::backend::storage_settings(),
+    )
+    .unwrap();
+    crate::manager::fixture::start(&storage).await;
+    let written = storage
+        .write_object(&Note {
+            id: "a".into(),
+            text: "first".into(),
+            pinned: false,
+        })
+        .await
+        .unwrap();
+    storage.flush_until(&written.position).await.unwrap();
+
+    // The Releasing Build Records the Fixture's History.
+    let recorded = history_digest(primary.as_ref()).await.unwrap();
+    assert_eq!(history_digest(primary.as_ref()).await.unwrap(), recorded, "the digest is stable");
+    let (_directory, lock) = lock_with(&format!("[history]\n\"v1\" = \"{recorded}\"\n"));
+    let fixture = || {
+        vec![HistoryFixture {
+            name: "v1".into(),
+            backend: primary.clone(),
+        }]
+    };
+    let kept = check(StorageConformance {
+        lock: lock.clone(),
+        layouts: vec![],
+        histories: fixture(),
+        objects: None,
+    })
+    .await
+    .unwrap();
+    assert!(kept.is_clean(), "{kept}");
+
+    // An Upgrade That Moved or Rewrote History Is Caught.
+    let rewritten = storage
+        .write_object(&Note {
+            id: "a".into(),
+            text: "rewritten".into(),
+            pinned: false,
+        })
+        .await
+        .unwrap();
+    storage.flush_until(&rewritten.position).await.unwrap();
+    let moved = check(StorageConformance {
+        lock,
+        layouts: vec![],
+        histories: fixture(),
+        objects: None,
+    })
+    .await
+    .unwrap();
+    assert!(moved.violations.iter().any(|violation| violation.contains("changed across the upgrade")), "{moved}");
+    storage.close().await.unwrap();
 }

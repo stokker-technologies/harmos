@@ -13,7 +13,9 @@
 //! recording what it has released, and calls [`check`] from one test. The check fails when a
 //! layout changes without a version bump, when a fresh and an upgraded root disagree, when a
 //! released entry is edited, or when a released object revision loses its path to the current
-//! definition. Set `HARMOS_UPDATE_LOCK=1` to append new entries; existing entries never change.
+//! definition, or when an upgraded fixture's history (saved position, schemas, object revisions and
+//! mutation receipts) differs from what its releasing build recorded. Set `HARMOS_UPDATE_LOCK=1` to
+//! append new entries; existing entries never change.
 
 /* === Modules === */
 
@@ -24,17 +26,21 @@
 // Standard Library Imports
 use std::collections::BTreeMap;
 use std::fmt;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 // Third Party Imports
 
 // Local Imports
-use crate::{Error, LayoutFingerprint, ObjectCatalog, OpenOutcome, Result, StorageLayout};
+use crate::query::{ObjectSelection, ObjectVersions, SchemaSelection};
+use crate::{Error, LayoutFingerprint, ObjectCatalog, OpenOutcome, ReadLimits, Result, ScanPage, StorageBackend, StorageLayout};
 
 /* === Constants === */
 
 const UPDATE: &str = "HARMOS_UPDATE_LOCK";
+const SCAN_ROWS: NonZeroUsize = NonZeroUsize::new(1024).unwrap();
+const SCAN_BYTES: NonZeroUsize = NonZeroUsize::new(16 << 20).unwrap();
 const HEADER: &str = "# Stored formats released by this crate. Entries are append-only.\n\
 # Checked by harmos_storage::conformance::formats::check; set HARMOS_UPDATE_LOCK=1 to append.\n";
 
@@ -48,7 +54,15 @@ const HEADER: &str = "# Stored formats released by this crate. Entries are appen
 pub struct StorageConformance<'a> {
     pub lock: PathBuf,
     pub layouts: Vec<LayoutConformance>,
+    pub histories: Vec<HistoryFixture>,
     pub objects: Option<&'a ObjectCatalog>,
+}
+
+/// A Committed Root Opened by This Build. The Build That Released It Records Its History Digest;
+/// Every Later Build Must Reproduce It After Upgrading.
+pub struct HistoryFixture {
+    pub name: String,
+    pub backend: Arc<dyn StorageBackend>,
 }
 
 /// One Backend Format: a Freshly Created Root and Roots Opened From Committed Older Fixtures.
@@ -67,6 +81,7 @@ pub struct StorageReport {
 struct Lock {
     layouts: BTreeMap<String, BTreeMap<u32, String>>,
     types: BTreeMap<String, Vec<u32>>,
+    histories: BTreeMap<String, String>,
 }
 
 /* === Enums === */
@@ -102,6 +117,10 @@ impl Lock {
                 section = Some(None);
                 continue;
             }
+            if line == "[history]" {
+                section = Some(Some(String::new()));
+                continue;
+            }
             if let Some(format) = line.strip_prefix("[layout.").and_then(|rest| rest.strip_suffix(']')) {
                 let format = unquote(format).ok_or_else(|| fail("expected a quoted format"))?;
                 lock.layouts.entry(format.clone()).or_default();
@@ -111,6 +130,12 @@ impl Lock {
             let (key, value) = line.split_once('=').ok_or_else(|| fail("expected `key = value`"))?;
             let (key, value) = (key.trim(), value.trim());
             match &section {
+                Some(Some(format)) if format.is_empty() => {
+                    let name = unquote(key).ok_or_else(|| fail("expected a quoted fixture name"))?;
+                    let digest = unquote(value).ok_or_else(|| fail("expected a quoted digest"))?;
+                    LayoutFingerprint::parse(&digest).ok_or_else(|| fail("expected a sha256 digest"))?;
+                    lock.histories.insert(name, digest);
+                }
                 Some(Some(format)) => {
                     let version = key.parse::<u32>().map_err(|_| fail("expected a layout version"))?;
                     let fingerprint = unquote(value).ok_or_else(|| fail("expected a quoted fingerprint"))?;
@@ -139,6 +164,10 @@ impl Lock {
         for (format, versions) in &self.layouts {
             text.push_str(&format!("\n[layout.\"{format}\"]\n"));
             versions.iter().for_each(|(version, fingerprint)| text.push_str(&format!("{version} = \"{fingerprint}\"\n")));
+        }
+        if !self.histories.is_empty() {
+            text.push_str("\n[history]\n");
+            self.histories.iter().for_each(|(name, digest)| text.push_str(&format!("\"{name}\" = \"{digest}\"\n")));
         }
         if !self.types.is_empty() {
             text.push_str("\n[types]\n");
@@ -171,6 +200,22 @@ pub async fn check(conformance: StorageConformance<'_>) -> Result<StorageReport>
     for layout in &conformance.layouts {
         check_layout(layout, &mut lock, update, &mut report).await?;
     }
+    for fixture in &conformance.histories {
+        let digest = history_digest(fixture.backend.as_ref()).await?.to_string();
+        match lock.histories.get(&fixture.name) {
+            Some(locked) if *locked != digest => report.violations.push(format!(
+                "history `{}` changed across the upgrade (locked {locked}, now {digest}); positions, schemas, objects or receipts moved",
+                fixture.name
+            )),
+            Some(_) => {}
+            None => {
+                report.appended.push(format!("history `{}`", fixture.name));
+                if update {
+                    lock.histories.insert(fixture.name.clone(), digest);
+                }
+            }
+        }
+    }
     if let Some(catalog) = conformance.objects {
         check_objects(catalog, &mut lock, update, &mut report)?;
     }
@@ -185,6 +230,59 @@ pub async fn check(conformance: StorageConformance<'_>) -> Result<StorageReport>
         }
     }
     Ok(report)
+}
+
+/// Digest of What a Root Promises to Keep: Its Saved Position, Registered Schemas, Every Retained
+/// Object Revision and Every Mutation Receipt, Each in Commit Order.
+pub async fn history_digest(backend: &dyn StorageBackend) -> Result<LayoutFingerprint> {
+    let saved = backend.get_saved_position().await?;
+    let snapshot = backend.create_snapshot(&saved).await?;
+    let mut digest = Vec::new();
+    add(&mut digest, "saved", &(&saved.history, saved.sequence))?;
+    let page = |after| ScanPage {
+        after,
+        rows: SCAN_ROWS,
+        bytes: SCAN_BYTES,
+    };
+    let mut after = 0;
+    loop {
+        let schemas = backend.list_schemas(&snapshot, &SchemaSelection { schema: None }, page(after)).await?;
+        let Some(last) = schemas.last().map(|schema| schema.position.sequence) else { break };
+        for schema in &schemas {
+            add(&mut digest, "schema", &(schema.position.sequence, &schema.key))?;
+        }
+        after = last;
+    }
+    let objects = ObjectSelection {
+        schema: None,
+        key: None,
+        versions: ObjectVersions::Revisions,
+        any_revision: false,
+    };
+    let mut after = 0;
+    loop {
+        // Pruned Revisions Are Not History the Root Keeps; Record Where Retention Resumes.
+        let entries = match backend.list_object_revisions(&snapshot, &objects, page(after)).await {
+            Err(Error::Gap { available, .. }) if available > after + 1 => {
+                add(&mut digest, "gap", &available)?;
+                after = available - 1;
+                continue;
+            }
+            entries => entries?,
+        };
+        let Some(last) = entries.last().map(|entry| entry.position.sequence) else { break };
+        for entry in &entries {
+            add(&mut digest, "object", entry)?;
+        }
+        after = last;
+    }
+    let mut receipts = backend.list_mutation_receipts(ReadLimits { rows: SCAN_ROWS, bytes: SCAN_BYTES }).await?;
+    receipts.sort_by(|left, right| (&left.mutation.window, &left.mutation.key).cmp(&(&right.mutation.window, &right.mutation.key)));
+    for receipt in &receipts {
+        add(&mut digest, "receipt", receipt)?;
+    }
+    backend.delete_snapshot(&snapshot).await?;
+    Ok(LayoutFingerprint::of(&digest))
 }
 
 /* === Private Functions === */
@@ -268,6 +366,15 @@ fn check_objects(catalog: &ObjectCatalog, lock: &mut Lock, update: bool, report:
         }
     }
     lock.types.retain(|_, revisions| !revisions.is_empty());
+    Ok(())
+}
+
+fn add(digest: &mut Vec<u8>, label: &str, value: &impl serde::Serialize) -> Result<()> {
+    digest.extend_from_slice(label.as_bytes());
+    let encoded =
+        serde_json::to_vec(value).map_err(|error| Error::backend("digest storage history", crate::BackendFailure::Permanent, error))?;
+    digest.extend_from_slice(&encoded);
+    digest.push(b'\n');
     Ok(())
 }
 
