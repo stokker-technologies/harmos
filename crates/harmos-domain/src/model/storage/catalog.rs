@@ -88,11 +88,12 @@ pub trait StoredObject: Identified + schema::Described + crate::Message + Memory
     }
 }
 
-/// A Stored Shape Replaced by a Newer Definition of the Same Identity.
-/// Register It With `ObjectDefinition::superseded` So Stored Revisions Upgrade on Read.
+/// A Stored Shape Replaced by a Newer Definition of the Same Identity. Register Objects With
+/// `ObjectDefinition::superseded`, Transactions With `StateCatalog::superseded` and Records With
+/// `RecordRegistry::superseded`; Stored Revisions Then Upgrade on Read and Replay.
 /// Superseded Types Are Read-Only: Writes and Typed Reads Use the Current Definition.
-pub trait Superseded: StoredObject + Sized {
-    type Next: StoredObject;
+pub trait Superseded: Sized {
+    type Next;
 
     /// Pure and Deterministic: Replaying One Cut Must Yield One Value. The Key and Scope Must Not Change.
     fn upgrade(self) -> Result<Self::Next>;
@@ -323,7 +324,10 @@ impl ObjectDefinition {
     }
 
     /// Register a Superseded Shape: Its Revisions Stay Readable and Upgrade to `T::Next` on Read.
-    pub const fn superseded<T: Superseded>() -> Self {
+    pub const fn superseded<T: Superseded + StoredObject>() -> Self
+    where
+        T::Next: StoredObject,
+    {
         Self {
             type_id: std::any::TypeId::of::<T>,
             schema: object_schema::<T>,
@@ -433,14 +437,20 @@ fn encode<T: StoredObject>(value: &T, max_payload_bytes: NonZeroUsize) -> Result
     })
 }
 
-fn upgrade_of<T: Superseded>() -> Upgrade {
+fn upgrade_of<T: Superseded + StoredObject>() -> Upgrade
+where
+    T::Next: StoredObject,
+{
     Upgrade {
         next: object_schema::<T::Next>,
         apply: upgrade::<T>,
     }
 }
 
-fn upgrade<T: Superseded>(value: &ObjectValue, max_payload_bytes: NonZeroUsize) -> Result<ObjectValue> {
+fn upgrade<T: Superseded + StoredObject>(value: &ObjectValue, max_payload_bytes: NonZeroUsize) -> Result<ObjectValue>
+where
+    T::Next: StoredObject,
+{
     let next = decode::<T>(value, max_payload_bytes)?.upgrade()?;
     let upgraded = encode::<T::Next>(&next, max_payload_bytes)?;
     if upgraded.item != value.item {

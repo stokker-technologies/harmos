@@ -43,11 +43,28 @@ pub use transaction::{DecodeError, Invertible, Never, Transaction};
 
 /* === Enums === */
 
+/// One Restoration Step: the Current Value, or a Superseded Payload Upgraded to the Next Revision.
+pub(crate) enum Restored<C> {
+    Value(C),
+    Upgraded { version: u32, payload: serde_json::Value },
+}
+
 /* === Traits === */
 
 /* === Implementations === */
 
 /* === Public Functions === */
+
+/// Upgrade One Superseded Payload to Its Successor's Revision and Encoding.
+pub(crate) fn upgrade_payload<T>(payload: &serde_json::Value) -> Result<serde_json::Value, serde_json::Error>
+where
+    T: crate::Superseded + serde::de::DeserializeOwned,
+    T::Next: serde::Serialize,
+{
+    let old = <T as serde::Deserialize>::deserialize(payload)?;
+    let next = old.upgrade().map_err(serde::de::Error::custom)?;
+    serde_json::to_value(next)
+}
 
 /* === Private Functions === */
 
