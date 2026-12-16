@@ -409,6 +409,16 @@ mod tests {
         }
     }
 
+    fn reinstall(address: Option<String>, enabled: bool) -> Install {
+        Install {
+            name: "example".into(),
+            source: InstallSource::Remote(address.unwrap_or_else(|| "http://127.0.0.1:1".into())),
+            enabled,
+            origin: String::new(),
+            settings: Default::default(),
+        }
+    }
+
     #[tokio::test]
     async fn initialize_reads_state_after_plugin_and_host_restart() {
         let (observed, mut observations) = mpsc::unbounded_channel();
@@ -465,13 +475,15 @@ mod tests {
         let manager = Manager::new(disk.clone(), settings()).unwrap();
         let runtime = Arc::new(start(&disk, true, Some(manager.clone())).await);
         manager.start(&runtime).await.unwrap();
+        // The Application Installs the Entry Again; Its State Returns With Its Name.
+        manager.install(reinstall(Some(format!("http://{}", listener.address())), true)).await.unwrap();
         assert_eq!(observations.recv().await.unwrap(), 2);
         runtime.stop().await.unwrap();
         listener.close().await.unwrap();
     }
 
     #[tokio::test]
-    async fn plugin_entry_state_survives_restart_and_is_removed_with_entry() {
+    async fn plugin_entry_state_returns_with_its_entry_name_and_is_removed_with_entry() {
         let (data, recovery) = backends();
         let disk = storage(&data, &recovery);
         let manager = Manager::new(disk.clone(), settings()).unwrap();
@@ -493,6 +505,7 @@ mod tests {
         let manager = Manager::new(disk.clone(), settings()).unwrap();
         let runtime = Arc::new(start(&disk, true, Some(manager.clone())).await);
         manager.start(&runtime).await.unwrap();
+        manager.install(reinstall(None, false)).await.unwrap();
         let saved = manager.state_get("example".into()).await.unwrap();
         assert_eq!(saved.value, vec![7, 8]);
         assert_eq!(saved.revision, 1);
