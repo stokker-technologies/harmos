@@ -13,7 +13,7 @@
 # Standard Library Imports
 
 # Third Party Imports
-from asyncio import Event
+from asyncio import Event, sleep
 
 from google.protobuf.duration_pb2 import Duration
 
@@ -41,6 +41,7 @@ class Author:
         self.cleaned = 0
         self.reading = Event()
         self.released = Event()
+        self.spinning = Event()
 
     @operation("conformance.author.wait", request=Value, response=TimeGetResponse, visibility=VISIBILITY_PROTECTED)
     async def wait(self, ctx: Context, request: Value) -> TimeGetResponse:
@@ -59,6 +60,13 @@ class Author:
         except KeyError:
             return Value(value=self.calls.to_bytes(8, "little"))
         raise ValueError("Another Invocation's Resource Leaked")
+
+    @operation("conformance.author.spin", request=Value, response=Value, visibility=VISIBILITY_PROTECTED)
+    async def spin(self, ctx: Context, request: Value) -> Value:
+        # A Step That Never Calls the Host Again: Only Cancelling Its Task Ends It.
+        self.spinning.set()
+        while True:
+            await sleep(0.01)
 
     @observer("conformance.author.reading", row=Value, interval_setting="author.interval")
     async def observe(self, ctx: Context) -> Value:

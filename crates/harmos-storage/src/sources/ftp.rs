@@ -118,7 +118,10 @@ impl Session {
         }
         if data.len() as u64 > length {
             data.truncate(length as usize);
-            self.stream = None;
+            // ABOR Ends the Unread Rest and Keeps the Logged-In Session; a Refused Abort Reconnects on the Next Read.
+            if bounded(stream.abort(transfer)).await.is_err() {
+                self.stream = None;
+            }
             return Ok(data);
         }
         let finished = bounded(transfer.finish()).await;
