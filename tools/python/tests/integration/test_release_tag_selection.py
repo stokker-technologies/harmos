@@ -250,6 +250,17 @@ class ReleaseReviewRefreshTests(unittest.TestCase):
         self.assertEqual(calls, [("commit", "release/v1.2.4"), ("update", 7)])
         create.assert_not_called()
 
+    def test_refreshing_reopens_the_review_github_closed_when_its_branch_restarted(self) -> None:
+        registry = harmos_tools.release.registry
+        with patch.object(registry, "document") as document:
+            registry.update_review({"provider": "github"}, {"number": 7}, "chore(release): prepare v1.2.4", "notes")
+        document.assert_called_once_with(
+            {"provider": "github"},
+            "pulls/7",
+            "PATCH",
+            {"title": "chore(release): prepare v1.2.4", "body": "notes", "state": "open"},
+        )
+
     def test_a_newer_version_supersedes_the_standing_review(self) -> None:
         calls, create = self.refresh([{"number": 6, "head": {"ref": "release/v1.2.3"}}])
         self.assertEqual(calls, [("close", 6), ("delete", "release/v1.2.3"), ("commit", "release/v1.2.4")])

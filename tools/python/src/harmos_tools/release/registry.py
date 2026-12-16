@@ -289,7 +289,8 @@ def close_review(settings: dict, review: dict) -> None:
 
 def update_review(settings: dict, review: dict, title: str, body: str) -> None:
     if settings["provider"] == "github":
-        document(settings, f"pulls/{review['number']}", "PATCH", {"title": title, "body": body})
+        # Restarting The Branch From dev Leaves It Without Commits, So GitHub Closes The Review; Reopen It.
+        document(settings, f"pulls/{review['number']}", "PATCH", {"title": title, "body": body, "state": "open"})
     else:
         document(settings, f"merge_requests/{review['iid']}", "PUT", {"title": title, "description": body})
 
