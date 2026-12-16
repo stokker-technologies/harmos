@@ -86,7 +86,7 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: python,uv
   docs:
-    name: Build / Docs
+    name: Build
     needs: [freshness]
     if: needs.freshness.outputs.build == 'true'
     uses: ./.github/workflows/validate-build-docs.yml
@@ -102,7 +102,7 @@ jobs:
     - freshness
     - docs
     - report
-    if: always() && needs.freshness.outputs.build == 'true' && needs.docs.result == 'success'
+    if: needs.freshness.outputs.build == 'true' && !cancelled() && needs.docs.result == 'success'
     permissions:
       contents: read
       packages: write
@@ -128,6 +128,7 @@ jobs:
         docker build --file sites/docs/Dockerfile --build-arg "REVISION=$GITHUB_SHA" --tag "$IMAGE" target/docs/image
         docker push "$IMAGE"
   check:
+    name: Check
     needs:
     - freshness
     - impact
@@ -137,6 +138,7 @@ jobs:
       check-matrix: ${{ needs.impact.outputs.check_matrix }}
       profile: release
   build_product:
+    name: Build
     needs:
     - freshness
     if: needs.freshness.outputs.build == 'true'
@@ -144,6 +146,7 @@ jobs:
     with:
       profile: release
   build_tests:
+    name: Build
     needs:
     - freshness
     if: needs.freshness.outputs.build == 'true'
@@ -151,6 +154,7 @@ jobs:
     with:
       profile: release
   build_bench:
+    name: Build
     needs:
     - freshness
     if: needs.freshness.outputs.build == 'true'
@@ -158,12 +162,14 @@ jobs:
     with:
       profile: release
   check_generated:
+    name: Check
     needs:
     - build_product
     uses: ./.github/workflows/validate-check-product.yml
     with:
       profile: release
   prepare_test_fixtures:
+    name: Build
     needs:
     - build_product
     - build_tests
@@ -171,12 +177,14 @@ jobs:
     with:
       profile: release
   test_unit:
+    name: Test
     needs:
     - build_tests
     uses: ./.github/workflows/validate-test-unit.yml
     with:
       profile: release
   test:
+    name: Test
     needs:
     - prepare_test_fixtures
     - impact
@@ -185,18 +193,21 @@ jobs:
       test-matrix: ${{ needs.impact.outputs.test_matrix }}
       profile: release
   coverage:
+    name: Test
     needs:
     - prepare_test_fixtures
     uses: ./.github/workflows/validate-coverage.yml
     with:
       profile: release
   bench:
+    name: Bench
     needs:
     - build_bench
     uses: ./.github/workflows/validate-bench.yml
     with:
       profile: release
   package:
+    name: Package
     needs:
     - build_product
     uses: ./.github/workflows/validate-package.yml
@@ -242,7 +253,7 @@ jobs:
       contents: read
   publish:
     needs: [package]
-    if: always() && needs.package.result == 'success'
+    if: needs.package.result == 'success' && !cancelled()
     uses: ./.github/workflows/publish.yml
     with:
       channel: nightly
@@ -271,7 +282,7 @@ jobs:
     - test
     - test_unit
     - bench
-    if: always() && needs.publish.result == 'success'
+    if: needs.publish.result == 'success' && !cancelled()
     uses: ./.github/workflows/publish.yml
     with:
       channel: nightly
@@ -286,7 +297,7 @@ jobs:
       attestations: write
   verify:
     needs: [publish]
-    if: always() && needs.publish.result == 'success'
+    if: needs.publish.result == 'success' && !cancelled()
     uses: ./.github/workflows/verify.yml
     with:
       channel: nightly

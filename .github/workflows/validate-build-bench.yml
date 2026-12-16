@@ -20,7 +20,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   build_bench:
-    name: Build / Bench
+    name: Bench
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

@@ -20,7 +20,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   test_unit:
-    name: Test / Library / ${{ matrix.label }} (${{ matrix.platform }})
+    name: Library / ${{ matrix.label }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:

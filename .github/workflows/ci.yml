@@ -63,58 +63,65 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: python,uv
   docs:
-    name: Build / Docs
+    name: Build
     needs: [impact]
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.docs == 'true'
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.docs == 'true'
     uses: ./.github/workflows/validate-build-docs.yml
     with:
       channel: stable
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   check:
+    name: Check
     needs: [impact]
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.check == 'true'
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.check == 'true'
     uses: ./.github/workflows/validate-check.yml
     with:
       check-matrix: ${{ needs.impact.outputs.check_matrix }}
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
       quick: ${{ github.event_name == 'push' }}
   build_product:
+    name: Build
     needs: [impact]
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.build_product == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_product == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/validate-build-product.yml
     with:
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   build_tests:
+    name: Build
     needs: [impact]
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.build_tests == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_tests == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/validate-build-tests.yml
     with:
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   build_bench:
+    name: Build
     needs: [impact]
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.build_bench == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_bench == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/validate-build-bench.yml
   bench:
+    name: Bench
     # Micro Benchmarks Gate Pull Requests On Instruction Counts Against The Baseline Each Push To dev Saves.
     needs: [impact, build_bench]
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.bench == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.bench == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/validate-bench.yml
     with:
       tiers: '["micro"]'
   package_rust:
+    name: Package
     needs:
     - impact
     - build_product
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.package_rust == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.package_rust == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/validate-package.yml
     with:
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   prepare_test_fixtures:
+    name: Build
     needs:
     - impact
     - build_product
     - build_tests
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.prepare_test_fixtures == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.prepare_test_fixtures == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/validate-build-fixtures.yml
     with:
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
@@ -122,7 +129,7 @@ jobs:
     name: Check / CI / Required
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
     - id: setup
@@ -166,24 +173,27 @@ jobs:
     - test_unit
     - rehearsal
   check_product:
+    name: Check
     needs:
     - impact
     - build_product
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.check_product == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.check_product == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/validate-check-product.yml
     with:
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   test_unit:
+    name: Test
     needs:
     - impact
     - build_tests
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.test_unit == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.test_unit == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/validate-test-unit.yml
     with:
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   test:
+    name: Test
     needs: [impact, prepare_test_fixtures]
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.test == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.test == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/validate-test.yml
     with:
       test-matrix: ${{ needs.impact.outputs.test_matrix }}
@@ -196,7 +206,7 @@ jobs:
     - impact
     - docs
     - package_rust
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.rehearsal == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.rehearsal == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/publish.yml
     with:
       channel: stable
@@ -214,8 +224,8 @@ jobs:
     # Keeps Only the Newest Cache of Each Family, So the Storage Budget Never Turns the Cache Read Only and Strands Every Job Cold.
     name: Check / CI / Caches
     needs: [required]
-    if: always() && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.event.action
-      == 'closed' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.event.action
+      == 'closed' && github.event.pull_request.head.repo.full_name == github.repository) && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -234,5 +244,5 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: python,uv
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.event.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !(github.event.action == 'closed' && github.event.pull_request.merged && startsWith(github.head_ref, 'release/v')) }}
