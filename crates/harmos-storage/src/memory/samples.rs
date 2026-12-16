@@ -26,7 +26,7 @@ use std::sync::{Arc, OnceLock};
 // Local Imports
 use super::{Backend, RowStore, failure};
 use crate::writes::SampleAppend;
-use crate::{BackendFailure, MutationReceipt, Result, StorageFuture, StoredRow};
+use crate::{BackendFailure, Result, StorageCursor, StorageFuture, StoredRow};
 
 /* === Constants === */
 
@@ -128,38 +128,56 @@ impl FromIterator<(u64, StoredRow)> for SampleStore {
 }
 
 impl Backend {
-    pub(super) fn commit_sample_columns<'a>(&'a self, append: &'a SampleAppend) -> StorageFuture<'a, MutationReceipt> {
+    pub(super) fn commit_sample_columns<'a>(&'a self, appends: &'a [Arc<SampleAppend>]) -> StorageFuture<'a, StorageCursor> {
         Box::pin(async move {
-            self.history.check(&append.first.history)?;
-            self.history.check(&append.through.history)?;
-            // The Reference Backend's I/O Gate Sees One Columnar Unit.
-            self.control.write([append.through.sequence]).await?;
-            self.control.flush(append.through.sequence).await?;
+            let through = appends.last().ok_or(failure(BackendFailure::Conflict))?.through.clone();
+            for append in appends {
+                self.history.check(&append.first.history)?;
+                self.history.check(&append.through.history)?;
+            }
+            // The Reference Backend's I/O Gate Sees One Columnar Group.
+            self.control.write([through.sequence]).await?;
+            self.control.flush(through.sequence).await?;
             let mut receipts = self.mutation_receipts.lock().unwrap();
-            if let Some(receipt) = receipts.get(&append.mutation().mutation) {
-                append.replay(receipt)?;
-                return Ok(receipt.clone());
-            }
             let mut conditional = self.conditional.lock().unwrap();
-            let saved = self.saved.load(Ordering::SeqCst) as u64;
-            if saved.checked_add(1) != Some(append.first.sequence) {
-                return Err(failure(BackendFailure::Conflict));
-            }
             let mut rows = self.rows.lock().unwrap();
-            if rows.contains_key(&append.first.sequence) || rows.contains_key(&append.through.sequence) {
-                return Err(failure(BackendFailure::Conflict));
+            // Validate the Whole Group Before Publishing Any Append; a Committed Append Replays.
+            let mut saved = self.saved.load(Ordering::SeqCst) as u64;
+            let mut fresh = Vec::with_capacity(appends.len());
+            for append in appends {
+                if append.first.sequence <= saved {
+                    match append.mutation() {
+                        Some(header) => append.replay(receipts.get(&header.mutation).ok_or(failure(BackendFailure::Conflict))?)?,
+                        None if conditional.mutation_ranges.get(&append.first.sequence) == Some(&append.through.sequence) => {}
+                        None => return Err(failure(BackendFailure::Conflict)),
+                    }
+                    continue;
+                }
+                if saved.checked_add(1) != Some(append.first.sequence) || rows.contains_key(&append.through.sequence) {
+                    return Err(failure(BackendFailure::Conflict));
+                }
+                saved = append.through.sequence;
+                fresh.push(append);
             }
-            rows.materialized.take();
-            rows.columns.insert(append.first.sequence, Arc::new(append.clone()));
-            conditional.mutation_ranges.insert(append.first.sequence, append.through.sequence);
-            let receipt = append.receipt();
-            receipts.insert(receipt.mutation.clone(), receipt.clone());
-            self.saved.store(append.through.sequence as usize, Ordering::SeqCst);
-            self.control.committed_bytes.lock().unwrap().push(append.batch.data.ipc_bytes().len());
+            let mut bytes = 0;
+            for append in fresh {
+                rows.materialized.take();
+                rows.columns.insert(append.first.sequence, Arc::clone(append));
+                conditional.mutation_ranges.insert(append.first.sequence, append.through.sequence);
+                if let Some(receipt) = append.receipt() {
+                    receipts.insert(receipt.mutation.clone(), receipt);
+                }
+                bytes += append.batch.data.ipc_bytes().len();
+            }
+            self.saved.store(saved as usize, Ordering::SeqCst);
+            self.control.committed_bytes.lock().unwrap().push(bytes);
             if self.control.flush_failures.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
                 return Err(failure(BackendFailure::Transient));
             }
-            Ok(receipt)
+            Ok(StorageCursor {
+                history: through.history,
+                sequence: saved,
+            })
         })
     }
 }

@@ -188,7 +188,13 @@ impl Entry for StoredRow {
             _ => &[],
         };
         let columns = match queued.0 {
-            Operation::SampleColumns(append) => append.rows()?,
+            Operation::SampleColumns(appends) => {
+                let mut rows = Vec::new();
+                for append in appends {
+                    rows.extend(append.rows()?);
+                }
+                rows
+            }
             _ => Vec::new(),
         };
         Ok(values.iter().map(Cow::Borrowed).chain(columns.into_iter().map(Cow::Owned)))

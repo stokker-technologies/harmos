@@ -126,7 +126,7 @@ pub async fn run(storage: &StorageManager) {
     let started = Instant::now();
     for (mutation, batch) in batches {
         let batch = DecodedBatch::of(batch).unwrap();
-        storage.append_sample_batch(&mutation, Some(&scope), &batch).await.unwrap();
+        storage.append_sample_batch(Some(&mutation), Some(&scope), &batch).await.unwrap();
     }
     storage.flush().await.unwrap();
     let seconds = started.elapsed().as_secs_f64();

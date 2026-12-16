@@ -65,7 +65,7 @@ pub(super) async fn append(
         storage.retry_transient_persistence();
         let position = match kind {
             Kind::Records => storage.append_record_batch(&identity, scope.as_ref(), &batch).await?,
-            Kind::Samples => storage.append_sample_batch(&identity, scope.as_ref(), &batch).await?,
+            Kind::Samples => storage.append_sample_batch(Some(&identity), scope.as_ref(), &batch).await?,
             Kind::Objects => {
                 if scope.is_some() {
                     return Err(crate::Error::InvalidInput {

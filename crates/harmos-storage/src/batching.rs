@@ -44,6 +44,7 @@ pub(super) struct Batch {
 enum Kind {
     Records,
     Stream,
+    Samples,
     Recovery,
 }
 
@@ -123,6 +124,7 @@ impl Batch {
                 Operation::Records(values) => values.len(),
                 Operation::Stream(values) => values.len(),
                 Operation::Recovery(values) => values.len(),
+                Operation::SampleColumns(appends) => appends.iter().map(|append| append.batch.data.as_record_batch().num_rows()).sum(),
                 _ => unreachable!("coalescing selects one homogeneous append kind"),
             };
             let next_rows = rows.checked_add(count)?;
@@ -155,6 +157,18 @@ impl Batch {
                 _ => unreachable!("selected stream kind"),
             })
             .map(Operation::Stream),
+            // Group Commit: Contiguous Appends From Every Stream Share One Backend Transaction.
+            Kind::Samples => Some(Operation::SampleColumns(
+                state
+                    .queue
+                    .iter()
+                    .filter(|entry| indices.binary_search(&entry.index).is_ok())
+                    .flat_map(|entry| match &entry.operation {
+                        Operation::SampleColumns(appends) => appends.iter().cloned(),
+                        _ => unreachable!("selected sample kind"),
+                    })
+                    .collect(),
+            )),
             Kind::Recovery => merge(state, &indices, |operation| match operation {
                 Operation::Recovery(values) => values,
                 _ => unreachable!("selected recovery kind"),
@@ -177,20 +191,25 @@ impl Batch {
 #[tracing::instrument(name = "storage.batching.write_data", level = "trace", skip_all, fields(through = tracing::field::Empty, saved = tracing::field::Empty))]
 pub(super) async fn write_data(inner: &Arc<Inner>, operation: &Operation, encoded_bound: usize) -> Result<StorageCursor> {
     match operation {
-        Operation::SampleColumns(append) => {
-            let through = &append.through;
+        Operation::SampleColumns(appends) => {
+            let through = &appends.last().ok_or_else(|| invalid("sample group is empty"))?.through;
+            tracing::Span::current().record("through", through.sequence);
             inner.state.lock().unwrap().data_attempted = through.sequence;
-            let receipt = inner.bounded("primary.append_sample_columns", inner.primary.append_sample_columns(append)).await?;
-            append.replay(&receipt)?;
-            let saved = inner.bounded("primary.get_saved_position", inner.primary.get_saved_position()).await?;
+            let writing = Instant::now();
+            let saved = inner.bounded("primary.append_sample_columns", inner.primary.append_sample_columns(appends)).await?;
+            let written = writing.elapsed();
+            tracing::Span::current().record("saved", saved.sequence);
+            let receipts = appends.iter().filter_map(|append| append.receipt()).collect::<Vec<_>>();
             let mut state = inner.state.lock().unwrap();
             if !saved.covers(through)? || saved.sequence > state.data_attempted {
-                return Err(invalid("repair backend columnar completion to cover the entire admitted batch"));
+                return Err(invalid("repair backend columnar completion to cover the entire admitted group"));
             }
-            state.receipts.saved(&[receipt]);
+            state.receipts.saved(&receipts);
             state.status.saved = saved.clone();
+            state.persistence.backend.record(written);
             state.persistence.committed_pieces += 1;
-            state.persistence.committed_rows += append.batch.data.as_record_batch().num_rows() as u64;
+            state.persistence.committed_rows +=
+                appends.iter().map(|append| append.batch.data.as_record_batch().num_rows() as u64).sum::<u64>();
             state.persistence.committed_bytes += encoded_bound as u64;
             state.persistence.maximum_commit_bytes = state.persistence.maximum_commit_bytes.max(encoded_bound);
             Ok(saved)
@@ -273,6 +292,7 @@ fn kind(operation: &Operation) -> Option<Kind> {
     match operation {
         Operation::Records(_) => Some(Kind::Records),
         Operation::Stream(_) => Some(Kind::Stream),
+        Operation::SampleColumns(_) => Some(Kind::Samples),
         Operation::Recovery(_) => Some(Kind::Recovery),
         _ => None,
     }

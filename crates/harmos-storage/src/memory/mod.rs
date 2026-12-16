@@ -857,8 +857,8 @@ impl StorageBackend for Backend {
             Ok(saved)
         })
     }
-    fn append_sample_columns<'a>(&'a self, append: &'a SampleAppend) -> StorageFuture<'a, MutationReceipt> {
-        self.commit_sample_columns(append)
+    fn append_sample_columns<'a>(&'a self, appends: &'a [Arc<SampleAppend>]) -> StorageFuture<'a, StorageCursor> {
+        self.commit_sample_columns(appends)
     }
     fn append_samples(&self, batch: StorageBatch<StoredRow>) -> StorageFuture<'_, StorageCursor> {
         let bytes = batch.as_slice().iter().map(|value| encoded_size(value).unwrap()).sum();
