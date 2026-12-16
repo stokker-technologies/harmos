@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    include(../../cmake/Triplet.cmake)
     project(HarmosClientExample LANGUAGES C CXX)
     find_package(Harmos CONFIG REQUIRED)
     include(../../cmake/Protocol.cmake)
