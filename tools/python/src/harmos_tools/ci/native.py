@@ -13,6 +13,7 @@
 
 # Standard Library Imports
 import argparse
+import hashlib
 import os
 import stat
 import subprocess
@@ -31,7 +32,7 @@ from ..task.execute import command, task
 
 # === Constants === #
 
-OPERATIONS = ("native-dependencies", "restore-permissions", "sdk-tools", "csharp-runtime", "cpp-cache", "quick-check")
+OPERATIONS = ("native-dependencies", "restore-permissions", "sdk-tools", "csharp-runtime", "cpp-cache", "cpp-cache-digest", "quick-check")
 
 # === Types === #
 
@@ -73,6 +74,15 @@ def main(arguments: list[str] | None = None) -> int:
                 stream.close()
         case "cpp-cache":
             Path(os.environ["VCPKG_DEFAULT_BINARY_CACHE"]).mkdir(parents=True, exist_ok=True)
+        case "cpp-cache-digest":
+            # vcpkg Names Each Archive by Its Package ABI, So the Sorted Names Show Whether a Job Added Dependencies Worth Saving.
+            root = Path(os.environ["VCPKG_DEFAULT_BINARY_CACHE"])
+            names = sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
+            stream = Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8", newline="\n")
+            try:
+                stream.write("digest=" + hashlib.sha256("\n".join(names).encode()).hexdigest() + "\n")
+            finally:
+                stream.close()
         case "quick-check":
             task("format", "--check")
             task("lint", "--language", "python")

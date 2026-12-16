@@ -18,7 +18,7 @@
 
 # Local Imports
 from ..task import execute
-from . import cache_summary, mirror, nightly_freshness, nightly_report, release_mode, required
+from . import cache_prune, cache_summary, mirror, nightly_freshness, nightly_report, release_mode, required
 
 # Type Checking Imports
 
@@ -46,6 +46,8 @@ def run(operation: str, arguments: list[str], profile: str) -> int:
             return release_mode.run()
         case "required":
             return required.run()
+        case "prune-caches":
+            return cache_prune.run()
         case "summary":
             return cache_summary.run()
         case "nightly-freshness":

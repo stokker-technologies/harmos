@@ -210,6 +210,29 @@ jobs:
       checks: read
       id-token: write
       attestations: write
+  prune_caches:
+    # Keeps Only the Newest Cache of Each Family, So the Storage Budget Never Turns the Cache Read Only and Strands Every Job Cold.
+    name: Check / CI / Caches
+    needs: [required]
+    if: always() && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.event.action
+      == 'closed' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - name: Prune Superseded Caches
+      continue-on-error: true
+      run: mise run ci -- prune-caches
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+    env:
+      MISE_ENABLE_TOOLS: python,uv
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.event.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !(github.event.action == 'closed' && github.event.pull_request.merged && startsWith(github.head_ref, 'release/v')) }}

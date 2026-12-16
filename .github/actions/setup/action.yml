@@ -112,6 +112,9 @@ outputs:
   vcpkg-cache-primary-key:
     description: Observed vcpkg cache-primary-key
     value: ${{ steps.vcpkg.outputs.cache-primary-key }}
+  vcpkg-archives-digest:
+    description: Digest of the Restored vcpkg Archive Names
+    value: ${{ steps.vcpkg_archives.outputs.digest }}
 runs:
   using: composite
   steps:
@@ -236,3 +239,10 @@ runs:
       path: .cache/vcpkg/archives
       key: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sdk/cpp/vcpkg.json', 'sdk/cpp/mise.lock') }}-${{ github.run_id }}
       restore-keys: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sdk/cpp/vcpkg.json', 'sdk/cpp/mise.lock') }}-
+  - id: vcpkg_archives
+    name: Record Restored C++ Dependencies
+    if: contains(inputs.sdk-tools, 'cpp')
+    shell: bash
+    run: mise run ci -- cpp-cache-digest
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.cache/vcpkg/archives
