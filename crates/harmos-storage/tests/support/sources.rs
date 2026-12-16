@@ -80,11 +80,13 @@ pub async fn story(sources: &Sources, plugin: &str, root: Source, directory: &Pa
     assert_eq!(&sources.read(plugin, &source, &file, 1, 3).await.unwrap()[..], b"bcd");
     assert_eq!(&sources.read(plugin, &source, &file, 4, 10).await.unwrap()[..], b"ef");
 
-    // Following Delivers Bounded New Bytes, Then Restarts After Truncation and Replacement
+    // Following Delivers Bounded New Bytes as of Each Poll's Listing, Then Restarts After Truncation and Replacement;
+    // a File Gone Since Its Last Listing Reports Vanished
     let path = directory.join("a.log");
     let mut cursor = None;
     let mut follow = async |expected: &[u8], change: Option<Change>| {
-        let chunk = sources.read_since(plugin, &source, &file, cursor.as_ref(), 4).await.unwrap();
+        let listed = sources.list(plugin, &source).await.unwrap().pop().unwrap_or_else(|| file.clone());
+        let chunk = sources.read_since(plugin, &source, &listed, cursor.as_ref(), 4).await.unwrap();
         assert_eq!((&chunk.data[..], chunk.change), (expected, change));
         cursor = Some(chunk.cursor);
     };
