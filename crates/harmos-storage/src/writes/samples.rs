@@ -39,7 +39,7 @@ use harmos_query::source;
 /* === Structs === */
 
 /// One Immutable Columnar Append; Positions Are Assigned in Arrow Row Order.
-/// The Backend Must Commit the Entire Batch and Its Mutation Receipt Atomically.
+/// The Backend Must Commit the Entire Batch and, for an Identified Append, Its Mutation Receipt Atomically.
 #[derive(Clone)]
 pub struct SampleAppend {
     pub first: StorageCursor,
@@ -57,22 +57,22 @@ pub struct SampleAppend {
 /* === Implementations === */
 
 impl SampleAppend {
-    pub fn mutation(&self) -> &MutationHeader {
-        self.header.get().expect("admitted sample append owns its mutation header")
+    /// The Identity a Replay Resolves; None for Unidentified Ingestion, Which Stores No Receipt.
+    pub fn mutation(&self) -> Option<&MutationHeader> {
+        self.header.get()
     }
 
-    pub fn receipt(&self) -> MutationReceipt {
-        let header = self.mutation();
-        MutationReceipt {
+    pub fn receipt(&self) -> Option<MutationReceipt> {
+        self.mutation().map(|header| MutationReceipt {
             mutation: header.mutation.clone(),
             fingerprint: header.fingerprint,
             expires_at: header.expires_at,
             value: MutationValue::Cursor(self.through.clone()),
-        }
+        })
     }
 
     pub fn replay(&self, receipt: &MutationReceipt) -> Result<()> {
-        if *receipt != self.receipt() {
+        if self.receipt().as_ref() != Some(receipt) {
             return Err(invalid("replay the unchanged sample batch with its original mutation identity"));
         }
         Ok(())

@@ -857,7 +857,7 @@ impl StorageBackend for Backend {
             Ok(saved)
         })
     }
-    fn append_sample_columns<'a>(&'a self, appends: &'a [Arc<SampleAppend>]) -> StorageFuture<'a, Vec<MutationReceipt>> {
+    fn append_sample_columns<'a>(&'a self, appends: &'a [Arc<SampleAppend>]) -> StorageFuture<'a, StorageCursor> {
         self.commit_sample_columns(appends)
     }
     fn append_samples(&self, batch: StorageBatch<StoredRow>) -> StorageFuture<'_, StorageCursor> {

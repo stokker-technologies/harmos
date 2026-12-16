@@ -196,16 +196,10 @@ pub(super) async fn write_data(inner: &Arc<Inner>, operation: &Operation, encode
             tracing::Span::current().record("through", through.sequence);
             inner.state.lock().unwrap().data_attempted = through.sequence;
             let writing = Instant::now();
-            let receipts = inner.bounded("primary.append_sample_columns", inner.primary.append_sample_columns(appends)).await?;
+            let saved = inner.bounded("primary.append_sample_columns", inner.primary.append_sample_columns(appends)).await?;
             let written = writing.elapsed();
-            if receipts.len() != appends.len() {
-                return Err(invalid("return one columnar receipt per grouped sample append"));
-            }
-            for (append, receipt) in appends.iter().zip(&receipts) {
-                append.replay(receipt)?;
-            }
-            let saved = inner.bounded("primary.get_saved_position", inner.primary.get_saved_position()).await?;
             tracing::Span::current().record("saved", saved.sequence);
+            let receipts = appends.iter().filter_map(|append| append.receipt()).collect::<Vec<_>>();
             let mut state = inner.state.lock().unwrap();
             if !saved.covers(through)? || saved.sequence > state.data_attempted {
                 return Err(invalid("repair backend columnar completion to cover the entire admitted group"));

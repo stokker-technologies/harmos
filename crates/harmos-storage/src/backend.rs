@@ -238,13 +238,14 @@ pub trait StorageBackend: crate::StorageLayout + Any + Send + Sync + 'static {
     fn append_samples(&self, batch: StorageBatch<StoredRow>) -> StorageFuture<'_, StorageCursor>;
     fn append_file_references(&self, batch: StorageBatch<FileReference>) -> StorageFuture<'_, StorageCursor>;
 
-    /// Commit Contiguous Arrow Sample Appends and Their Mutation Receipts in One Atomic Transaction.
-    /// The Manager Groups Appends Queued Across Streams Into One Writer Turn, in Position Order.
-    /// Admission Is Only Acceptance. This Future Succeeds Only After Every Batch and Replay
-    /// Receipt Are Durable; Return One Receipt per Append, in Order, Covering the Last `through`.
-    /// Replay an Already Committed Mutation and Unchanged Batch to Observe Its Original Completion.
-    /// Never Publish a Partial Group or Acknowledge Merely Buffered Data as Durable.
-    fn append_sample_columns<'a>(&'a self, _appends: &'a [Arc<SampleAppend>]) -> StorageFuture<'a, Vec<MutationReceipt>> {
+    /// Commit Contiguous Arrow Sample Appends in One Atomic Transaction, With the Receipt of Each
+    /// Identified Append; Unidentified Appends Store None. The Manager Groups Appends Queued Across
+    /// Streams Into One Writer Turn, in Position Order. Admission Is Only Acceptance. This Future
+    /// Succeeds Only After Every Batch and Receipt Are Durable; Its Cursor Covers the Last `through`.
+    /// An Already Committed Append Replays: Check an Identified One Against Its Stored Receipt and an
+    /// Unidentified One Against Its Committed Range. Never Publish a Partial Group or Acknowledge
+    /// Merely Buffered Data as Durable.
+    fn append_sample_columns<'a>(&'a self, _appends: &'a [Arc<SampleAppend>]) -> StorageFuture<'a, StorageCursor> {
         unsupported("append sample columns; register a backend implementing atomic columnar appends")
     }
 

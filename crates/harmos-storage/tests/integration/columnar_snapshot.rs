@@ -563,13 +563,13 @@ async fn columnar_append_acceptance_waits_for_atomic_durability_and_bounds_batch
     });
     fixture.data.control.flush_entered.notified().await;
     assert!(!fixture.storage.mutation_durable(&mutation, &accepted).unwrap());
-    assert_eq!(fixture.storage.append_sample_batch(&mutation, Some(&scope), &batch).await.unwrap(), accepted);
+    assert_eq!(fixture.storage.append_sample_batch(Some(&mutation), Some(&scope), &batch).await.unwrap(), accepted);
     assert!(fixture.data.rows.lock().unwrap().is_empty());
     let second = MutationId {
         key: Identifier::new("second").unwrap(),
         ..mutation.clone()
     };
-    let mut waiting = Box::pin(fixture.storage.append_sample_batch(&second, Some(&scope), &batch));
+    let mut waiting = Box::pin(fixture.storage.append_sample_batch(Some(&second), Some(&scope), &batch));
     assert!(poll_fn(|context| Poll::Ready(waiting.as_mut().poll(context))).await.is_pending());
     assert_eq!(fixture.storage.status().pending_batches, 1);
     assert!(fixture.storage.status().pending_bytes <= fixture.storage.settings().request.max_pending_write_bytes.get());
@@ -597,7 +597,7 @@ async fn columnar_appends_from_every_stream_share_one_group_commit() {
     fixture.data.control.block_flush.store(true, Ordering::SeqCst);
     let first = mutation("stream.0");
     let accepted =
-        fixture.storage.append_sample_batch(&first, Some(&scope), &stream_columns(&schema, &scope, "stream.0", 10)).await.unwrap();
+        fixture.storage.append_sample_batch(Some(&first), Some(&scope), &stream_columns(&schema, &scope, "stream.0", 10)).await.unwrap();
     let flushing = tokio::spawn({
         let storage = fixture.storage.clone();
         async move { storage.flush().await }
@@ -607,7 +607,7 @@ async fn columnar_appends_from_every_stream_share_one_group_commit() {
     for index in 1..=3 {
         let id = mutation(&format!("stream.{index}"));
         let batch = stream_columns(&schema, &scope, &format!("stream.{index}"), 10);
-        let through = fixture.storage.append_sample_batch(&id, Some(&scope), &batch).await.unwrap();
+        let through = fixture.storage.append_sample_batch(Some(&id), Some(&scope), &batch).await.unwrap();
         queued.push((id, through));
     }
     fixture.data.control.block_flush.store(false, Ordering::SeqCst);
@@ -640,11 +640,11 @@ async fn columnar_append_refuses_oversized_retention_and_conflicting_metadata() 
         key: Identifier::new("refused").unwrap(),
     };
     let foreign = Identifier::new("foreign").unwrap();
-    assert!(fixture.storage.append_sample_batch(&mutation, Some(&foreign), &batch).await.is_err());
+    assert!(fixture.storage.append_sample_batch(Some(&mutation), Some(&foreign), &batch).await.is_err());
     let mut changed = batch.clone();
     changed.destination = foreign;
-    assert!(fixture.storage.append_sample_batch(&mutation, Some(&scope), &changed).await.is_err());
-    let accepted = fixture.storage.append_sample_batch(&mutation, Some(&scope), &batch).await.unwrap();
+    assert!(fixture.storage.append_sample_batch(Some(&mutation), Some(&scope), &changed).await.is_err());
+    let accepted = fixture.storage.append_sample_batch(Some(&mutation), Some(&scope), &batch).await.unwrap();
     assert_eq!(accepted.sequence, schema.position.sequence + 2);
     fixture.finish().await;
 }
@@ -659,16 +659,33 @@ async fn columnar_append_replays_after_lost_durable_acknowledgement() {
         key: Identifier::new("lost.acknowledgement").unwrap(),
     };
     fixture.data.control.flush_failures.store(1, Ordering::SeqCst);
-    let accepted = fixture.storage.append_sample_batch(&mutation, Some(&scope), &batch).await.unwrap();
+    let accepted = fixture.storage.append_sample_batch(Some(&mutation), Some(&scope), &batch).await.unwrap();
     assert!(fixture.storage.flush().await.is_err());
     assert_eq!(fixture.data.rows.lock().unwrap().len(), 100);
     assert!(!fixture.storage.mutation_durable(&mutation, &accepted).unwrap());
     fixture.storage.retry_transient_persistence();
-    assert_eq!(fixture.storage.append_sample_batch(&mutation, Some(&scope), &batch).await.unwrap(), accepted);
+    assert_eq!(fixture.storage.append_sample_batch(Some(&mutation), Some(&scope), &batch).await.unwrap(), accepted);
     fixture.storage.flush().await.unwrap();
     fixture.storage.wait_mutation_durable(&mutation, &accepted).await.unwrap();
     assert_eq!(fixture.data.rows.lock().unwrap().len(), 100);
     assert_eq!(fixture.data.control.write_sizes.lock().unwrap().last(), Some(&1));
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn unidentified_columnar_appends_store_no_receipt_and_replay_by_range() {
+    let (fixture, schema) = columnar_fixture(backend::storage_settings()).await;
+    let scope = Identifier::new("execution.columns").unwrap();
+    let receipts = fixture.data.mutation_receipts.lock().unwrap().len();
+    fixture.data.control.flush_failures.store(1, Ordering::SeqCst);
+    let through = fixture.storage.append_sample_batch(None, Some(&scope), &sample_columns(&schema, &scope, 100)).await.unwrap();
+    // The Group Committed but Its Acknowledgement Was Lost; the Retry Finds Its Committed Range.
+    assert!(fixture.storage.flush().await.is_err());
+    fixture.storage.retry_transient_persistence();
+    fixture.storage.flush().await.unwrap();
+    assert_eq!(fixture.storage.get_saved_position(), through);
+    assert_eq!(fixture.data.rows.lock().unwrap().len(), 100);
+    assert_eq!(fixture.data.mutation_receipts.lock().unwrap().len(), receipts);
     fixture.finish().await;
 }
 
@@ -682,7 +699,7 @@ async fn columnar_appends_preserve_multiple_registered_schemas() {
         window: window.clone(),
         key: Identifier::new("sample.first").unwrap(),
     };
-    fixture.storage.append_sample_batch(&first, Some(&scope), &samples).await.unwrap();
+    fixture.storage.append_sample_batch(Some(&first), Some(&scope), &samples).await.unwrap();
     let key = SchemaKey {
         id: Identifier::new("reading.columns").unwrap(),
         ..sample_schema.key.clone()
@@ -718,12 +735,12 @@ async fn columnar_appends_preserve_multiple_registered_schemas() {
         window: window.clone(),
         key: Identifier::new("reading").unwrap(),
     };
-    fixture.storage.append_sample_batch(&second, Some(&scope), &readings).await.unwrap();
+    fixture.storage.append_sample_batch(Some(&second), Some(&scope), &readings).await.unwrap();
     let third = MutationId {
         window,
         key: Identifier::new("sample.repeat").unwrap(),
     };
-    fixture.storage.append_sample_batch(&third, Some(&scope), &samples).await.unwrap();
+    fixture.storage.append_sample_batch(Some(&third), Some(&scope), &samples).await.unwrap();
     fixture.storage.flush().await.unwrap();
     let cut = fixture.data.create_snapshot(&fixture.storage.get_saved_position()).await.unwrap();
     let selection = StreamSelection {
@@ -786,7 +803,7 @@ async fn columnar_watch_pages_replay_complete_frontiers_and_resync_scope_deletio
         window: fixture.storage.mutation_window().unwrap().id,
         key: Identifier::new("watch.columns").unwrap(),
     };
-    let through = fixture.storage.append_sample_batch(&mutation, Some(&scope), &batch).await.unwrap();
+    let through = fixture.storage.append_sample_batch(Some(&mutation), Some(&scope), &batch).await.unwrap();
 
     // Accepted Followers Project Columns Before the Backend Commits.
     let page = accepted.next().await.unwrap();
