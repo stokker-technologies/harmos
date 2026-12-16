@@ -98,9 +98,11 @@ async fn ftp_sources_select_read_and_follow_served_files() {
     let directory = tempfile::tempdir().unwrap();
     let logs = directory.path().join("logs");
     fs::create_dir(&logs).unwrap();
-    let address = ftp_server::start(directory.path()).await;
+    let (address, connections) = ftp_server::start_counted(directory.path()).await;
     let (_fixture, sources) = sources().await;
     story(&sources, PLUGIN, Source::ftp(format!("ftp://reader@{address}/logs")).secret("lab"), &logs).await;
+    // Every Call, Partial Reads Included, Shares One Logged-In Session With the Small Device Server.
+    assert_eq!(connections.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
 #[cfg(feature = "ftp")]

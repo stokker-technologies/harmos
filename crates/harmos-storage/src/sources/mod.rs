@@ -30,6 +30,8 @@ pub use harmos_protocol::plugin::FilesListRequest;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(feature = "ftp")]
+use std::{collections::HashMap, sync::Mutex};
 
 // Third Party Imports
 use bytes::Bytes;
@@ -58,6 +60,9 @@ pub struct Sources {
     credentials: Arc<dyn Credentials>,
     plugins: Arc<dyn PluginFiles>,
     trust: Trust,
+    /// Logged-In FTP Sessions Between Calls, by Plugin, URL and Secret: Every Reader of a Server Shares Them.
+    #[cfg(feature = "ftp")]
+    idle: Mutex<HashMap<String, Vec<ftp::Session>>>,
 }
 
 /// Where a File Was Read Up To: Its Identity and the Next Offset.
@@ -139,6 +144,8 @@ impl Sources {
             credentials,
             plugins,
             trust: Trust::default(),
+            #[cfg(feature = "ftp")]
+            idle: Mutex::default(),
         }
     }
 
@@ -158,25 +165,31 @@ impl Sources {
     pub async fn list(&self, plugin: &str, source: &Source) -> Result<Vec<SourceFile>> {
         let selection = selection(source)?;
         let (mut session, root) = self.open(plugin, source).await?;
-        Ok(match selection {
+        let files = match selection {
             // Plugin Listings Pass Through the Same Selection: a Plugin Never Widens It.
             Some(selection) => selection.choose(session.list(&root, source, &selection).await?),
             None => session.file(&root).await?.into_iter().collect(),
-        })
+        };
+        self.release(plugin, source, session);
+        Ok(files)
     }
 
     /// Up to `length` Bytes From `offset`; Fewer at the End of the File.
     pub async fn read(&self, plugin: &str, source: &Source, file: &SourceFile, offset: u64, length: u64) -> Result<Bytes> {
         selected(source, file)?;
         let (mut session, root) = self.open(plugin, source).await?;
-        Ok(session.read(&join(&root, &file.path), offset, length).await?.into())
+        let data = session.read(&join(&root, &file.path), offset, length).await?;
+        self.release(plugin, source, session);
+        Ok(data.into())
     }
 
     /// The Bytes Added Since `cursor`, at Most `limit`; Truncation and Replacement Restart at Offset 0.
     pub async fn read_since(&self, plugin: &str, source: &Source, file: &SourceFile, cursor: Option<&Cursor>, limit: u64) -> Result<Chunk> {
         selected(source, file)?;
         let (mut session, root) = self.open(plugin, source).await?;
-        Ok(match session.since(&join(&root, &file.path), cursor, limit).await? {
+        let since = session.since(&join(&root, &file.path), cursor, limit).await?;
+        self.release(plugin, source, session);
+        Ok(match since {
             Some((chunk, _)) => chunk,
             None => Chunk {
                 data: Bytes::new(),
@@ -184,6 +197,18 @@ impl Sources {
                 change: Some(Change::Vanished),
             },
         })
+    }
+
+    /// Keep a Session That Completed Its Call for the Next Reader of the Same Server; a Failed One Is Dropped.
+    fn release(&self, plugin: &str, source: &Source, session: Session<'_>) {
+        #[cfg(feature = "ftp")]
+        if let (Session::Ftp(session), Some(Location::Ftp(url))) = (session, source.location.as_ref())
+            && let Ok(mut idle) = self.idle.lock()
+        {
+            idle.entry(pool_key(plugin, url, source)).or_default().push(*session);
+        }
+        #[cfg(not(feature = "ftp"))]
+        let _ = (plugin, source, session);
     }
 
     async fn open<'a>(&'a self, plugin: &'a str, source: &'a Source) -> Result<(Session<'a>, String)> {
@@ -201,6 +226,14 @@ impl Sources {
             Location::Host(root) => Ok((Session::Host(&self.storage), root.clone())),
             #[cfg(feature = "ftp")]
             Location::Ftp(url) => {
+                let key = pool_key(plugin, url, source);
+                loop {
+                    let Some(mut session) = self.idle.lock().ok().and_then(|mut idle| idle.get_mut(&key)?.pop()) else { break };
+                    if session.alive().await {
+                        let root = session.root().to_owned();
+                        return Ok((Session::Ftp(Box::new(session)), root));
+                    }
+                }
                 let (session, root) = ftp::Session::connect(url, self.credential(plugin, source).await?, &self.trust).await?;
                 Ok((Session::Ftp(Box::new(session)), root))
             }
@@ -328,6 +361,11 @@ pub(crate) async fn follow_local(
 }
 
 /* === Private Functions === */
+
+#[cfg(feature = "ftp")]
+fn pool_key(plugin: &str, url: &str, source: &Source) -> String {
+    format!("{plugin}\n{url}\n{}", source.secret)
+}
 
 /// Identities Agree When One Is a Prefix of the Other: Fingerprints Grow With Their File.
 fn agree(left: &[u8], right: &[u8]) -> bool {

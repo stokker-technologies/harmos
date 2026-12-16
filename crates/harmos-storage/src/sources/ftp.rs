@@ -118,15 +118,28 @@ impl Session {
         }
         if data.len() as u64 > length {
             data.truncate(length as usize);
-            // ABOR Ends the Unread Rest and Keeps the Logged-In Session; a Refused Abort Reconnects on the Next Read.
-            if bounded(stream.abort(transfer)).await.is_err() {
-                self.stream = None;
+            // Closing the Data Connection Early Ends the Transfer; Its Reply (226, or 426 for the Unread Rest)
+            // Keeps the Control Connection in Step, So the Logged-In Session Serves the Next Read.
+            match bounded(transfer.finish()).await {
+                Ok(()) | Err(FtpError::UnexpectedResponse(_)) => {}
+                Err(_) => self.stream = None,
             }
             return Ok(data);
         }
         let finished = bounded(transfer.finish()).await;
         finished.map_err(|error| self.failed("Read", path, error))?;
         Ok(data)
+    }
+
+    /// The Directory the URL Names, Which Every Path of This Session Is Under.
+    pub(super) fn root(&self) -> &str {
+        &self.location.root
+    }
+
+    /// Whether a Kept Session Still Answers; One the Server Closed While Idle Is Discarded.
+    pub(super) async fn alive(&mut self) -> bool {
+        let Some(stream) = self.stream.as_mut() else { return false };
+        bounded(stream.noop()).await.is_ok()
     }
 
     async fn stream(&mut self) -> Result<&mut AsyncRustlsFtpStream> {
