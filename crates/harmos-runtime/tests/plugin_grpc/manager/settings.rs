@@ -95,7 +95,7 @@ fn catalog() -> model::Declarations {
 /* === Tests === */
 
 #[tokio::test]
-async fn settings_replay_survive_restart_and_delete_with_their_entry() {
+async fn settings_replay_and_delete_with_their_entry() {
     // Observe Each Entry's Reported Declarations.
     let root = tempfile::tempdir().unwrap();
     let backends = Backends::new();
@@ -183,16 +183,13 @@ async fn settings_replay_survive_restart_and_delete_with_their_entry() {
         .unwrap()
         .into_inner();
     assert_eq!(retained.value, Some(defaults.clone()));
-    host.close().await;
 
-    // Restore Settings And Their Original Receipt From The Durable Registry.
-    let mut host = Host::start(root.path(), &backends).await;
-    let mut watch = host.client.watch(host::PluginsWatchRequest::default()).await.unwrap().into_inner();
-    let ready = support::state(&mut watch, "first", host::PluginState::Ready, 2).await;
-    let mut settings = harmos_conformance::host::plugins::settings_client::SettingsClient::new(host.channel.clone());
+    // Replay The Original Mutation And Keep The Applied Values.
     assert_eq!(settings.set(request).await.unwrap().into_inner(), applied);
     let current = settings.list(plugins::SettingsListRequest { name: Some("first".into()), at: None }).await.unwrap().into_inner();
     assert_eq!(current.value, Some(changed));
+    let mut watch = host.client.watch(host::PluginsWatchRequest::default()).await.unwrap().into_inner();
+    let ready = support::state(&mut watch, "first", host::PluginState::Ready, 1).await;
 
     // Delete Purges Library Values Before The Deletion Watch Is Published.
     host.client

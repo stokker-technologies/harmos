@@ -61,7 +61,6 @@ pub(crate) struct Mutation {
 pub(crate) trait Persistence: Send + Sync {
     fn get(&self, key: String) -> Pending<'_, StateGetResponse>;
     fn put(&self, key: String, request: StatePutRequest) -> Pending<'_, u64>;
-    fn retain(&self, prefix: String, keys: Vec<String>) -> Pending<'_, ()>;
     fn retire(&self, key: String) -> Pending<'_, ()>;
 }
 
@@ -131,24 +130,6 @@ impl<A: Application> Persistence for StateManager<A> {
         })
     }
 
-    fn retain(&self, prefix: String, keys: Vec<String>) -> Pending<'_, ()> {
-        Box::pin(async move {
-            let retired = self
-                .tracked
-                .plugins
-                .read()
-                .await
-                .keys()
-                .filter(|key| key.starts_with(&prefix) && !keys.contains(key))
-                .cloned()
-                .collect::<Vec<_>>();
-            for key in retired {
-                self.retire(key).await?;
-            }
-            Ok(())
-        })
-    }
-
     fn retire(&self, key: String) -> Pending<'_, ()> {
         Box::pin(async move {
             if self.tracked.plugin_storage.is_none() && !self.tracked.plugins.read().await.contains_key(&key) {
@@ -207,8 +188,8 @@ fn failure(action: &str, error: impl Display) -> Error {
 pub(crate) mod tests {
     use super::*;
     use crate::config::ManagedStorageSettings;
-    use crate::plugin::manager;
     use crate::state::{Focus, Never, PrincipalId, SnapshotPolicy};
+    use crate::storage::ObjectCatalog;
     use crate::storage::{ReadLimits, SchemaKey, StorageBackends, StorageManager};
     use crate::{Identifier, Lifecycle, Runtime, Setup, Startup};
     use harmos_storage::memory::{Backend, RecoveryBackend};
@@ -235,7 +216,7 @@ pub(crate) mod tests {
     pub(crate) fn storage(data: &Arc<Backend>, recovery: &Arc<RecoveryBackend>) -> StorageManager {
         let settings = StorageManager::default_in_memory().unwrap().settings().clone();
         StorageManager::with_catalog(
-            manager::catalog(),
+            ObjectCatalog::new(),
             StorageBackends {
                 primary: data.clone(),
                 state: recovery.clone(),
@@ -250,10 +231,12 @@ pub(crate) mod tests {
             store: Identifier::new("state-store").unwrap(),
             epoch: Identifier::new("state-epoch").unwrap(),
         };
-        (Arc::new(Backend::with_catalog(manager::catalog(), history.clone())), Arc::new(RecoveryBackend::new(history)))
+        (Arc::new(Backend::with_catalog(ObjectCatalog::new(), history.clone())), Arc::new(RecoveryBackend::new(history)))
     }
 
-    pub(crate) async fn start(storage: &StorageManager, snapshot: bool, manager: Option<manager::Manager>) -> Runtime<Model> {
+    pub(crate) async fn start(
+        storage: &StorageManager, snapshot: bool, manager: Option<crate::plugin::manager::Manager>,
+    ) -> Runtime<Model> {
         Runtime::<Model>::start_with((), (), |setup| {
             if let Some(manager) = manager {
                 setup.settings().plugins(manager);

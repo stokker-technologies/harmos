@@ -24,7 +24,6 @@ pub(crate) mod settings;
 
 pub use config::{PluginManagerSettings, PluginStateSettings};
 pub use harmos_operations::plugins::{Error, Management};
-pub use persistence::catalog;
 
 /* === Imports === */
 
@@ -68,6 +67,7 @@ use crate::storage::StorageManager;
 use crate::{Application, Runtime};
 use harmos_operations::plugins::{Access, Pending};
 use harmos_protocol::host;
+use harmos_protocol::model;
 
 /* === Constants === */
 
@@ -89,12 +89,31 @@ struct Inner {
     states: OnceLock<Arc<dyn Persistence>>,
 }
 
+/// An Entry the Application Keeps Itself and Installs at Every Start.
+#[derive(Clone, Debug)]
+pub struct Install {
+    pub name: String,
+    pub source: InstallSource,
+    pub enabled: bool,
+    pub origin: String,
+    pub settings: model::SettingValues,
+}
+
 struct Commands {
     mutations: mpsc::Sender<actor::Command>,
     queries: mpsc::Sender<actor::Command>,
 }
 
 /* === Enums === */
+
+/// Where an Installed Entry Runs From.
+#[derive(Clone, Debug)]
+pub enum InstallSource {
+    /// A Verified Bundle's Bytes, Unpacked Into the Manager Directory.
+    Bundle(Vec<u8>),
+    /// The gRPC URL of a Plugin Running Elsewhere.
+    Remote(String),
+}
 
 /* === Traits === */
 
@@ -106,6 +125,11 @@ impl Manager {
         self.call(move |reply| actor::Command::Activation(name.into(), reply)).await
     }
 
+    /// A Manager That Keeps Its Entries in Memory; the Application Installs Them at Every Start.
+    /// Add an Entry the Application Keeps, Such as a Bundle From Its Plugin Folder, and Start It.
+    pub async fn install(&self, install: Install) -> Result<host::PluginEntry, Error> {
+        self.call(move |reply| actor::Command::Install(Box::new(install), reply)).await
+    }
     pub fn new(storage: StorageManager, settings: PluginManagerSettings) -> Result<Self, Error> {
         settings.validate()?;
         Ok(Self {
@@ -366,7 +390,6 @@ mod tests {
             bundle: Default::default(),
             entries: capacity,
             create_receipts: capacity,
-            registry_bytes: NonZeroUsize::new(1024 * 1024).unwrap(),
             command_capacity: capacity,
             retained_cuts: capacity,
             watch_capacity: capacity,
@@ -383,6 +406,16 @@ mod tests {
             placement: Some(host::PluginPlacement {
                 kind: Some(host::plugin_placement::Kind::Remote(host::PluginRemote { url: "http://127.0.0.1:1".into() })),
             }),
+        }
+    }
+
+    fn reinstall(address: Option<String>, enabled: bool) -> Install {
+        Install {
+            name: "example".into(),
+            source: InstallSource::Remote(address.unwrap_or_else(|| "http://127.0.0.1:1".into())),
+            enabled,
+            origin: String::new(),
+            settings: Default::default(),
         }
     }
 
@@ -442,13 +475,15 @@ mod tests {
         let manager = Manager::new(disk.clone(), settings()).unwrap();
         let runtime = Arc::new(start(&disk, true, Some(manager.clone())).await);
         manager.start(&runtime).await.unwrap();
+        // The Application Installs the Entry Again; Its State Returns With Its Name.
+        manager.install(reinstall(Some(format!("http://{}", listener.address())), true)).await.unwrap();
         assert_eq!(observations.recv().await.unwrap(), 2);
         runtime.stop().await.unwrap();
         listener.close().await.unwrap();
     }
 
     #[tokio::test]
-    async fn plugin_entry_state_survives_restart_and_is_removed_with_entry() {
+    async fn plugin_entry_state_returns_with_its_entry_name_and_is_removed_with_entry() {
         let (data, recovery) = backends();
         let disk = storage(&data, &recovery);
         let manager = Manager::new(disk.clone(), settings()).unwrap();
@@ -470,6 +505,7 @@ mod tests {
         let manager = Manager::new(disk.clone(), settings()).unwrap();
         let runtime = Arc::new(start(&disk, true, Some(manager.clone())).await);
         manager.start(&runtime).await.unwrap();
+        manager.install(reinstall(None, false)).await.unwrap();
         let saved = manager.state_get("example".into()).await.unwrap();
         assert_eq!(saved.value, vec![7, 8]);
         assert_eq!(saved.revision, 1);

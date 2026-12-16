@@ -55,9 +55,9 @@ async fn peer_admission_uses_configured_chunk_plus_framing() {
     settings.transfer.chunk_bytes = Some(1024);
     let required = harmos_protocol::transfer::required_message_bytes(&settings.transfer).unwrap().get() as u64;
     let storage = StorageManager::with_catalog(
-        harmos_runtime::plugin::manager::catalog(),
+        harmos_runtime::storage::ObjectCatalog::new(),
         StorageBackends {
-            primary: Arc::new(Backend::with_catalog(harmos_runtime::plugin::manager::catalog(), history())),
+            primary: Arc::new(Backend::with_catalog(harmos_runtime::storage::ObjectCatalog::new(), history())),
             state: Arc::new(RecoveryBackend::new(history())),
         },
         settings,
