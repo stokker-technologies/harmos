@@ -183,20 +183,40 @@ impl Sources {
         Ok(data.into())
     }
 
-    /// The Bytes Added Since `cursor`, at Most `limit`; Truncation and Replacement Restart at Offset 0.
+    /// The Bytes Added Since `cursor`, at Most `limit`, as of `file` From the Caller's Latest Listing; Truncation and
+    /// Replacement Restart at Offset 0.
+    ///
+    /// A Poll Lists, Then Reads Each Listed File: a File Whose Listed Size Is Still the Cursor's Offset Costs No
+    /// Connection and No Read, and No File Is Inspected Again. Where the Transport Has No File Identity (FTP, SSH), a
+    /// Replacement Shows Once the File's Size Differs From the Cursor's Offset.
     pub async fn read_since(&self, plugin: &str, source: &Source, file: &SourceFile, cursor: Option<&Cursor>, limit: u64) -> Result<Chunk> {
         selected(source, file)?;
-        let (mut session, root) = self.open(plugin, source).await?;
-        let since = session.since(&join(&root, &file.path), cursor, limit).await?;
-        self.release(plugin, source, session);
-        Ok(match since {
-            Some((chunk, _)) => chunk,
-            None => Chunk {
+        if let Some(cursor) = cursor
+            && file.size == cursor.offset
+            && (file.identity.is_empty() || agree(&cursor.identity, &file.identity))
+        {
+            return Ok(Chunk {
                 data: Bytes::new(),
-                cursor: cursor.cloned().unwrap_or_default(),
-                change: Some(Change::Vanished),
+                cursor: cursor.clone(),
+                change: None,
+            });
+        }
+        let (mut session, root) = self.open(plugin, source).await?;
+        let path = join(&root, &file.path);
+        let chunk = match session.since(&path, file, cursor, limit).await {
+            Ok(chunk) => chunk,
+            // Only a Failed Read Asks Whether the File Is Still There.
+            Err(error) => match session.file(&path).await {
+                Ok(None) => Chunk {
+                    data: Bytes::new(),
+                    cursor: cursor.cloned().unwrap_or_default(),
+                    change: Some(Change::Vanished),
+                },
+                _ => return Err(error),
             },
-        })
+        };
+        self.release(plugin, source, session);
+        Ok(chunk)
     }
 
     /// Keep a Session That Completed Its Call for the Next Reader of the Same Server; a Failed One Is Dropped.
@@ -205,7 +225,9 @@ impl Sources {
         if let (Session::Ftp(session), Some(Location::Ftp(url))) = (session, source.location.as_ref())
             && let Ok(mut idle) = self.idle.lock()
         {
-            idle.entry(pool_key(plugin, url, source)).or_default().push(*session);
+            let mut session = *session;
+            session.finished();
+            idle.entry(pool_key(plugin, url, source)).or_default().push(session);
         }
         #[cfg(not(feature = "ftp"))]
         let _ = (plugin, source, session);
@@ -296,10 +318,9 @@ impl Session<'_> {
         }
     }
 
-    /// The One Change Detector: New Bytes Since `cursor` and the File's Size, or None When It Vanished.
-    async fn since(&mut self, path: &str, cursor: Option<&Cursor>, limit: u64) -> Result<Option<(Chunk, u64)>> {
-        let Some(current) = self.file(path).await? else { return Ok(None) };
-        let mut identity = current.identity;
+    /// The One Change Detector: New Bytes Since `cursor` in the Listed `current` File.
+    async fn since(&mut self, path: &str, current: &SourceFile, cursor: Option<&Cursor>, limit: u64) -> Result<Chunk> {
+        let mut identity = current.identity.clone();
         if identity.is_empty() {
             identity = self.read(path, 0, FINGERPRINT_BYTES.min(current.size)).await?;
         }
@@ -315,7 +336,7 @@ impl Session<'_> {
             identity,
             offset: offset + data.len() as u64,
         };
-        Ok(Some((Chunk { data: data.into(), cursor, change }, current.size)))
+        Ok(Chunk { data: data.into(), cursor, change })
     }
 
     async fn read(&mut self, path: &str, offset: u64, length: u64) -> Result<Vec<u8>> {
@@ -357,7 +378,10 @@ impl fmt::Debug for Credential {
 pub(crate) async fn follow_local(
     storage: &StorageManager, path: &str, cursor: Option<&Cursor>, limit: u64,
 ) -> Result<Option<(Chunk, u64)>> {
-    Session::Host(storage).since(path, cursor, limit).await
+    let mut session = Session::Host(storage);
+    let Some(current) = session.file(path).await? else { return Ok(None) };
+    let chunk = session.since(path, &current, cursor, limit).await?;
+    Ok(Some((chunk, current.size)))
 }
 
 /* === Private Functions === */

@@ -21,7 +21,7 @@
 use std::future::Future;
 use std::io;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 // Third Party Imports
 use suppaftp::list::{File, ListParser};
@@ -40,6 +40,8 @@ use crate::Result;
 
 /// The Longest One FTP Step May Take; a Stalled Server Then Fails the Call Instead of Holding Its Caller.
 const STEP_TIMEOUT: Duration = Duration::from_secs(10);
+/// A Session Used This Recently Is Reused Without Asking the Server Whether It Is Still Open.
+const FRESH: Duration = Duration::from_secs(5);
 
 /* === Macros === */
 
@@ -56,6 +58,8 @@ pub(super) struct Session {
     server: String,
     /// The Server Refused MLSD or MLST, So This Session Lists With LIST.
     legacy: bool,
+    /// When the Session Last Finished a Call; One Kept Briefly Is Reused Without a NOOP.
+    used: Instant,
 }
 
 struct Location {
@@ -91,6 +95,7 @@ impl Session {
             trust: trust.clone(),
             server,
             legacy: false,
+            used: Instant::now(),
         };
         session.stream().await?;
         Ok((session, root))
@@ -136,10 +141,15 @@ impl Session {
         &self.location.root
     }
 
-    /// Whether a Kept Session Still Answers; One the Server Closed While Idle Is Discarded.
+    /// Whether a Kept Session Still Answers; One Idle Past FRESH Is Checked With NOOP, and One the Server Closed Is Discarded.
     pub(super) async fn alive(&mut self) -> bool {
         let Some(stream) = self.stream.as_mut() else { return false };
-        bounded(stream.noop()).await.is_ok()
+        self.used.elapsed() < FRESH || bounded(stream.noop()).await.is_ok()
+    }
+
+    /// Mark a Finished Call, So the Next Reader Within FRESH Skips the NOOP.
+    pub(super) fn finished(&mut self) {
+        self.used = Instant::now();
     }
 
     async fn stream(&mut self) -> Result<&mut AsyncRustlsFtpStream> {
