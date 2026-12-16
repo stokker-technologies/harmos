@@ -228,6 +228,8 @@ class Context:
         self._retired: set[int] = set()
         self._cancelled = Event()
         self._reason = ""
+        self._running: asyncio.Task[None] | None = None
+        self._cooperative = False
         self._resources: dict[type, object] = {}
         self._instance: object | None = None
 
@@ -400,6 +402,8 @@ class Context:
         return now
 
     async def cancelled(self) -> str:
+        # A Handler That Awaits Cancellation Answers It Itself, So Cancel Leaves Its Task Running.
+        self._cooperative = True
         await self._cancelled.wait()
         return self._reason
 
@@ -442,6 +446,9 @@ class Context:
                 await self._output.put(InstanceInvokeResponse(child_cancel=ChildCancel(call=call)))
             if not complete.done():
                 complete.set_exception(self._cancel_failure())
+        # A Handler That Never Calls the Host Again Still Ends: Its Next Await Raises CancelledError.
+        if not self._cooperative and self._running is not None and self._running is not asyncio.current_task():
+            self._running.cancel()
 
     def _cancel_failure(self) -> OperationError:
         return OperationError(
