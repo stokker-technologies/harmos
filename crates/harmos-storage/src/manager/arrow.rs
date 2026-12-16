@@ -64,9 +64,11 @@ impl StorageManager {
         self.write_records_once(mutation, records).await
     }
 
+    /// Admit One Sample Batch. An Identified Append Stores a Replay Receipt With Its Rows; Ingestion That
+    /// Never Replays Across Restarts Passes None and Commits Only Its Rows.
     #[tracing::instrument(name = "storage.manager.arrow.append_sample_batch", level = "debug", skip_all)]
     pub async fn append_sample_batch(
-        &self, mutation: &MutationId, scope: Option<&Identifier>, batch: &DecodedBatch,
+        &self, mutation: Option<&MutationId>, scope: Option<&Identifier>, batch: &DecodedBatch,
     ) -> Result<StorageCursor> {
         if !self.capabilities().columnar_append {
             return Err(Error::InvalidInput {
@@ -84,7 +86,11 @@ impl StorageManager {
             schema
         };
         SampleAppend::validate(scope, batch, &schema)?;
-        let fingerprint = SampleAppend::fingerprint(scope, batch);
+        // Only an Identified Append Hashes Its Bytes for Replay.
+        let mutation = mutation.map(|id| Mutation {
+            id,
+            fingerprint: SampleAppend::fingerprint(scope, batch),
+        });
         let count = batch.data.as_record_batch().num_rows();
         let prototype = SampleAppend {
             first: self.position(0),
@@ -94,14 +100,14 @@ impl StorageManager {
             schema,
             header: OnceLock::new(),
         };
-        let bytes = prototype.retained_bytes().saturating_add(mutation.memory_size());
+        let bytes = prototype.retained_bytes().saturating_add(mutation.as_ref().map_or(0, |mutation| mutation.id.memory_size()));
         let sequence = self
-            .admit_mutation(Domain::Data, bytes, count, Some(Mutation { id: mutation, fingerprint }), true, |first| {
-                Ok(Operation::SampleColumns(Arc::new(SampleAppend {
+            .admit_mutation(Domain::Data, bytes, count, mutation, true, |first| {
+                Ok(Operation::SampleColumns(vec![Arc::new(SampleAppend {
                     first: self.position(first),
                     through: self.position(first + count as u64 - 1),
                     ..prototype
-                })))
+                })]))
             })
             .await?;
         Ok(self.position(sequence))

@@ -207,7 +207,8 @@ pub(super) enum Operation {
     Records(StorageBatch<StoredRecord>),
     ObjectGroup { schemas: StorageBatch<StorageSchema>, objects: StorageBatch<super::ObjectEntry>, bytes: usize },
     Stream(StorageBatch<StoredRow>),
-    SampleColumns(Arc<crate::writes::SampleAppend>),
+    // Admission Holds One Append; Group Commit Joins Contiguous Appends From Every Stream.
+    SampleColumns(Vec<Arc<crate::writes::SampleAppend>>),
     Recovery(StorageBatch<RecoveryEntry>),
     Snapshot(StorageBatch<RecoverySnapshot>),
 }

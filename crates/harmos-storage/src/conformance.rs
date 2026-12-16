@@ -384,9 +384,9 @@ pub async fn columnar_appends(storage: &StorageManager, scope: &Identifier, batc
         key: Identifier::new("conformance.sample.columns").expect("valid conformance identity"),
     };
     let before = storage.status().accepted;
-    let accepted = storage.append_sample_batch(&mutation, Some(scope), batch).await?;
+    let accepted = storage.append_sample_batch(Some(&mutation), Some(scope), batch).await?;
     if accepted.sequence != before.sequence + batch.data.as_record_batch().num_rows() as u64
-        || storage.append_sample_batch(&mutation, Some(scope), batch).await? != accepted
+        || storage.append_sample_batch(Some(&mutation), Some(scope), batch).await? != accepted
     {
         return Err(invalid("assign contiguous sample positions once and preserve replay's accepted frontier"));
     }
@@ -462,7 +462,7 @@ pub async fn columnar_appends(storage: &StorageManager, scope: &Identifier, batc
     }
     let mut changed = batch.clone();
     changed.data = ArrowBatch::try_new(batch.data.as_record_batch().slice(0, expected.len() - 1))?;
-    if storage.append_sample_batch(&mutation, Some(scope), &changed).await.is_ok() {
+    if storage.append_sample_batch(Some(&mutation), Some(scope), &changed).await.is_ok() {
         return Err(invalid("refuse changed sample batches under an existing mutation identity"));
     }
     Ok((mutation, accepted))
@@ -474,8 +474,10 @@ pub async fn columnar_pending(storage: &StorageManager, scope: &Identifier, batc
         window: storage.mutation_window()?.id,
         key: Identifier::new("conformance.sample.pending").expect("valid conformance identity"),
     };
-    let accepted = storage.append_sample_batch(&mutation, Some(scope), batch).await?;
-    if storage.mutation_durable(&mutation, &accepted)? || storage.append_sample_batch(&mutation, Some(scope), batch).await? != accepted {
+    let accepted = storage.append_sample_batch(Some(&mutation), Some(scope), batch).await?;
+    if storage.mutation_durable(&mutation, &accepted)?
+        || storage.append_sample_batch(Some(&mutation), Some(scope), batch).await? != accepted
+    {
         return Err(invalid("report acceptance without durable completion while the backend commit is gated"));
     }
     let status = storage.status();
@@ -492,7 +494,7 @@ pub async fn columnar_reopened(
     storage: &StorageManager, scope: &Identifier, batch: &DecodedBatch, mutation: &MutationId, accepted: &StorageCursor,
 ) -> Result<()> {
     let before = storage.status().accepted;
-    let replay = storage.append_sample_batch(mutation, Some(scope), batch).await?;
+    let replay = storage.append_sample_batch(Some(mutation), Some(scope), batch).await?;
     if &replay != accepted || storage.status().accepted != before || !storage.mutation_durable(mutation, accepted)? {
         return Err(invalid("restore the original durable sample receipt without admitting duplicate rows"));
     }
@@ -509,7 +511,7 @@ pub async fn columnar_admission_bounds(storage: &StorageManager, scope: &Identif
     if oversized.data.memory_size() <= storage.settings().request.max_pending_write_bytes.get() {
         return Err(invalid("supply a sample batch retaining more than max_pending_write_bytes"));
     }
-    if !matches!(storage.append_sample_batch(&mutation, Some(scope), oversized).await, Err(Error::ResourceExhausted { .. })) {
+    if !matches!(storage.append_sample_batch(Some(&mutation), Some(scope), oversized).await, Err(Error::ResourceExhausted { .. })) {
         return Err(invalid("refuse sample allocations exceeding the consumer's pending byte budget"));
     }
     let after = storage.status();
