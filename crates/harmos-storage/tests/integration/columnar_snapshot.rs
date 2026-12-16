@@ -461,7 +461,11 @@ async fn saved_windows_match_fallback_while_live_writes_and_cancellation_advance
 }
 
 fn sample_columns(schema: &StorageSchema, scope: &Identifier, count: usize) -> writes::DecodedBatch {
-    let stream = Identifier::new("columnar.samples").unwrap();
+    stream_columns(schema, scope, "columnar.samples", count)
+}
+
+fn stream_columns(schema: &StorageSchema, scope: &Identifier, stream: &str, count: usize) -> writes::DecodedBatch {
+    let stream = Identifier::new(stream).unwrap();
     let rows = (0..count)
         .map(|index| StoredRow {
             record: StoredRecord {
@@ -576,6 +580,49 @@ async fn columnar_append_acceptance_waits_for_atomic_durability_and_bounds_batch
     assert_eq!(second.sequence, accepted.sequence + 100);
     fixture.storage.flush().await.unwrap();
     assert!(fixture.storage.mutation_durable(&mutation, &accepted).unwrap());
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn columnar_appends_from_every_stream_share_one_group_commit() {
+    let (fixture, schema) = columnar_fixture(backend::storage_settings()).await;
+    let scope = Identifier::new("execution.columns").unwrap();
+    let window = fixture.storage.mutation_window().unwrap().id;
+    let mutation = |key: &str| MutationId {
+        window: window.clone(),
+        key: Identifier::new(key).unwrap(),
+    };
+    let commits = fixture.data.control.committed_bytes.lock().unwrap().len();
+    // Hold the Writer in Its First Commit While Other Streams Queue Behind It.
+    fixture.data.control.block_flush.store(true, Ordering::SeqCst);
+    let first = mutation("stream.0");
+    let accepted =
+        fixture.storage.append_sample_batch(&first, Some(&scope), &stream_columns(&schema, &scope, "stream.0", 10)).await.unwrap();
+    let flushing = tokio::spawn({
+        let storage = fixture.storage.clone();
+        async move { storage.flush().await }
+    });
+    fixture.data.control.flush_entered.notified().await;
+    let mut queued = Vec::new();
+    for index in 1..=3 {
+        let id = mutation(&format!("stream.{index}"));
+        let batch = stream_columns(&schema, &scope, &format!("stream.{index}"), 10);
+        let through = fixture.storage.append_sample_batch(&id, Some(&scope), &batch).await.unwrap();
+        queued.push((id, through));
+    }
+    fixture.data.control.block_flush.store(false, Ordering::SeqCst);
+    fixture.data.control.flush_release.notify_one();
+    flushing.await.unwrap().unwrap();
+    fixture.storage.flush().await.unwrap();
+    // The First Commit, Then One Group for All Three Queued Streams.
+    assert_eq!(fixture.data.control.committed_bytes.lock().unwrap().len(), commits + 2);
+    assert_eq!(fixture.data.control.write_sizes.lock().unwrap().last(), Some(&1));
+    assert!(fixture.storage.mutation_durable(&first, &accepted).unwrap());
+    for (id, through) in &queued {
+        assert!(fixture.storage.mutation_durable(id, through).unwrap());
+    }
+    assert_eq!(fixture.storage.get_saved_position(), queued.last().unwrap().1);
+    assert_eq!(fixture.data.rows.lock().unwrap().len(), 40);
     fixture.finish().await;
 }
 

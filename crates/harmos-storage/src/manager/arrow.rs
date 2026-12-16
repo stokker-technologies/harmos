@@ -97,11 +97,11 @@ impl StorageManager {
         let bytes = prototype.retained_bytes().saturating_add(mutation.memory_size());
         let sequence = self
             .admit_mutation(Domain::Data, bytes, count, Some(Mutation { id: mutation, fingerprint }), true, |first| {
-                Ok(Operation::SampleColumns(Arc::new(SampleAppend {
+                Ok(Operation::SampleColumns(vec![Arc::new(SampleAppend {
                     first: self.position(first),
                     through: self.position(first + count as u64 - 1),
                     ..prototype
-                })))
+                })]))
             })
             .await?;
         Ok(self.position(sequence))

@@ -238,12 +238,13 @@ pub trait StorageBackend: crate::StorageLayout + Any + Send + Sync + 'static {
     fn append_samples(&self, batch: StorageBatch<StoredRow>) -> StorageFuture<'_, StorageCursor>;
     fn append_file_references(&self, batch: StorageBatch<FileReference>) -> StorageFuture<'_, StorageCursor>;
 
-    /// Commit One Arrow Sample Batch and Its Mutation Receipt Atomically.
-    /// Admission Is Only Acceptance. This Future Succeeds Only After the Entire Batch
-    /// and Replay Receipt Are Durable; Its Cursor Covers `through` Without Gaps.
-    /// Replay the Same Mutation and Unchanged Batch to Observe the Original Completion.
-    /// Never Publish a Partial Batch or Acknowledge Merely Buffered Data as Durable.
-    fn append_sample_columns<'a>(&'a self, _append: &'a SampleAppend) -> StorageFuture<'a, MutationReceipt> {
+    /// Commit Contiguous Arrow Sample Appends and Their Mutation Receipts in One Atomic Transaction.
+    /// The Manager Groups Appends Queued Across Streams Into One Writer Turn, in Position Order.
+    /// Admission Is Only Acceptance. This Future Succeeds Only After Every Batch and Replay
+    /// Receipt Are Durable; Return One Receipt per Append, in Order, Covering the Last `through`.
+    /// Replay an Already Committed Mutation and Unchanged Batch to Observe Its Original Completion.
+    /// Never Publish a Partial Group or Acknowledge Merely Buffered Data as Durable.
+    fn append_sample_columns<'a>(&'a self, _appends: &'a [Arc<SampleAppend>]) -> StorageFuture<'a, Vec<MutationReceipt>> {
         unsupported("append sample columns; register a backend implementing atomic columnar appends")
     }
 
