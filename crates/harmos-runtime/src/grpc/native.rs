@@ -421,12 +421,14 @@ pub(crate) fn serve(authority: server::Authority, settings: GrpcServerSettings, 
                 Ok(codec) => codec.with_additional_memory(memory).with_preparation(preparation),
                 Err(error) => return error.into_http(),
             };
+            let endpoint = codec.reserve(endpoint);
             codec.server().streaming(endpoint, request).await
         } else if input {
             let codec = match Codec::<Raw, InputEnvelope<Vec<u8>, Vec<u8>>, Output>::new(settings.decode, settings.encode) {
                 Ok(codec) => codec.with_additional_memory(memory).with_preparation(preparation),
                 Err(error) => return error.into_http(),
             };
+            let endpoint = codec.reserve(endpoint);
             if output {
                 codec.server().streaming(endpoint, request).await
             } else {
@@ -437,6 +439,7 @@ pub(crate) fn serve(authority: server::Authority, settings: GrpcServerSettings, 
                 Ok(codec) => codec.with_additional_memory(memory).with_preparation(preparation),
                 Err(error) => return error.into_http(),
             };
+            let endpoint = codec.reserve(endpoint);
             if output { codec.server().server_streaming(endpoint, request).await } else { codec.server().unary(endpoint, request).await }
         }
     })
