@@ -40,6 +40,7 @@ from . import archive, policy, report
 CRITERION = report.BENCHMARKS / "criterion"
 # Micro Benchmarks Count Instructions Under Callgrind, So A Pull Request Compares Exactly Against The `dev` Baseline.
 GUNGRAUN = report.BENCHMARKS / "gungraun"
+MALLOC_TUNABLES = "glibc.malloc.mxfast=0"
 BASELINE = "dev"
 # System Benchmarks Live In The Root Benchmark Crate; Every Other Bench Target Is A Micro Benchmark.
 SYSTEM = Path("benches/Cargo.toml")
@@ -169,6 +170,9 @@ def _instructions(
         "--bench",
         "--save-summary=json",
         "--callgrind-args=--cache-sim=no",
+        # glibc consolidates fastbins whenever a large request finds them non-empty, and what
+        # the setup left in them varies run to run; without fastbins the counts repeat.
+        f"--envs=GLIBC_TUNABLES={MALLOC_TUNABLES}",
         f"--save-baseline={BASELINE}" if refresh else f"--baseline={BASELINE}",
         *extra,
     ]
