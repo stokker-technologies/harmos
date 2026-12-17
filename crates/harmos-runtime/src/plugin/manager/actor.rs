@@ -74,6 +74,8 @@ use harmos_storage::StorageManager;
 
 pub(super) const CAPACITY_ACTION: &str = "Watch Plugins: event exceeds response capacity; open a bounded selection";
 pub(super) const GAP_ACTION: &str = "Watch Plugins: event history expired; open a new snapshot";
+/// A Stopped Activation Whose Process May Still Run; Its Worker Stays Until the Process Is Gone.
+const UNREAPED: &str = "plugin_unreaped";
 
 /* === Macros === */
 
@@ -131,7 +133,7 @@ struct Worker {
     activation: Option<Activation>,
     stop: Option<oneshot::Sender<()>>,
     task: Option<JoinHandle<Result<(), Error>>>,
-    failure: Option<String>,
+    failure: Option<model::Failure>,
 }
 
 /* === Enums === */
@@ -912,7 +914,10 @@ impl Actor {
             }
             match attached.stop("Plugin Entry Activation Replaced").await {
                 Ok(()) => Ok(()),
-                Err(error) if terminal_failure && !matches!(error.as_ref(), grpc::Error::Reap(_)) => Ok(()),
+                Err(error) if matches!(error.as_ref(), grpc::Error::Reap(_)) => {
+                    Err(Error::new(UNREAPED, format!("Stop Plugin Activation: {error}"), "end the plugin's process, then retry the action"))
+                }
+                Err(_) if terminal_failure => Ok(()),
                 Err(error) => Err(problem("Stop Plugin Activation", error)),
             }
         });
@@ -934,8 +939,9 @@ impl Actor {
         if let Some(stop) = worker.stop.take() {
             let _ = stop.send(());
         }
+        // Only a Process That May Still Run Keeps the Worker; Every Other Failure Is Reported Once.
         if let Some(failure) = &worker.failure {
-            let error = problem("Stop Plugin Activation", failure);
+            let error = Error(Box::new(failure.clone()));
             self.workers.insert(name.to_owned(), worker);
             return Err(error);
         }
@@ -943,12 +949,13 @@ impl Actor {
             return Ok(());
         };
         let result = self.wait(task).await.and_then(|result| result);
-        if let Err(error) = result {
-            worker.failure = Some(error.to_string());
+        if let Err(error) = &result
+            && error.0.code == UNREAPED
+        {
+            worker.failure = Some((*error.0).clone());
             self.workers.insert(name.to_owned(), worker);
-            return Err(error);
         }
-        Ok(())
+        result
     }
 
     pub(super) async fn cleanup_failure(&mut self, name: &str, error: Error) -> Result<PluginEntry, Error> {

@@ -415,7 +415,9 @@ impl Process {
                 .map_err(|error| self.reap_failure(format!("{action}: terminate process {process}: {error}; retain its installation")))?;
         }
         clock.timeout_at(clock.now() + grace, self.exited()).await.map_err(|_| {
-            self.reap_failure(format!("{action}: process {process} outlived stop_grace after it was killed; retain its installation"))
+            self.reap_failure(format!(
+                "{action}: process {process} outlived its stop grace period after it was killed; retain its installation"
+            ))
         })??;
         Ok(())
     }
@@ -438,7 +440,7 @@ impl Process {
     }
 
     /// Describe the Process and Its Exit, Then Its Retained Standard-Error Tail.
-    fn diagnostics(&self, status: Option<ExitStatus>) -> String {
+    pub(super) fn diagnostics(&self, status: Option<ExitStatus>) -> String {
         let status = status.map_or_else(|| "unknown".to_owned(), |status| status.to_string());
         let mut diagnostics = format!("process {}; exit status {status}", self.description());
         let tail = self.output.tail.lock().expect("managed output lock is healthy");
