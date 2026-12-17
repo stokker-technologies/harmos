@@ -26,7 +26,7 @@ mod scoped;
 
 /* === Re-Exports === */
 
-pub use config::{GrpcPluginPolicy, GrpcPluginSettings, IntervalLag, PlacementSettings, StartupOutput};
+pub use config::{GrpcPluginPolicy, GrpcPluginSettings, IntervalLag, OutputTail, PlacementSettings};
 pub use harmos_protocol::model;
 pub use invoke::CallError;
 pub use launches::{HOST_ENDPOINT, LAUNCH_TOKEN, Launch, Launches};
@@ -237,8 +237,9 @@ pub enum Error {
     )]
     Exited { process: String, status: ExitStatus, diagnostics: String },
 
-    #[error("managed plugin exited with {0}")]
-    Exit(ExitStatus),
+    /// A Managed Process Ended After Announcing; `diagnostics` Holds Its Standard-Error Tail.
+    #[error("managed plugin exited with {status}")]
+    Exit { status: ExitStatus, diagnostics: String },
 
     #[error(transparent)]
     Io(#[from] std::io::Error),
@@ -249,10 +250,14 @@ pub enum Error {
 /* === Implementations === */
 
 impl Error {
-    /// Support Facts of a Failed Managed Startup: the Process, Its Exit Status and Its Standard-Error Tail.
+    /// Support Facts of a Failed or Exited Managed Process: the Process, Its Exit Status and Its Standard-Error Tail.
     pub fn diagnostics(&self) -> Option<&str> {
         match self {
-            Self::LoadDeadline { diagnostics, .. } | Self::Exited { diagnostics, .. } if !diagnostics.is_empty() => Some(diagnostics),
+            Self::LoadDeadline { diagnostics, .. } | Self::Exited { diagnostics, .. } | Self::Exit { diagnostics, .. }
+                if !diagnostics.is_empty() =>
+            {
+                Some(diagnostics)
+            }
             _ => None,
         }
     }
@@ -356,7 +361,7 @@ impl<A: Application> Runtime<A> {
         let launched = Launched::default();
         let process_participant = self.stop_participant();
         let launches = operations.registry.launches.clone();
-        let output = operations.registry.startup_output;
+        let output = operations.registry.output_tail;
         let stage = {
             let launched = launched.clone();
             let operations = operations.clone();
@@ -371,6 +376,7 @@ impl<A: Application> Runtime<A> {
                 let mut activation = connect(&clock, &address, 1, None, Some(process.digest), operations.transfer_message_bytes().get())
                     .await
                     .map_err(|error| unanswered(&address, error))?;
+                process.named(&activation.description.id);
                 activation.entry_name = Some(name);
                 activation.settings = crate::plugin::manager::settings::select(
                     activation.description.declarations.as_ref().expect("admitted description"),
@@ -391,19 +397,14 @@ impl<A: Application> Runtime<A> {
         // An Ended Load Has Released the Process, Whether It Finished, Missed Its Deadline or Was Cancelled.
         let mut process = launched.close().await;
         match result {
-            Ok((address, activation, admission, publications)) => {
-                if let Some(process) = &process {
-                    process.settled();
-                }
-                Ok(PreparedPlugin {
-                    participant,
-                    process,
-                    address,
-                    activation,
-                    admission,
-                    publications,
-                })
-            }
+            Ok((address, activation, admission, publications)) => Ok(PreparedPlugin {
+                participant,
+                process,
+                address,
+                activation,
+                admission,
+                publications,
+            }),
             Err(error) => match &mut process {
                 Some(process) => Err(process.fail(clock, settings.stop_grace, "Stop Failed Replacement Startup", error).await?),
                 None => Err(error),
@@ -584,7 +585,7 @@ impl Attached {
         let launched = Launched::default();
         let admitted = Arc::new(Mutex::new(None));
         let launches = operations.registry.launches.clone();
-        let output = operations.registry.startup_output;
+        let output = operations.registry.output_tail;
         let owner = plugin.clone();
         let setup = {
             let launched = launched.clone();
@@ -615,6 +616,9 @@ impl Attached {
                 )
                 .await
                 .map_err(|error| if process.is_some() { unanswered(&address, error) } else { error })?;
+                if let Some(process) = &process {
+                    process.named(&activation.description.id);
+                }
                 let values = entry.as_ref().and_then(|entry| {
                     activation.entry_name = Some(entry.name.clone());
                     entry.values.clone()
@@ -684,9 +688,6 @@ impl Attached {
                 };
             }
         };
-        if let Some(process) = &process {
-            process.settled();
-        }
         let connected = ConnectedPlugin {
             process,
             address,
@@ -985,8 +986,11 @@ async fn supervise<A: Application>(session: Session<A>, status: &watch::Sender<S
                             }
                         }
                         match exit {
-                            Ok(exit) if exit.success() => Ok(()),
-                            Ok(exit) => Err(Error::Exit(exit)),
+                            Ok(status) if status.success() => Ok(()),
+                            Ok(status) => {
+                                let diagnostics = teardown.wait(process.exit_diagnostics(&clock, settings.stop_grace, status)).await;
+                                Err(Error::Exit { status, diagnostics })
+                            }
                             Err(error) => Err(error),
                         }
                     }
@@ -998,7 +1002,13 @@ async fn supervise<A: Application>(session: Session<A>, status: &watch::Sender<S
                     exit => settled.and(finalized).and(stopped).and(exit).map_err(Arc::new),
                 };
             }
-            Ending::Exit(result) => return Err(Arc::new(result.map_or_else(|error| error, Error::Exit))),
+            Ending::Exit(Err(error)) => return Err(Arc::new(error)),
+            Ending::Exit(Ok(status)) => {
+                tracing::warn!(target: "harmos::plugin", plugin = %activation.description.id, %status, "managed plugin process exited while running");
+                let process = process.as_mut().expect("only a managed process exits");
+                let diagnostics = teardown.wait(process.exit_diagnostics(&clock, settings.stop_grace, status)).await;
+                return Err(Arc::new(Error::Exit { status, diagnostics }));
+            }
             Ending::Disconnect => {}
         }
         if let Some(process) = &mut process {

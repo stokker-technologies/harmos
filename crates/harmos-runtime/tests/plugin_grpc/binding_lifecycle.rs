@@ -346,6 +346,40 @@ async fn closing_against_a_plugin_that_ignores_half_close_is_bounded_by_stop_gra
 }
 
 #[tokio::test]
+async fn a_running_plugin_that_exits_reports_its_standard_error_tail() {
+    // A Managed Process Fronting an In-Process Plugin Writes to Standard Error, Then Exits, Once Running.
+    let host = HostFixture::new().await;
+    let remote = device().await;
+    let control = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let placement = Placement::Managed(Managed {
+        executable: support::binary("harmos-managed-stub-fixture"),
+        directory: None,
+        arguments: vec![
+            control.local_addr().unwrap().to_string().into(),
+            remote.address.trim_start_matches("http://").into(),
+            "crash".into(),
+        ],
+        environment: Default::default(),
+    });
+    let (attached, accepted) = tokio::join!(host.runtime.attach_grpc(placement, settings()), control.accept());
+    let attached = attached.unwrap();
+    let mut status = attached.status();
+    drop(accepted.unwrap());
+    support::offline(&mut status).await;
+
+    // The Exit Carries Its Status and the Lines the Process Wrote Last, Long After Its Startup Settled.
+    let error = attached.stop("Already Exited").await.unwrap_err();
+    let Error::Exit { status, diagnostics } = error.as_ref() else { panic!("Report the Exit: {error}") };
+    assert_eq!(status.code(), Some(9));
+    assert_eq!(
+        diagnostics.lines().filter(|line| line.starts_with("crash line")).collect::<Vec<_>>(),
+        ["crash line 1", "crash line 2", "crash line 3"]
+    );
+    assert_eq!(error.diagnostics(), Some(diagnostics.as_str()));
+    host.runtime.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn plugin_exit_settles_its_live_binding_before_reporting() {
     // A Managed Process Fronts an In-Process Plugin, So Its Exit Leaves the Connection Open.
     let host = HostFixture::new().await;
@@ -388,7 +422,7 @@ async fn plugin_exit_settles_its_live_binding_before_reporting() {
     offline.await;
     assert!(matches!(closing.await.unwrap_err().as_ref(), Error::Transport(_)), "Report the Lost Connection");
     assert_eq!(rows(&host, "unit/exit"), 1, "Deliver Exactly the Accepted Scoped Sample");
-    assert!(matches!(attached.stop("Already Exited").await.unwrap_err().as_ref(), Error::Exit(_)));
+    assert!(matches!(attached.stop("Already Exited").await.unwrap_err().as_ref(), Error::Exit { .. }));
     assert!(!support::running(process), "Reap the Exited Process");
     assert!(
         host.runtime

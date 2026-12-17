@@ -45,7 +45,7 @@ use tokio::{
 };
 
 // Local Imports
-use super::{Error, Launch, Launches, StartupOutput};
+use super::{Error, Launch, Launches, OutputTail};
 use crate::{clock::Clock, runtime::StopParticipant};
 use spawner::Spawner;
 #[cfg(unix)]
@@ -112,16 +112,24 @@ pub(super) struct Process {
 /// Drains Both Output Pipes for the Child's Whole Life So Neither Can Block It.
 struct Output {
     drains: Vec<JoinHandle<()>>,
-    tail: Arc<Mutex<Option<Tail>>>,
+    tail: Arc<Mutex<Tail>>,
+    plugin: Arc<Mutex<Arc<str>>>,
     errors: watch::Receiver<bool>,
 }
 
-/// The Bounded Standard-Error Tail Kept Until Activation Settles.
+/// The Bounded Standard-Error Tail Kept for the Child's Whole Life, So an Exit Reports Its Last Words.
 struct Tail {
     lines: VecDeque<String>,
     bytes: usize,
     dropped: bool,
-    bound: StartupOutput,
+    bound: OutputTail,
+}
+
+/// Where One Pipe's Lines Come From.
+struct Source {
+    stream: Stream,
+    process: String,
+    plugin: Arc<Mutex<Arc<str>>>,
 }
 
 /* === Enums === */
@@ -179,7 +187,7 @@ impl Managed {
     /// Start the Program and Await Its Listener Announcement Within `load`; an Earlier Exit Fails With Its Diagnostics.
     ///
     /// `owner` names the plugin in errors and the launch credential; `grace` bounds reaping a start that failed.
-    pub async fn start(&self, owner: &str, output: StartupOutput, load: Duration, grace: Duration) -> Result<Started, Error> {
+    pub async fn start(&self, owner: &str, output: OutputTail, load: Duration, grace: Duration) -> Result<Started, Error> {
         let clock = Clock::default();
         let launches = Launches::new();
         let launched = Launched::default();
@@ -199,13 +207,10 @@ impl Managed {
             });
         launches.shutdown().await;
         match (started, launched.close().await) {
-            (Ok(address), Some(process)) => {
-                process.settled();
-                Ok(Started {
-                    process,
-                    endpoint: format!("http://{address}"),
-                })
-            }
+            (Ok(address), Some(process)) => Ok(Started {
+                process,
+                endpoint: format!("http://{address}"),
+            }),
             (Ok(_), None) => Err(Error::Invalid(format!("Start Plugin {owner}: the launch was interrupted; start the plugin again"))),
             (Err(error), Some(mut process)) => Err(process.fail(&clock, grace, "Stop Failed Plugin Start", error).await?),
             (Err(error), None) => Err(error),
@@ -277,7 +282,7 @@ impl Process {
     /// The returned [`Launch`] belongs inside the load's work, so the load's end revokes it; the
     /// process stays in `launched`, whose owner settles it however the work ends.
     pub(super) async fn spawn<'a>(
-        placement: &Managed, participant: Option<StopParticipant>, launches: &Launches, output: StartupOutput, owner: &str,
+        placement: &Managed, participant: Option<StopParticipant>, launches: &Launches, output: OutputTail, owner: &str,
         launched: &'a Launched,
     ) -> Result<(MappedMutexGuard<'a, Self>, Launch), Error> {
         let bytes = tokio::fs::read(&placement.executable)
@@ -306,20 +311,23 @@ impl Process {
         let executable = placement.executable.clone();
         let slot = launched.clone();
         SPAWNER
-            .spawn(command, move |command| slot.fork(|| Self::own(command, executable, participant, digest, output)))
+            .spawn(command, {
+                let owner = owner.to_owned();
+                move |command| slot.fork(|| Self::own(command, executable, &owner, participant, digest, output))
+            })
             .await
             .map_err(|error| Error::Invalid(format!("Start Managed Plugin: spawn {}: {error}", placement.executable.display())))?;
         Ok((launched.held().await?, launch))
     }
 
-    /// Start `command` and Own the Child, Its Process Tree and Its Output.
+    /// Start `command` and Own the Child, Its Process Tree and Its Output, Which Names `owner` Until [`Self::named`].
     fn own(
-        mut command: Command, executable: PathBuf, participant: Option<StopParticipant>, digest: [u8; 32], output: StartupOutput,
+        mut command: Command, executable: PathBuf, owner: &str, participant: Option<StopParticipant>, digest: [u8; 32], output: OutputTail,
     ) -> std::io::Result<Self> {
         let mut child = command.spawn()?;
         let tree = Tree::own(&child)?;
         let id = child.id();
-        let output = Output::drain(&mut child, &description(&executable, id), output);
+        let output = Output::drain(&mut child, &description(&executable, id), owner, output);
         Ok(Self {
             child: Some(child),
             id,
@@ -357,16 +365,21 @@ impl Process {
         }
     }
 
-    /// Activation Settled: Stop Retaining the Standard-Error Tail; Both Pipes Keep Draining.
-    pub(super) fn settled(&self) {
-        self.output.tail.lock().expect("managed output lock is healthy").take();
+    /// The Plugin Described Itself: Its Forwarded Output Names Its Plugin Identifier From Now On.
+    pub(super) fn named(&self, plugin: &str) {
+        *self.output.plugin.lock().expect("managed output lock is healthy") = plugin.into();
+    }
+
+    /// Describe an Exit the Host Did Not Ask For, Once Standard Error Has Drained or `grace` Has Passed.
+    pub(super) async fn exit_diagnostics(&mut self, clock: &Clock, grace: Duration, status: ExitStatus) -> String {
+        let _ = clock.timeout(grace, self.output.closed()).await;
+        self.diagnostics(Some(status))
     }
 
     /// Terminate a Child Whose Startup Failed; a Missed Deadline Gains Its Exit Status and Output Tail.
     pub(super) async fn fail(&mut self, clock: &Clock, grace: Duration, action: &str, error: Error) -> Result<Error, Error> {
         self.terminate(clock, grace, action).await?;
         let Error::LoadDeadline { plugin, timeout, configured_by, .. } = error else {
-            self.settled();
             return Ok(error);
         };
         let _ = clock.timeout(grace, self.output.closed()).await;
@@ -424,16 +437,17 @@ impl Process {
         description(&self.executable, self.id)
     }
 
-    /// Describe the Process and Its Exit, Then Release the Retained Standard-Error Tail Into the Text.
+    /// Describe the Process and Its Exit, Then Its Retained Standard-Error Tail.
     fn diagnostics(&self, status: Option<ExitStatus>) -> String {
         let status = status.map_or_else(|| "unknown".to_owned(), |status| status.to_string());
         let mut diagnostics = format!("process {}; exit status {status}", self.description());
-        if let Some(tail) = self.output.tail.lock().expect("managed output lock is healthy").take() {
+        let tail = self.output.tail.lock().expect("managed output lock is healthy");
+        if !tail.lines.is_empty() {
             let omitted = if tail.dropped { ", earlier output omitted" } else { "" };
             diagnostics.push_str(&format!("; standard error tail ({} lines{omitted}):", tail.lines.len()));
-            for line in tail.lines {
+            for line in &tail.lines {
                 diagnostics.push('\n');
-                diagnostics.push_str(&line);
+                diagnostics.push_str(line);
             }
         }
         diagnostics
@@ -503,25 +517,35 @@ impl Drop for Process {
 }
 
 impl Output {
-    /// Take Both Pipes of `child` and Drain Them Until End of File.
-    fn drain(child: &mut Child, process: &str, bound: StartupOutput) -> Self {
-        let tail = Arc::new(Mutex::new(Some(Tail {
+    /// Take Both Pipes of `child` and Drain Them Until End of File, Naming `plugin` on Every Line.
+    fn drain(child: &mut Child, process: &str, plugin: &str, bound: OutputTail) -> Self {
+        let tail = Arc::new(Mutex::new(Tail {
             lines: VecDeque::new(),
             bytes: 0,
             dropped: false,
             bound,
-        })));
+        }));
+        let plugin = Arc::new(Mutex::new(Arc::from(plugin)));
         let (closed, errors) = watch::channel(false);
         let mut drains = Vec::new();
         if let Some(stdout) = child.stdout.take() {
-            drains.push(tokio::spawn(forward(stdout, Stream::Output, process.to_owned(), None, bound.bytes.get())));
+            let source = Source {
+                stream: Stream::Output,
+                process: process.to_owned(),
+                plugin: plugin.clone(),
+            };
+            drains.push(tokio::spawn(forward(stdout, source, None, bound.bytes.get())));
         }
         match child.stderr.take() {
             Some(stderr) => {
                 let tail = tail.clone();
-                let process = process.to_owned();
+                let source = Source {
+                    stream: Stream::Errors,
+                    process: process.to_owned(),
+                    plugin: plugin.clone(),
+                };
                 drains.push(tokio::spawn(async move {
-                    forward(stderr, Stream::Errors, process, Some(tail), bound.bytes.get()).await;
+                    forward(stderr, source, Some(tail), bound.bytes.get()).await;
                     closed.send_replace(true);
                 }));
             }
@@ -529,7 +553,7 @@ impl Output {
                 closed.send_replace(true);
             }
         }
-        Self { drains, tail, errors }
+        Self { drains, tail, plugin, errors }
     }
 
     async fn closed(&mut self) {
@@ -561,22 +585,21 @@ fn description(executable: &Path, id: Option<u32>) -> String {
     }
 }
 
-/// Forward Each Line of One Pipe to the Host Log at Debug; Standard Error Also Fills the Tail While Retained.
+/// Forward Each Line of One Pipe to the Host Log at Info, Naming the Plugin; Standard Error Also Fills the Tail.
 ///
+/// Plugins write their own diagnostics and logging to these pipes, so the host's default level keeps them.
 /// A line longer than `line_bytes` is cut there, so a child writing without newlines cannot grow host memory.
-async fn forward(
-    mut pipe: impl AsyncRead + Unpin, stream: Stream, process: String, tail: Option<Arc<Mutex<Option<Tail>>>>, line_bytes: usize,
-) {
+async fn forward(mut pipe: impl AsyncRead + Unpin, source: Source, tail: Option<Arc<Mutex<Tail>>>, line_bytes: usize) {
+    let Source { stream, process, plugin } = source;
     let emit = |line: &[u8]| {
         let text = String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(line)).into_owned();
+        let plugin = plugin.lock().expect("managed output lock is healthy").clone();
         match stream {
-            Stream::Output => tracing::debug!(target: "harmos::plugin::stdout", %process, "{text}"),
-            Stream::Errors => tracing::debug!(target: "harmos::plugin::stderr", %process, "{text}"),
+            Stream::Output => tracing::info!(target: "harmos::plugin::stdout", plugin = %plugin, %process, "{text}"),
+            Stream::Errors => tracing::info!(target: "harmos::plugin::stderr", plugin = %plugin, %process, "{text}"),
         }
-        if let Some(tail) = &tail
-            && let Some(tail) = tail.lock().expect("managed output lock is healthy").as_mut()
-        {
-            tail.push(text);
+        if let Some(tail) = &tail {
+            tail.lock().expect("managed output lock is healthy").push(text);
         }
     };
     let mut buffer = vec![0; READ_BYTES];
@@ -627,7 +650,7 @@ mod tests {
 
     use tokio::{runtime::Handle, sync::oneshot};
 
-    use super::{Launched, Process, StartupOutput, Tail, command, path_program};
+    use super::{Launched, OutputTail, Process, Tail, command, path_program};
     use crate::clock::Clock;
 
     #[tokio::test]
@@ -646,11 +669,11 @@ mod tests {
                 let program = if cfg!(windows) { "cmd" } else { "cat" };
                 let mut command = command(Path::new(program));
                 command.current_dir(directory).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-                let output = StartupOutput {
+                let output = OutputTail {
                     lines: NonZeroUsize::new(8).unwrap(),
                     bytes: NonZeroUsize::new(1024).unwrap(),
                 };
-                Process::own(command, program.into(), None, [0; 32], output)
+                Process::own(command, program.into(), "interrupted", None, [0; 32], output)
             })
         });
         forked.await.unwrap();
@@ -693,7 +716,7 @@ mod tests {
             lines: Default::default(),
             bytes: 0,
             dropped: false,
-            bound: StartupOutput {
+            bound: OutputTail {
                 lines: NonZeroUsize::new(3).unwrap(),
                 bytes: NonZeroUsize::new(11).unwrap(),
             },
