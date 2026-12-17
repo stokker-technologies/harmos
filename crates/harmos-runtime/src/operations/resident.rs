@@ -567,7 +567,7 @@ impl Registry {
                 entry.snapshot.leases = entry.leases.len();
                 let instance = entry.snapshot.instance;
                 let lease = Lease::new(entry.running.clone(), demand, registration.generation);
-                self.track(instance, entry.running.settlement.lifecycle(), holder);
+                self.track(instance, entry.running.settlement.lifecycle(), holder, entry.internal);
                 self.shared.publish(&state);
                 return Ok(Acquisition::Lease(lease));
             }
@@ -620,7 +620,7 @@ impl Registry {
             stopping: false,
         };
         let lease = Lease::new(running, demand, registration.generation);
-        self.track(instance, &lifecycle, holder);
+        self.track(instance, &lifecycle, holder, registration.internal);
         let retired = state.instances.insert(key, entry);
         self.shared.publish(&state);
         drop(state);
@@ -628,9 +628,9 @@ impl Registry {
         Ok(Acquisition::Lease(lease))
     }
 
-    fn track(&self, id: OperationInstanceId, lifecycle: &Arc<Instance>, holder: &Identity) {
+    fn track(&self, id: OperationInstanceId, lifecycle: &Arc<Instance>, holder: &Identity, internal: bool) {
         if let Some(index) = self.shared.index.upgrade() {
-            index.track_resident(id, lifecycle, holder.clone());
+            index.track_resident(id, lifecycle, holder.clone(), internal);
         }
     }
 
