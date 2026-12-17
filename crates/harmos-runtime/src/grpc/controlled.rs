@@ -245,17 +245,12 @@ where
             Ok(codec) => codec.with_preparation(authority.preparation()),
             Err(error) => return error.into_http(),
         };
-        codec
-            .server()
-            .streaming(
-                Endpoint::<O> {
-                    authority,
-                    settings,
-                    operation: PhantomData,
-                },
-                request,
-            )
-            .await
+        let endpoint = codec.reserve(Endpoint::<O> {
+            authority,
+            settings,
+            operation: PhantomData,
+        });
+        codec.server().streaming(endpoint, request).await
     })
 }
 

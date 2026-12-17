@@ -46,7 +46,10 @@ impl Manager {
             resident: crate::operations::resident::Registry::new(&instances, reserved, identity),
             context: Arc::new(std::sync::OnceLock::from(crate::operations::CallContext::default())),
             instances,
-            preparation: settings.preparation_bytes.map(|bytes| Arc::new(Semaphore::new(bytes.get()))),
+            preparation: settings.preparation_bytes.map(|bytes| super::Budget {
+                bytes: Arc::new(Semaphore::new(bytes.get())),
+                total: bytes.get(),
+            }),
             lanes: Arc::new(Lanes::default()),
             registry: Arc::new(Registry {
                 plugin_calls: OnceLock::new(),
@@ -172,6 +175,7 @@ impl Manager {
                 field: "operation preparation bytes",
                 reason: "encoded preparation requires an explicit preparation budget",
             })?
+            .bytes
             .clone()
             .try_acquire_many_owned(count)
             .map_err(|_| Error::ResourceExhausted { resource: "operation preparation bytes" })
