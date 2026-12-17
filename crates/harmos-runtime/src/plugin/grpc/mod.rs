@@ -198,7 +198,7 @@ pub enum Error {
     #[error("plugin {0} exceeded its host-clock budget")]
     Timeout(&'static str),
 
-    #[error("{action}: the plugin did not settle within PlacementSettings.stop_grace; its remaining work was cancelled")]
+    #[error("{action}: the plugin did not finish within its stop grace period, so its remaining work was cancelled")]
     Deadline { action: &'static str },
 
     #[error(
@@ -975,8 +975,16 @@ async fn supervise<A: Application>(session: Session<A>, status: &watch::Sender<S
                         tracing::debug!(plugin = %activation.description.id, ?process_id, "waiting for managed plugin child exit and reap");
                         let exit = teardown.wait(process.stop(&clock, deadline, settings.stop_grace, "Stop Managed Plugin")).await;
                         match &exit {
-                            Err(error @ Error::Deadline { .. }) => {
-                                tracing::warn!(plugin = %activation.description.id, ?process_id, outcome = "deadline", %error, "managed plugin child exit and reap wait gave up at stop_grace");
+                            // The Child Was Killed and Reaped: Stop Completed, and the Plugin's Own Output Says Why It Lingered.
+                            Err(Error::Deadline { .. }) => {
+                                tracing::warn!(
+                                    target: "harmos::plugin",
+                                    plugin = %activation.description.id,
+                                    ?process_id,
+                                    grace = ?settings.stop_grace,
+                                    diagnostics = %process.diagnostics(None),
+                                    "managed plugin did not exit within its stop grace after Stop, so its process was ended; make its shutdown return promptly"
+                                );
                             }
                             Err(error @ Error::Reap(_)) => {
                                 tracing::warn!(plugin = %activation.description.id, ?process_id, outcome = "failed", %error, "managed plugin child exit and reap wait gave up");
@@ -987,6 +995,7 @@ async fn supervise<A: Application>(session: Session<A>, status: &watch::Sender<S
                         }
                         match exit {
                             Ok(status) if status.success() => Ok(()),
+                            Err(Error::Deadline { .. }) => Ok(()),
                             Ok(status) => {
                                 let diagnostics = teardown.wait(process.exit_diagnostics(&clock, settings.stop_grace, status)).await;
                                 Err(Error::Exit { status, diagnostics })
@@ -995,6 +1004,11 @@ async fn supervise<A: Application>(session: Session<A>, status: &watch::Sender<S
                         }
                     }
                     None => Ok(()),
+                };
+                // A Managed Child That Missed Its Stop Reply Was Still Ended and Reaped, Which Completes the Stop.
+                let stopped = match stopped {
+                    Err(Error::Timeout(_)) if process.is_some() && exit.is_ok() => Ok(()),
+                    stopped => stopped,
                 };
                 // A Reap Failure Wins So the Owner Retains the Installation.
                 return match exit {
