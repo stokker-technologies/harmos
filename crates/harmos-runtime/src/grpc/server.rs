@@ -25,7 +25,6 @@ use bytes::Bytes;
 use futures_core::Stream;
 use futures_util::StreamExt;
 use prost::Message;
-use tokio::sync::Semaphore;
 use tonic::{
     Code, Request, Response, Status, Streaming,
     body::Body,
@@ -100,7 +99,7 @@ impl Authority {
         Self::TrustedHost(operations.execution())
     }
 
-    pub(super) fn preparation(&self) -> Option<Arc<Semaphore>> {
+    pub(super) fn preparation(&self) -> Option<crate::operations::Budget> {
         match self {
             Self::TrustedHost(operations) => operations.preparation.clone(),
             Self::Binding(binding) => binding.operations.preparation.clone(),
@@ -276,6 +275,7 @@ where
             settings,
             operation: PhantomData,
         };
+        let call = codec.reserve(call);
         codec.server().unary(call, request).await
     })
 }
@@ -300,6 +300,7 @@ where
             settings,
             operation: PhantomData,
         };
+        let call = codec.reserve(call);
         codec.server().server_streaming(call, request).await
     })
 }
@@ -327,6 +328,7 @@ where
             settings,
             operation: PhantomData,
         };
+        let call = codec.reserve(call);
         codec.server().client_streaming(call, request).await
     })
 }
@@ -355,6 +357,7 @@ where
             settings,
             operation: PhantomData,
         };
+        let call = codec.reserve(call);
         codec.server().streaming(call, request).await
     })
 }

@@ -79,9 +79,16 @@ pub struct Manager {
     pub(super) schema_settings: Arc<crate::config::SchemaSettings>,
     pub(super) instances: Arc<Instances>,
     pub(super) lanes: Arc<Lanes>,
-    pub(crate) preparation: Option<Arc<Semaphore>>,
+    pub(crate) preparation: Option<Budget>,
     pub(super) context: Arc<std::sync::OnceLock<super::CallContext>>,
     pub(crate) resident: super::resident::Registry,
+}
+
+/// The Operation Preparation Byte Budget and the Total It Started With.
+#[derive(Clone)]
+pub(crate) struct Budget {
+    pub(crate) bytes: Arc<Semaphore>,
+    pub(crate) total: usize,
 }
 
 #[cfg(feature = "plugin-guest")]
@@ -91,7 +98,7 @@ pub(crate) struct WeakOperationManager {
     registry: std::sync::Weak<Registry>,
     instances: std::sync::Weak<Instances>,
     lanes: std::sync::Weak<Lanes>,
-    preparation: Option<std::sync::Weak<Semaphore>>,
+    preparation: Option<(std::sync::Weak<Semaphore>, usize)>,
     context: std::sync::Weak<std::sync::OnceLock<super::CallContext>>,
     resident: super::resident::WeakRegistry,
 }
@@ -262,7 +269,7 @@ impl WeakOperationManager {
             instances: self.instances.upgrade()?,
             lanes: self.lanes.upgrade()?,
             preparation: match &self.preparation {
-                Some(budget) => Some(budget.upgrade()?),
+                Some((bytes, total)) => Some(Budget { bytes: bytes.upgrade()?, total: *total }),
                 None => None,
             },
             context: self.context.upgrade()?,
@@ -279,7 +286,7 @@ impl Manager {
             registry: Arc::downgrade(&self.registry),
             instances: Arc::downgrade(&self.instances),
             lanes: Arc::downgrade(&self.lanes),
-            preparation: self.preparation.as_ref().map(Arc::downgrade),
+            preparation: self.preparation.as_ref().map(|budget| (Arc::downgrade(&budget.bytes), budget.total)),
             context: Arc::downgrade(&self.context),
             resident: self.resident.downgrade(),
         }
