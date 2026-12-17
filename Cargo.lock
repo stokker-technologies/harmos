@@ -1697,7 +1697,7 @@ dependencies = [
 
 [[package]]
 name = "harmos"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "bytes",
  "futures-core",
@@ -1724,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-benches"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "criterion",
  "futures-core",
@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-cli"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "clap",
  "prost",
@@ -1763,7 +1763,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-conformance"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "futures-core",
  "futures-util",
@@ -1785,7 +1785,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-domain"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "harmos-operations",
  "harmos-packaging",
@@ -1805,7 +1805,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-operations"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "arrow-array",
  "futures-core",
@@ -1832,7 +1832,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-packaging"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "harmos-domain",
  "harmos-operations",
@@ -1860,7 +1860,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-protocol"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "globset",
  "prost",
@@ -1883,7 +1883,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-query"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -1907,7 +1907,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-runtime"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "arrow-array",
  "arrow-ipc",
@@ -1962,7 +1962,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-sdk-derive"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -1975,7 +1975,7 @@ dependencies = [
 
 [[package]]
 name = "harmos-storage"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "arrow-array",
  "arrow-data",
@@ -3753,7 +3753,7 @@ dependencies = [
 
 [[package]]
 name = "schematic-domain"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "harmos-domain",
  "schematic-protocol",
@@ -3763,7 +3763,7 @@ dependencies = [
 
 [[package]]
 name = "schematic-operations"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "harmos-operations",
  "harmos-protocol",
@@ -3775,7 +3775,7 @@ dependencies = [
 
 [[package]]
 name = "schematic-protocol"
-version = "0.1.37"
+version = "0.1.38"
 dependencies = [
  "harmos-protocol",
  "prost",
