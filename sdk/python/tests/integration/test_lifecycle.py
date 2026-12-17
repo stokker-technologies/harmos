@@ -15,6 +15,8 @@
 import asyncio
 import io
 import os
+import sys
+from asyncio.subprocess import PIPE
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
@@ -23,6 +25,7 @@ import grpc
 from google.protobuf.empty_pb2 import Empty
 from google.protobuf.timestamp_pb2 import Timestamp
 from grpc.aio import EOF
+from harmos_tools.process import spawn_flags
 
 from harmos import CLASSIFICATION_REFUSED, VISIBILITY_PUBLIC, model
 from harmos._generated.proto.host.v1.time_pb2 import TimeGetResponse
@@ -78,7 +81,12 @@ class Lifecycle(IsolatedAsyncioTestCase):
         self.addAsyncCleanup(launches.stop)
         stdout, stderr = io.StringIO(), io.StringIO()
         plugin = Plugin(id="plain", version="1.0.0", register=lambda ctx: ctx.register(Catalog(object())))
-        with patch.dict(os.environ, launches.environment({})), patch("sys.stdout", stdout), patch("sys.stderr", stderr):
+        with (
+            patch.dict(os.environ, launches.environment({})),
+            patch("sys.stdout", stdout),
+            patch("sys.stderr", stderr),
+            patch("harmos._authoring._end_after_stop") as ending,
+        ):
             serving = asyncio.create_task(plugin.run())
             announce = await launches.announces.get()
             self.assertEqual(announce.token, bootstrap.TOKEN)
@@ -91,6 +99,50 @@ class Lifecycle(IsolatedAsyncioTestCase):
             await serving
         self.assertEqual((stdout.getvalue(), stderr.getvalue()), ("", ""))
         self.assertTrue(launches.announces.empty())
+        ending.assert_called_once()
+
+    async def test_a_stopped_managed_plugin_exits_despite_lingering_work(self) -> None:
+        # A Launched Plugin Leaves a Blocking Thread and a Task That Ignores Cancellation Behind.
+        launches = await bootstrap.start()
+        self.addAsyncCleanup(launches.stop)
+        program = """
+import asyncio, threading, time
+from harmos.plugin import Catalog, Plugin
+
+async def stubborn() -> None:
+    while True:
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            pass
+
+async def main() -> None:
+    threading.Thread(target=time.sleep, args=(3600,), name="device-read").start()
+    asyncio.get_running_loop().create_task(asyncio.to_thread(time.sleep, 3600))
+    lingering = asyncio.get_running_loop().create_task(stubborn())
+    await Plugin(id="lingering", version="1.0.0", register=lambda ctx: ctx.register(Catalog(object()))).run()
+
+asyncio.run(main())
+"""
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-c", program, stderr=PIPE, env=launches.environment(dict(os.environ)), creationflags=spawn_flags()
+        )
+        try:
+            # These Bound a Transport Hang and a Process That Never Exits; They Do Not Advance Story Time.
+            address = (await asyncio.wait_for(launches.announces.get(), timeout=30)).address
+            channel = grpc.aio.insecure_channel(address)
+            self.addAsyncCleanup(channel.close)
+            await InstanceStub(channel).Stop(InstanceStopRequest())
+            _, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
+        finally:
+            if process.returncode is None:
+                process.kill()
+                await process.communicate()
+
+        # The Process Ends Cleanly and Names the Work That Outlived Stop.
+        self.assertEqual(process.returncode, 0)
+        self.assertIn("Ending Its Process", stderr.decode())
+        self.assertIn("device-read", stderr.decode())
 
     async def test_refused_announce_fails_the_start_with_the_host_message(self) -> None:
         launches = await bootstrap.start(refusal="Launch Credential Is Invalid")

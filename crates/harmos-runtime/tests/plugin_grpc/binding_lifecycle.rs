@@ -380,6 +380,44 @@ async fn a_running_plugin_that_exits_reports_its_standard_error_tail() {
 }
 
 #[tokio::test]
+async fn a_managed_plugin_that_outlives_its_stop_grace_is_ended_and_the_stop_succeeds() {
+    // A Managed Process Fronting an In-Process Plugin Never Answers Stop and Never Exits on Its Own.
+    let host = HostFixture::new().await;
+    let grace = settings().stop_grace;
+    let remote = device().await;
+    let control = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let placement = Placement::Managed(Managed {
+        executable: support::binary("harmos-managed-stub-fixture"),
+        directory: None,
+        arguments: vec![control.local_addr().unwrap().to_string().into(), remote.address.trim_start_matches("http://").into()],
+        environment: Default::default(),
+    });
+    let (attached, accepted) = tokio::join!(host.runtime.attach_grpc(placement, settings()), control.accept());
+    let attached = attached.unwrap();
+    let _control = accepted.unwrap();
+    let process = attached.activation().unwrap().process_id.unwrap();
+    let received = remote.hold_stop();
+
+    // Stop and the Exit Share One Grace; the Process Outlives It.
+    let started = host.clock.read().instant;
+    let stopping = attached.stop("Story Stop");
+    tokio::pin!(stopping);
+    tokio::select! {
+        biased;
+        result = &mut stopping => panic!("Stop Finished Before Telling the Plugin to Stop: {result:?}"),
+        received = received => received.unwrap(),
+    }
+    host.clock.registered_at(started + grace).await;
+    assert!(support::running(process), "Keep the Process Until Its Stop Deadline");
+
+    // The Host Then Ends and Reaps the Process, Which Completes the Stop Rather Than Failing It.
+    host.clock.advance_by(grace);
+    stopping.await.unwrap();
+    assert!(!support::running(process), "End and Reap the Lingering Process");
+    host.runtime.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn plugin_exit_settles_its_live_binding_before_reporting() {
     // A Managed Process Fronts an In-Process Plugin, So Its Exit Leaves the Connection Open.
     let host = HostFixture::new().await;

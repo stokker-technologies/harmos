@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import sys
+import threading
 import traceback
 from asyncio import Queue, Task
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -72,6 +73,8 @@ from ._transfer import message_bytes
 # === Constants === #
 
 _LOG = logging.getLogger("harmos.plugin")
+# Stop Answers Only Once Cleanup Has Completed, So a Launched Process Then Has This Long to Exit on Its Own.
+_EXIT_AFTER_STOP = 2.0
 
 STARTED_AT = Timestamp()
 STARTED_AT.GetCurrentTime()
@@ -354,6 +357,8 @@ class Plugin:
             await endpoint._stopped.wait()
         finally:
             await endpoint.stop()
+            if launch is not None:
+                _end_after_stop(_EXIT_AFTER_STOP)
 
 
 class Endpoint:
@@ -566,6 +571,30 @@ class _Service:
 # === Public Functions === #
 
 # === Private Functions === #
+
+
+def _end_after_stop(delay: float) -> None:
+    """End a Launched Process Its Leftover Threads or Tasks Would Keep Alive After the Host Stopped It."""
+
+    def end() -> None:
+        lingering = sorted(thread.name for thread in threading.enumerate() if not thread.daemon and thread is not threading.main_thread())
+        _LOG.warning(
+            "Plugin Still Running %.0f s After Stop; Ending Its Process. End Background Work When the Host Stops the Plugin "
+            "(Non-Daemon Threads: %s)",
+            delay,
+            ", ".join(lingering) or "none",
+        )
+        for stream in (sys.stdout, sys.stderr):
+            try:
+                stream.flush()
+            except (OSError, ValueError):
+                pass
+        os._exit(0)
+
+    timer = threading.Timer(delay, end)
+    timer.daemon = True
+    timer.name = "harmos-exit-after-stop"
+    timer.start()
 
 
 def _launch() -> tuple[str, str] | None:
