@@ -29,7 +29,8 @@ use harmos_protocol::plugin::{LaunchesAnnounceRequest, launches_client::Launches
 ///
 /// The optional mode selects a startup the story observes: `announce` (the default) announces and reports
 /// `announced` on the control socket; `silent` reports its credentials and never announces; `exit` writes
-/// numbered lines to standard error and exits with status 7 before announcing.
+/// numbered lines to standard error and exits with status 7 before announcing; `crash` announces like `announce`,
+/// then writes numbered lines to standard error and exits with status 9 once the story closes its control socket.
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let mut arguments = env::args().skip(1);
@@ -56,5 +57,12 @@ async fn main() -> ExitCode {
     }
     let mut byte = [0];
     while control.read(&mut byte).await.is_ok_and(|read| read > 0) {}
+    if mode == "crash" {
+        let mut stderr = std::io::stderr();
+        for line in 1..=3 {
+            writeln!(stderr, "crash line {line}").expect("standard error");
+        }
+        return ExitCode::from(9);
+    }
     ExitCode::from(3)
 }

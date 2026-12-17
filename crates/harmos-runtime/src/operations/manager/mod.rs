@@ -100,8 +100,8 @@ pub(crate) struct Registry {
     pub(crate) plugin_calls: OnceLock<facade::Host>,
     /// The Configured `plugins.load` Policy (`GrpcPluginSettings::policy`).
     pub(crate) plugin_load: super::OperationPolicy,
-    /// The Standard-Error Tail Bound of Managed Startups (`GrpcPluginSettings::startup_output`).
-    pub(crate) startup_output: crate::plugin::grpc::StartupOutput,
+    /// The Standard-Error Tail Bound of Managed Processes (`GrpcPluginSettings::output_tail`).
+    pub(crate) output_tail: crate::plugin::grpc::OutputTail,
     /// The Runtime-Owned Bootstrap Listener Managed Plugins Announce To.
     pub(crate) launches: crate::plugin::grpc::Launches,
     pub(crate) access: Arc<harmos_operations::access::AccessAccess>,

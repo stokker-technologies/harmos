@@ -34,7 +34,7 @@ use harmos_runtime::{
     Runtime,
     clock::{Clock, Source},
     operations::OperationPolicy,
-    plugin::grpc::{Error, GrpcPluginPolicy, GrpcPluginSettings, Managed, Placement, StartupOutput},
+    plugin::grpc::{Error, GrpcPluginPolicy, GrpcPluginSettings, Managed, OutputTail, Placement},
 };
 
 /* === Constants === */
@@ -69,13 +69,13 @@ async fn configured(source: &Manual) -> Runtime<App> {
             attempt_timeout: LOAD,
             ..GrpcPluginPolicy::default().load
         };
-        let startup_output = StartupOutput {
+        let output_tail = OutputTail {
             lines: NonZeroUsize::new(TAIL_LINES).unwrap(),
             bytes: NonZeroUsize::new(4096).unwrap(),
         };
         setup.settings().clock(clock).grpc_plugin_settings(GrpcPluginSettings {
             policy: GrpcPluginPolicy { load },
-            startup_output,
+            output_tail,
         });
     })
     .await
