@@ -13,8 +13,11 @@
 # Standard Library Imports
 import asyncio
 import inspect
+import logging
 import os
 import re
+import sys
+import traceback
 from asyncio import Queue, Task
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from hashlib import sha256
@@ -67,6 +70,8 @@ from ._transfer import message_bytes
 # === Public Exports === #
 
 # === Constants === #
+
+_LOG = logging.getLogger("harmos.plugin")
 
 STARTED_AT = Timestamp()
 STARTED_AT.GetCurrentTime()
@@ -336,6 +341,12 @@ class Plugin:
     async def run(self, address: str = "127.0.0.1:0") -> None:
         """Serve Until Stop; With Launch Credentials, Announce the Bound Address to the Host Once."""
         launch = _launch()
+        if launch is not None:
+            # The Host Forwards Each Line as It Arrives; a Block-Buffered Pipe Would Hold Output Until Exit or Lose It on a Kill.
+            for stream in (sys.stdout, sys.stderr):
+                reconfigure = getattr(stream, "reconfigure", None)
+                if reconfigure is not None:
+                    reconfigure(line_buffering=True)
         endpoint = await self.start(address)
         try:
             if launch is not None:
@@ -406,6 +417,7 @@ class _SamplesScope:
         self.retired: set[int] = set()
         self.wind_down = asyncio.Event()
         self.active = False
+        self.reported: str | None = None
 
 
 class _Sampling:
@@ -652,6 +664,10 @@ async def _execute(
             operation=execution._operation,
         )
         result = Response(failure=failure.value)
+        if mapped is None:
+            # The Traceback Reaches the Host Log Through Standard Error and the Caller Through the Failure.
+            _LOG.exception("Operation %s Failed", execution._operation)
+            result.failure.diagnostics = traceback.format_exc()
     if result.HasField("failure"):
         if not result.failure.operation:
             result.failure.operation = execution._operation
@@ -738,6 +754,14 @@ async def _read_publish(
         await output.put(_FaultError(StatusCode.INTERNAL, str(error)))
 
 
+def _sample_failed(scope: _SamplesScope, error: Exception) -> None:
+    """Log a Failed Sample With Its Traceback Once Until the Failure Text Changes, So a Failing Rate Cannot Flood the Log."""
+    text = str(error)
+    if text != scope.reported:
+        scope.reported = text
+        _LOG.warning("Stream %s Failed a Sample: %s", scope.stream, text, exc_info=error)
+
+
 def _window(window: stream_pb2.Window) -> Window:
     if not window.HasField("start"):
         raise ProtocolError("Read Samples: Window Start Time Required")
@@ -789,6 +813,7 @@ async def _produce(
                     except Exception as error:
                         if definition.strict or isinstance(error, ProtocolError):
                             raise
+                        _sample_failed(scope, error)
                         if not runs or not isinstance(runs[-1][1], str):
                             runs.append((index, str(error)))
                         continue
@@ -803,6 +828,7 @@ async def _produce(
                 except Exception as error:
                     if definition.strict or isinstance(error, ProtocolError):
                         raise
+                    _sample_failed(scope, error)
                     runs.append((0, str(error)))
                 else:
                     if not isinstance(result, definition.columns):
@@ -831,6 +857,7 @@ async def _produce(
     except OversizedSampleError as error:
         await output.put(_FaultError(StatusCode.RESOURCE_EXHAUSTED, str(error)))
     except Exception as error:
+        _LOG.exception("Stream %s Failed", scope.stream)
         await output.put(_FaultError(StatusCode.INTERNAL, str(error)))
 
 

@@ -19,7 +19,7 @@ use std::{fs, time::Duration};
 // Local Imports
 use super::manager::support::Process;
 use super::support;
-use harmos_runtime::plugin::grpc::{Error, Managed, Placement, StartupOutput};
+use harmos_runtime::plugin::grpc::{Error, Managed, OutputTail, Placement};
 
 /* === Tests === */
 
@@ -83,7 +83,7 @@ async fn a_plugin_started_without_a_manager_is_stopped_and_reaped_on_close() {
         environment: Default::default(),
     };
     let grace = Duration::from_secs(10);
-    let started = managed.start("standalone", StartupOutput::default(), Duration::from_secs(60), grace).await.unwrap();
+    let started = managed.start("standalone", OutputTail::default(), Duration::from_secs(60), grace).await.unwrap();
     assert!(started.endpoint().starts_with("http://"));
     let process = Process::observe(started.id().unwrap()).await;
 

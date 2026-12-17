@@ -55,15 +55,15 @@ pub struct PlacementSettings {
 pub struct GrpcPluginSettings {
     pub policy: GrpcPluginPolicy,
 
-    /// The Standard-Error Tail a Managed Process Keeps Until Its Activation Settles.
-    pub startup_output: StartupOutput,
+    /// The Standard-Error Tail a Managed Process Keeps for Its Whole Life.
+    pub output_tail: OutputTail,
 }
 
-/// Bounds the Standard-Error Tail a Failed Managed Startup Reports in `Failure.diagnostics`.
+/// Bounds the Standard-Error Tail a Managed Process That Fails to Start or Exits Reports in `Failure.diagnostics`.
 ///
 /// A longer line is cut at `bytes`; the oldest lines leave first once either bound is reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StartupOutput {
+pub struct OutputTail {
     pub lines: NonZeroUsize,
     pub bytes: NonZeroUsize,
 }
@@ -100,7 +100,7 @@ impl Default for GrpcPluginPolicy {
     }
 }
 
-impl Default for StartupOutput {
+impl Default for OutputTail {
     /// Forty Lines Within Eight Kibibytes: a Typical Interpreter Traceback.
     fn default() -> Self {
         Self {
