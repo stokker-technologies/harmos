@@ -637,4 +637,41 @@ mod tests {
         runtime.stop().await.unwrap();
         assert_eq!(counts.initialized.load(Ordering::SeqCst), 2);
     }
+
+    struct Probe(Arc<AtomicUsize>);
+
+    impl Resident<Model> for Probe {
+        type Error = Error;
+
+        async fn run(&mut self, mut context: ServiceContext<Model>) -> Result<()> {
+            context.ready();
+            context.stopping().await;
+            Ok(())
+        }
+
+        async fn finalize(&mut self) -> Result<()> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn runtime_stop_leaves_queued_infrastructure_to_its_owner() {
+        let runtime = crate::Runtime::<Model>::start_with((), (), |_| {}).await.unwrap();
+        let operations = runtime.operations.clone();
+        let finalized = Arc::new(AtomicUsize::new(0));
+        let probe = Probe(finalized.clone());
+        let service = Once::new(ServiceDefinition::new("infrastructure-probe"), probe);
+        let mut lease = operations.start_service::<Model>(service, true, false).unwrap();
+        // The probe has not been polled yet: a stop's queued cancel must not finalize it.
+        operations.cancel_queued();
+        assert!(!lease.lifecycle().status().cancellation_requested());
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(finalized.load(Ordering::SeqCst), 0);
+        lease.retire().await.unwrap();
+        assert_eq!(finalized.load(Ordering::SeqCst), 1);
+        runtime.stop().await.unwrap();
+    }
 }

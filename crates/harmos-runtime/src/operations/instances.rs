@@ -74,7 +74,15 @@ struct State {
     owners: BTreeMap<OperationInstanceId, super::caller::Identity>,
     // Resident instances run outside the dispatcher until stopped; every
     // caller holding one of their leases may report them.
-    residents: BTreeMap<OperationInstanceId, (Arc<Instance>, Vec<super::caller::Identity>)>,
+    residents: BTreeMap<OperationInstanceId, Resident>,
+}
+
+struct Resident {
+    instance: Arc<Instance>,
+    holders: Vec<super::caller::Identity>,
+    // Infrastructure (such as the storage worker) is retired by its owner,
+    // never cancelled while queued by a runtime stop.
+    internal: bool,
 }
 
 struct Queue {
@@ -147,18 +155,24 @@ impl Instances {
 
     pub(crate) fn status(&self, id: OperationInstanceId) -> Option<OperationStatus> {
         let state = self.state.lock().expect("operation instance index is healthy");
-        state.active.get(&id).or_else(|| state.residents.get(&id).map(|(instance, _)| instance)).map(|instance| instance.status())
+        state.active.get(&id).or_else(|| state.residents.get(&id).map(|resident| &resident.instance)).map(|instance| instance.status())
     }
 
     // Index a resident instance for the built-ins until it stops.
-    pub(super) fn track_resident(&self, id: OperationInstanceId, instance: &Arc<Instance>, holder: super::caller::Identity) {
+    pub(super) fn track_resident(
+        &self, id: OperationInstanceId, instance: &Arc<Instance>, holder: super::caller::Identity, internal: bool,
+    ) {
         let mut state = self.state.lock().expect("operation instance index is healthy");
         if instance.is_settled() {
             return;
         }
-        let (_, holders) = state.residents.entry(id).or_insert_with(|| (Arc::clone(instance), Vec::new()));
-        if !holders.contains(&holder) {
-            holders.push(holder);
+        let resident = state.residents.entry(id).or_insert_with(|| Resident {
+            instance: Arc::clone(instance),
+            holders: Vec::new(),
+            internal,
+        });
+        if !resident.holders.contains(&holder) {
+            resident.holders.push(holder);
         }
     }
 
@@ -177,8 +191,8 @@ impl Instances {
     // Resolve an active instance only for the caller that submitted it.
     pub(super) fn owned(&self, id: OperationInstanceId, caller: &super::caller::Identity) -> Option<Arc<Instance>> {
         let state = self.state.lock().expect("operation instance index is healthy");
-        if let Some((instance, holders)) = state.residents.get(&id) {
-            return holders.contains(caller).then(|| Arc::clone(instance));
+        if let Some(resident) = state.residents.get(&id) {
+            return resident.holders.contains(caller).then(|| Arc::clone(&resident.instance));
         }
         if state.owners.get(&id) != Some(caller) {
             return None;
@@ -279,7 +293,8 @@ impl Instances {
     pub(crate) fn cancel_queued(&self) {
         let instances: Vec<_> = {
             let state = self.state.lock().expect("operation instance index is healthy");
-            state.active.values().chain(state.residents.values().map(|(instance, _)| instance)).cloned().collect()
+            let residents = state.residents.values().filter(|resident| !resident.internal).map(|resident| &resident.instance);
+            state.active.values().chain(residents).cloned().collect()
         };
         for instance in instances {
             instance.cancel_queued();
