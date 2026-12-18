@@ -12,7 +12,6 @@
 /* === Modules === */
 
 mod decode;
-mod files;
 mod fixture;
 mod projection;
 mod spill;
@@ -31,7 +30,6 @@ use tokio::runtime::{Builder, Runtime};
 
 // Local Imports
 use decode::payload_decode;
-use files::opened_files;
 use harmos_domain::state::Position;
 use harmos_query::{Accumulator, Quantiles};
 use harmos_storage::Aggregate;
@@ -179,7 +177,7 @@ library_benchmark_group!(name = order_statistics, benchmarks = [push, finish]);
 
 library_benchmark_group!(name = storage, benchmarks = [quantile_spill, journal, mutation_receipts]);
 
-main!(library_benchmark_groups = order_statistics, payload_decode, spill_workloads, opened_files, storage_projection, storage);
+main!(library_benchmark_groups = order_statistics, payload_decode, spill_workloads, storage_projection, storage);
 
 async fn journal_recovery() {
     let history = fixture::history();
