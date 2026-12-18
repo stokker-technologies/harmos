@@ -160,8 +160,13 @@ fn current_key<K>(cursor: &Cursor, key: &mut impl FnMut(&RecordBatch, usize) -> 
     cursor.batch.as_ref().map(|batch| key(batch, cursor.row)).transpose()
 }
 
+#[inline]
 fn sort_key(plan: &Sort, batch: &RecordBatch, row: usize) -> Result<Vec<ScalarValue>> {
-    plan.keys.iter().map(|key| key.field.value(batch, row)).collect()
+    let mut values = Vec::with_capacity(plan.keys.len());
+    for key in &plan.keys {
+        values.push(key.field.value(batch, row)?);
+    }
+    Ok(values)
 }
 
 fn compare(plan: &Sort, left: &[ScalarValue], right: &[ScalarValue]) -> Result<Ordering> {
