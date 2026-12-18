@@ -15,10 +15,10 @@ if(MSVC)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         list(APPEND HARMOS_CXX_WARNINGS /clang:-Wshadow-all)
     else()
-        # gRPC 1.86 Deprecates Types Its Own Headers Still Instantiate Through the STL, So Angle-Bracket
-        # Headers Count as External and Only Authored Code Is Held to /W4 /WX. /external:templates- Keeps
-        # Warnings Inside External Template Instantiations External Even When Authored Code Triggers Them.
-        list(APPEND HARMOS_CXX_WARNINGS /external:anglebrackets /external:W0 /external:templates-)
+        # gRPC 1.86 Marks IdentityKeyCertPair [[deprecated]] While Its Own tls_certificate_provider.h Still
+        # Destroys a Vector of It, and MSVC Reports That From the STL Whatever /external Says. GCC and Clang
+        # Builds Keep -Werror on Deprecated Declarations, So Authored Code Is Still Checked There.
+        list(APPEND HARMOS_CXX_WARNINGS /wd4996)
     endif()
 else()
     set(HARMOS_CXX_WARNINGS -Wall -Wextra -Wshadow -Werror)
