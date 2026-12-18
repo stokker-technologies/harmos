@@ -41,7 +41,6 @@ JOBS = (
     "bench",
     "check_product",
     "package_rust",
-    "prepare_test_fixtures",
     "test_unit",
     "test",
     "rehearsal",
@@ -54,9 +53,8 @@ PRODUCERS = {
     "bench": {"build_bench"},
     "check_product": {"build_product"},
     "package_rust": {"build_product"},
-    "prepare_test_fixtures": {"build_product", "build_tests"},
     "test_unit": {"build_tests"},
-    "test": {"prepare_test_fixtures"},
+    "test": {"build_product", "build_tests"},
     "rehearsal": {"docs", "package_rust"},
 }
 

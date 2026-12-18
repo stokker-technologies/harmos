@@ -168,14 +168,6 @@ jobs:
     uses: ./.github/workflows/validate-check-product.yml
     with:
       profile: release
-  prepare_test_fixtures:
-    name: Build
-    needs:
-    - build_product
-    - build_tests
-    uses: ./.github/workflows/validate-build-fixtures.yml
-    with:
-      profile: release
   test_unit:
     name: Test
     needs:
@@ -186,7 +178,8 @@ jobs:
   test:
     name: Test
     needs:
-    - prepare_test_fixtures
+    - build_product
+    - build_tests
     - impact
     uses: ./.github/workflows/validate-test.yml
     with:
@@ -195,7 +188,8 @@ jobs:
   coverage:
     name: Test
     needs:
-    - prepare_test_fixtures
+    - build_product
+    - build_tests
     uses: ./.github/workflows/validate-coverage.yml
     with:
       profile: release
@@ -275,7 +269,6 @@ jobs:
     - build_product
     - build_tests
     - package
-    - prepare_test_fixtures
     - publish
     - verify
     - check_generated
