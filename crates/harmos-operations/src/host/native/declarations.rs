@@ -201,8 +201,6 @@ pub mod plugins {
 
     unary!(List, plugins::List);
 
-    unary!(Replace, plugins::Replace);
-
     unary!(Restart, plugins::Restart);
 
     unary!(Set, plugins::Set);

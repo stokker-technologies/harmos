@@ -25,7 +25,6 @@ use harmos_protocol::host::PluginValue;
 use harmos_protocol::host::PluginsDeleteRequest;
 use harmos_protocol::host::PluginsGetRequest;
 use harmos_protocol::host::PluginsListRequest;
-use harmos_protocol::host::PluginsReplaceRequest;
 use harmos_protocol::host::PluginsSetRequest;
 use harmos_protocol::host::PluginsWatchRequest;
 use harmos_protocol::host::plugin_change;
@@ -136,7 +135,6 @@ async fn guest_composition_walks() {
             name: name.clone(),
             value: Some(value.clone()),
             expected_revision: before.revision.clone(),
-            request_id: "guest-settings".into(),
         })
         .await
         .unwrap();
@@ -146,7 +144,6 @@ async fn guest_composition_walks() {
                 name: name.clone(),
                 value: Some(value),
                 expected_revision: before.revision,
-                request_id: "guest-stale-settings".into(),
             })
             .await
             .is_err()
@@ -201,16 +198,6 @@ async fn guest_composition_walks() {
     let answer = runtime.operations.call_encoded("schematic.plugin.v1.Schematic/ProposeRoute", route.encode_to_vec()).await.unwrap();
     assert_eq!(SchematicProposeRouteResponse::decode(answer.as_slice()).unwrap().points[1], Point { x: 0, y: 4 });
     let entry = entries.get(PluginsGetRequest { name: name.clone(), at: None }).await.unwrap().entry.unwrap();
-    let refusal = entries
-        .replace(PluginsReplaceRequest {
-            name: name.clone(),
-            expected_revision: entry.revision.clone(),
-            request_id: "guest-replace".into(),
-            placement: entry.placement.clone(),
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(refusal.0.code, "managed_required");
     entries
         .delete(PluginsDeleteRequest {
             name: name.clone(),

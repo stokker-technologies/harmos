@@ -165,9 +165,9 @@ async fn managed_python_removal() {
     .unwrap();
     let backends = manager::support::Backends::new();
     let mut host = manager::support::Host::start(root.path(), &backends).await;
-    let content = host.upload("lifecycle", bundle.bytes().to_vec()).await;
+    let content = bundle.bytes().to_vec();
     let mut watch = host.client.watch(PluginsWatchRequest { name: Some("lifecycle".into()), at: None }).await.unwrap().into_inner();
-    host.client.create(manager::support::managed("lifecycle", content, true)).await.unwrap();
+    host.install("lifecycle", content, true).await.unwrap();
     let ready = manager::support::state(&mut watch, "lifecycle", PluginState::Ready, 1).await;
     let process = manager::support::Process::observe(ready.process.unwrap().id).await;
 
@@ -394,9 +394,7 @@ async fn manager_publishes_ready_only_after_initialize() {
         .await
         .unwrap();
     plugin.event("finalize:0:3").await;
-    let mut request = manager::support::remote("lifecycle", &plugin.address);
-    request.request_id = "lifecycle-restored".into();
-    host.client.create(request).await.unwrap();
+    host.client.create(manager::support::remote("lifecycle", &plugin.address)).await.unwrap();
     plugin.event("initialize").await;
     plugin.event("initialized").await;
     let ready = manager::support::state(&mut watch, "lifecycle", PluginState::Ready, 1).await;

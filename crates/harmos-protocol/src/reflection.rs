@@ -166,18 +166,6 @@ impl ReflectMessage for crate::host::PluginsRestartResponse {
     }
 }
 
-impl ReflectMessage for crate::host::PluginsReplaceRequest {
-    fn descriptor(&self) -> MessageDescriptor {
-        pool().get_message_by_name("harmos.host.v1.PluginsReplaceRequest").expect("generated message")
-    }
-}
-
-impl ReflectMessage for crate::host::PluginsReplaceResponse {
-    fn descriptor(&self) -> MessageDescriptor {
-        pool().get_message_by_name("harmos.host.v1.PluginsReplaceResponse").expect("generated message")
-    }
-}
-
 impl ReflectMessage for crate::host::PluginValue {
     fn descriptor(&self) -> MessageDescriptor {
         pool().get_message_by_name("harmos.host.v1.PluginValue").expect("generated message")
@@ -652,12 +640,6 @@ impl ReflectMessage for crate::model::DiscoveredOperation {
     }
 }
 
-impl ReflectMessage for crate::model::Receipt {
-    fn descriptor(&self) -> MessageDescriptor {
-        pool().get_message_by_name("harmos.model.v1.Receipt").expect("generated message")
-    }
-}
-
 impl ReflectMessage for crate::model::SettingsDeclarations {
     fn descriptor(&self) -> MessageDescriptor {
         pool().get_message_by_name("harmos.model.v1.SettingsDeclarations").expect("generated message")
@@ -757,6 +739,12 @@ impl ReflectMessage for crate::model::File {
 impl ReflectMessage for crate::model::Upload {
     fn descriptor(&self) -> MessageDescriptor {
         pool().get_message_by_name("harmos.model.v1.Upload").expect("generated message")
+    }
+}
+
+impl ReflectMessage for crate::model::Receipt {
+    fn descriptor(&self) -> MessageDescriptor {
+        pool().get_message_by_name("harmos.model.v1.Receipt").expect("generated message")
     }
 }
 

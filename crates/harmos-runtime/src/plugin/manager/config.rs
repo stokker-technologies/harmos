@@ -43,7 +43,6 @@ pub struct PluginManagerSettings {
     pub placement: PlacementSettings,
     pub bundle: Limits,
     pub entries: NonZeroUsize,
-    pub create_receipts: NonZeroUsize,
     pub command_capacity: NonZeroUsize,
     pub retained_cuts: NonZeroUsize,
     pub watch_capacity: NonZeroUsize,

@@ -62,7 +62,7 @@ use harmos_protocol::model::SettingValues;
 use harmos_protocol::plugin::instance_client::InstanceClient;
 use harmos_protocol::plugin::{InstanceGetRequest, InstanceGetResponse, InstanceStopRequest};
 use managed::{Launched, Process};
-use publish::{PreparedPublications, Publications};
+use publish::Publications;
 
 /* === Constants === */
 
@@ -112,15 +112,6 @@ pub struct Attached {
     status: watch::Receiver<Status>,
     stop: watch::Sender<Option<String>>,
     stopped: watch::Receiver<Option<Outcome>>,
-}
-
-pub(crate) struct PreparedPlugin {
-    participant: StopParticipant,
-    process: Option<Process>,
-    address: String,
-    pub(crate) activation: Activation,
-    admission: GrpcAdmission,
-    publications: PreparedPublications,
 }
 
 struct Startup {
@@ -276,15 +267,6 @@ impl Error {
     }
 }
 
-impl PreparedPlugin {
-    pub(crate) async fn stop(&mut self, clock: &Clock, settings: &PlacementSettings) -> Result<(), Error> {
-        if let Some(process) = &mut self.process {
-            process.terminate(clock, settings.stop_grace, "Stop Staged Plugin Replacement").await?;
-        }
-        Ok(())
-    }
-}
-
 impl CallingPlugin {
     pub(crate) fn is_ready(&self) -> bool {
         self.connection.ready.load(Ordering::Acquire)
@@ -345,138 +327,6 @@ impl Activation {
 }
 
 impl<A: Application> Runtime<A> {
-    pub(crate) async fn prepare_grpc_entry(
-        &self, name: String, placement: Placement, settings: PlacementSettings, values: Option<SettingValues>,
-    ) -> Result<PreparedPlugin, Error> {
-        let operations = self.operations.execution();
-        let clock = operations.clock();
-        let mut participant = self.plugin_participant();
-        let Placement::Managed(managed) = placement else {
-            return Err(Error::Invalid("Replace Plugin: managed placement required".into()));
-        };
-        if participant.is_settling() || participant.is_stopping() {
-            return Err(Error::Invalid("Replace Plugin Startup: host is shutting down".into()));
-        }
-        // Spawning Is Part of the Load. The Process Lives in `launched`, So However the Load Ends This Owner Reaps It.
-        let launched = Launched::default();
-        let process_participant = self.stop_participant();
-        let launches = operations.registry.launches.clone();
-        let output = operations.registry.output_tail;
-        let stage = {
-            let launched = launched.clone();
-            let operations = operations.clone();
-            let streams = self.streams.clone();
-            let clock = clock.clone();
-            let settings = settings.clone();
-            let name = name.clone();
-            async move {
-                let (mut process, mut launch) =
-                    Process::spawn(&managed, Some(process_participant), &launches, output, &name, &launched).await?;
-                let address = process.ready(&mut launch).await?;
-                let mut activation = connect(&clock, &address, 1, None, Some(process.digest), operations.transfer_message_bytes().get())
-                    .await
-                    .map_err(|error| unanswered(&address, error))?;
-                process.named(&activation.description.id);
-                activation.entry_name = Some(name);
-                activation.settings = crate::plugin::manager::settings::select(
-                    activation.description.declarations.as_ref().expect("admitted description"),
-                    values,
-                )
-                .map_err(|error| Error::Invalid(error.to_string()))?;
-                activation.process_id = process.id();
-                let admission = operations.prepare_grpc_admission(&activation, true)?;
-                let publications = Publications::prepare(&streams, &activation, &settings, &operations, true, None).await?;
-                Ok((address, activation, admission, publications))
-            }
-        };
-        let result = tokio::select! {
-            biased;
-            () = participant.settling() => Err(Error::Invalid("Replace Plugin Startup: host is shutting down".into())),
-            result = load::load(&operations, &name, LoadOptions::default(), stage) => result,
-        };
-        // An Ended Load Has Released the Process, Whether It Finished, Missed Its Deadline or Was Cancelled.
-        let mut process = launched.close().await;
-        match result {
-            Ok((address, activation, admission, publications)) => Ok(PreparedPlugin {
-                participant,
-                process,
-                address,
-                activation,
-                admission,
-                publications,
-            }),
-            Err(error) => match &mut process {
-                Some(process) => Err(process.fail(clock, settings.stop_grace, "Stop Failed Replacement Startup", error).await?),
-                None => Err(error),
-            },
-        }
-    }
-    pub(crate) async fn activate_grpc_entry(&self, prepared: PreparedPlugin, settings: PlacementSettings) -> Result<Attached, Error> {
-        let PreparedPlugin {
-            mut participant,
-            mut process,
-            address,
-            mut activation,
-            mut admission,
-            publications,
-        } = prepared;
-        let operations = self.operations.execution();
-        let clock = operations.clock().clone();
-        // Initialize Before Publishing the Replacement's Operations or Sample Demands.
-        let mut attempted = false;
-        let initializing = async {
-            attempted = true;
-            admission.lifecycle(".initialize").await
-        };
-        let initialized = tokio::select! {
-            biased;
-            () = participant.settling() => Err(Error::Invalid("Initialize Replacement Plugin: host is shutting down".into())),
-            result = initializing => result.map_err(|source| Error::Lifecycle {
-                operation: format!("{}.initialize", activation.description.id),
-                source,
-            }),
-        };
-        let activated = initialized.and_then(|()| {
-            admission.commit().map_err(|error| Error::Invalid(format!("Replace Plugin Operations: {error}")))?;
-            Publications::activate(publications, &self.streams, &activation, &clock, &operations, &settings, true)
-        });
-        let publications = match activated {
-            Ok(publications) => publications,
-            Err(error) => {
-                activation.admission = Some(Arc::new(admission));
-                if attempted && let Err(failure) = activation.finalize().await {
-                    tracing::warn!(plugin = %activation.description.id, %failure, "plugin finalization failed");
-                }
-                if activation.has_hooks() {
-                    let mut client = activation.connection.client();
-                    let request = InstanceStopRequest {
-                        reason: "Replacement Initialization Failed".into(),
-                    };
-                    let _ = clock.timeout(settings.stop_grace, client.stop(request)).await;
-                }
-                if let Some(process) = &mut process {
-                    process.terminate(&clock, settings.stop_grace, "Stop Failed Replacement Activation").await?;
-                }
-                return Err(error);
-            }
-        };
-        admission.seal();
-        activation.admission = Some(Arc::new(admission));
-        activation.connection.ready.store(true, Ordering::Release);
-        Ok(Attached::run(
-            operations,
-            self.streams.clone(),
-            settings,
-            participant,
-            ConnectedPlugin {
-                process,
-                address,
-                activation,
-                publications,
-            },
-        ))
-    }
-
     pub(crate) async fn attach_grpc_entry(
         &self, name: String, placement: Placement, settings: PlacementSettings, values: Option<SettingValues>,
         cancelled: oneshot::Receiver<()>, manager: super::manager::Manager,

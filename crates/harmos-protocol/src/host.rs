@@ -173,13 +173,10 @@ pub mod plugins_watch_response {
         ResyncRequired(::prost::alloc::string::String),
     }
 }
-/// Carries the request id, resource name, placement and replacement value for Plugins.Create.
+/// Carries the resource name, placement and value for Plugins.Create; an existing name refuses.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PluginsCreateRequest {
-    /// Nonempty caller-chosen identity for Create replay. Identical input returns its original response; reuse with changed input refuses.
-    #[prost(string, tag = "1")]
-    pub request_id: ::prost::alloc::string::String,
     /// Persisted management entry identity, distinct from an advertised plugin/declarations ID.
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
@@ -191,14 +188,12 @@ pub struct PluginsCreateRequest {
     #[prost(string, optional, tag = "5")]
     pub origin: ::core::option::Option<::prost::alloc::string::String>,
 }
-/// Returns the created entry and persisted receipt; identical request-ID replay returns this original response.
+/// Returns the created entry.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PluginsCreateResponse {
     #[prost(message, optional, tag = "1")]
     pub entry: ::core::option::Option<PluginEntry>,
-    #[prost(message, optional, tag = "2")]
-    pub receipt: ::core::option::Option<crate::model::Receipt>,
 }
 /// Carries the resource name, replacement value and expected revision for Plugins.Set.
 #[allow(clippy::all)]
@@ -213,14 +208,12 @@ pub struct PluginsSetRequest {
     #[prost(bytes = "vec", tag = "3")]
     pub expected_revision: ::prost::alloc::vec::Vec<u8>,
 }
-/// Returns the resulting entry and mutation receipt after applying its complete writable value.
+/// Returns the resulting entry after applying its complete writable value.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PluginsSetResponse {
     #[prost(message, optional, tag = "1")]
     pub entry: ::core::option::Option<PluginEntry>,
-    #[prost(message, optional, tag = "2")]
-    pub receipt: ::core::option::Option<crate::model::Receipt>,
 }
 /// Carries the resource name and expected revision for Plugins.Delete.
 #[allow(clippy::all)]
@@ -233,13 +226,10 @@ pub struct PluginsDeleteRequest {
     #[prost(bytes = "vec", tag = "2")]
     pub expected_revision: ::prost::alloc::vec::Vec<u8>,
 }
-/// Returns the durable management deletion receipt without exposing retired installation content.
+/// Confirms the entry and its installation content were removed.
 #[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginsDeleteResponse {
-    #[prost(message, optional, tag = "1")]
-    pub receipt: ::core::option::Option<crate::model::Receipt>,
-}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PluginsDeleteResponse {}
 /// Carries the resource name and expected revision for Plugins.Restart.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -257,31 +247,6 @@ pub struct PluginsRestartRequest {
 pub struct PluginsRestartResponse {
     #[prost(message, optional, tag = "1")]
     pub entry: ::core::option::Option<PluginEntry>,
-}
-/// Carries the existing entry name, new managed placement, expected revision and replay identity.
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginsReplaceRequest {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    /// Required managed placement; replacement does not turn a remote entry into a managed one.
-    #[prost(message, optional, tag = "2")]
-    pub placement: ::core::option::Option<PluginPlacement>,
-    /// Issued entry revision; a conflict requires getting the entry again before retrying.
-    #[prost(bytes = "vec", tag = "3")]
-    pub expected_revision: ::prost::alloc::vec::Vec<u8>,
-    /// Nonempty request identity; identical input replays the original outcome and changed input refuses.
-    #[prost(string, tag = "4")]
-    pub request_id: ::prost::alloc::string::String,
-}
-/// Returns the replaced entry and its persisted mutation receipt.
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginsReplaceResponse {
-    #[prost(message, optional, tag = "1")]
-    pub entry: ::core::option::Option<PluginEntry>,
-    #[prost(message, optional, tag = "2")]
-    pub receipt: ::core::option::Option<crate::model::Receipt>,
 }
 /// Contains the writable enablement state of a managed plugin entry.
 #[allow(clippy::all)]
@@ -320,13 +285,11 @@ pub struct PluginRemote {
     #[prost(string, tag = "1")]
     pub url: ::prost::alloc::string::String,
 }
-/// Content references resolve through the library's in-process content owner; uploading belongs to the product.
+/// Marks a bundle the host application installed through Manager::install; the manager runs its unpacked executable.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PluginManaged {
-    #[prost(message, optional, tag = "1")]
-    pub content: ::core::option::Option<crate::model::FileReference>,
-    /// Expected 32-byte digest of the uploaded executable content.
+    /// 32-byte digest of the installed bundle.
     #[prost(bytes = "vec", tag = "2")]
     pub sha256: ::prost::alloc::vec::Vec<u8>,
 }
@@ -334,7 +297,7 @@ pub struct PluginManaged {
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PluginGuest {}
-/// Chooses managed uploaded content, a remote process or a host-registered WebAssembly guest.
+/// Chooses an application-installed bundle, a remote process or a host-registered WebAssembly guest.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PluginPlacement {

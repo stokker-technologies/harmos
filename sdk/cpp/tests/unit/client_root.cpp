@@ -115,17 +115,7 @@ struct Settings final : application::host::v1::plugins::Settings::CallbackServic
   ServerUnaryReactor *Set(CallbackServerContext *context, const harmos::host::v1::plugins::SettingsSetRequest *request,
                           harmos::host::v1::plugins::SettingsSetResponse *response) override {
     *response->mutable_value() = request->value();
-    response->set_revision(request->request_id());
-    auto *reactor = context->DefaultReactor();
-    reactor->Finish(grpc::Status::OK);
-    return reactor;
-  }
-};
-struct Plugins final : application::host::v1::Plugins::CallbackService {
-  ServerUnaryReactor *Replace(CallbackServerContext *context, const harmos::host::v1::PluginsReplaceRequest *request,
-                              harmos::host::v1::PluginsReplaceResponse *response) override {
-    response->mutable_entry()->set_name(request->name());
-    *response->mutable_entry()->mutable_placement() = request->placement();
+    response->set_revision(request->name());
     auto *reactor = context->DefaultReactor();
     reactor->Finish(grpc::Status::OK);
     return reactor;
@@ -156,7 +146,6 @@ TEST_CASE("A client composes services and their nested resources") {
     Progress progress;
     Annotations annotations;
     Settings settings;
-    Plugins plugins;
     Invocations invocations;
     ServerBuilder builder;
     int port = 0;
@@ -167,7 +156,6 @@ TEST_CASE("A client composes services and their nested resources") {
     builder.RegisterService(&progress);
     builder.RegisterService(&annotations);
     builder.RegisterService(&settings);
-    builder.RegisterService(&plugins);
     builder.RegisterService(&invocations);
     auto server = builder.BuildAndStart();
     REQUIRE(server);
@@ -186,20 +174,8 @@ TEST_CASE("A client composes services and their nested resources") {
     REQUIRE(current.value().values().at("label").text() == "example");
     auto values = current.value();
     (*values.mutable_values())["label"].set_text("replacement");
-    REQUIRE(client.plugins.settings.set("example", values, current.revision(), {.request_id = "settings-replacement", .context = {}})
-                .value()
-                .values()
-                .at("label")
-                .text() == "replacement");
-    REQUIRE_FALSE(client.plugins.settings.set("example", values, current.revision()).revision().empty());
-    REQUIRE(client.plugins.settings.set("example", values, current.revision(), {.request_id = "replay", .context = {}}).revision() ==
-            "replay");
-    harmos::client::PluginPlacement placement;
-    placement.mutable_managed()->set_sha256(string(32, 'x'));
-    const auto replaced =
-        client.plugins.replace("example", placement, current.revision(), {.request_id = "bundle-replacement", .context = {}});
-    REQUIRE(replaced.entry().name() == "example");
-    REQUIRE(replaced.entry().placement().managed().sha256() == string(32, 'x'));
+    REQUIRE(client.plugins.settings.set("example", values, current.revision()).value().values().at("label").text() == "replacement");
+    REQUIRE(client.plugins.settings.set("example", values, current.revision()).revision() == "example");
     server->Shutdown();
     server->Wait();
   }

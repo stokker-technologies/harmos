@@ -50,8 +50,7 @@ async fn client_manages_remote_plugins() {
 
     // Create a Remote Entry and Observe Its Admitted Catalog
     let request = support::remote("remote", &peer.url);
-    let created = host.client.create(request.clone()).await.unwrap().into_inner();
-    assert!(created.receipt.as_ref().unwrap().completed);
+    host.client.create(request.clone()).await.unwrap();
     let ready = support::state(&mut watch, "remote", PluginState::Ready, 1).await;
     let description = ready.description.as_ref().unwrap();
     assert_eq!(description.id, peer.description.id);
@@ -59,10 +58,7 @@ async fn client_manages_remote_plugins() {
     assert_eq!(description.declarations, peer.description.declarations);
     assert!(!ready.declarations_digest.is_empty());
     assert!(ready.process.is_none());
-    assert_eq!(host.client.create(request.clone()).await.unwrap().into_inner(), created);
-    let mut changed = request;
-    changed.value.as_mut().unwrap().enabled = false;
-    assert!(host.client.create(changed).await.is_err());
+    assert!(host.client.create(request).await.is_err());
 
     // Read the Complete Entry at One Resolved Position
     let got = host.client.get(PluginsGetRequest { name: "remote".into(), at: None }).await.unwrap().into_inner();

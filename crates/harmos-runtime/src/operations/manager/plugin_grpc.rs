@@ -50,10 +50,6 @@ pub(crate) struct GrpcAdmission {
     entries: Vec<Arc<Entry>>,
     lifecycle: Vec<Arc<Entry>>,
     manager: Manager,
-    replacing: Option<String>,
-    previous: Vec<Arc<Entry>>,
-    staged: bool,
-    sealed: bool,
 }
 
 /* === Enums === */
@@ -118,24 +114,6 @@ impl GrpcAdmission {
         failure.map_or(Ok(()), Err)
     }
 
-    pub(crate) fn commit(&mut self) -> Result<()> {
-        if self.staged {
-            self.previous = self.manager.reserve_inner(&self.entries, self.replacing.as_deref(), true)?;
-            self.staged = false;
-        }
-        Ok(())
-    }
-    pub(crate) fn seal(&mut self) {
-        self.sealed = true;
-        for entry in &self.previous {
-            entry.lane.close();
-            entry.active.store(false, Ordering::Release);
-            for control in entry.pending.lock().expect("operation settlement lock is healthy").values() {
-                control.request_cancel();
-            }
-        }
-    }
-
     pub(crate) fn remove(&self) {
         if let Some(registry) = self.registry.upgrade() {
             let mut state = registry.state.lock().expect("operation registry lock is healthy");
@@ -151,21 +129,6 @@ impl GrpcAdmission {
 impl Drop for GrpcAdmission {
     fn drop(&mut self) {
         self.close();
-        if !self.sealed
-            && !self.staged
-            && let Some(registry) = self.registry.upgrade()
-        {
-            let mut state = registry.state.lock().expect("operation registry lock is healthy");
-            for entry in &self.entries {
-                if state.owned(entry.id(), entry.owner.as_str()).is_some_and(|current| Arc::ptr_eq(current, entry)) {
-                    state.remove_owned(entry.id(), entry.owner.as_str());
-                }
-            }
-            for entry in &self.previous {
-                state.entries.entry(entry.id().to_owned()).or_default().insert(entry.owner.to_string(), entry.clone());
-            }
-            return;
-        }
         self.remove();
     }
 }
@@ -285,9 +248,6 @@ impl Manager {
     }
 
     pub(crate) fn admit_grpc(&self, activation: &Activation) -> std::result::Result<GrpcAdmission, grpc::Error> {
-        self.prepare_grpc_admission(activation, false)
-    }
-    pub(crate) fn prepare_grpc_admission(&self, activation: &Activation, replace: bool) -> std::result::Result<GrpcAdmission, grpc::Error> {
         let catalog = activation.description.declarations.as_ref().unwrap();
         harmos_protocol::schema::plugin_lanes(&activation.description.id, catalog)
             .map_err(|error| grpc::Error::Invalid(error.to_string()))?;
@@ -378,17 +338,12 @@ impl Manager {
                 entries.push(entry);
             }
         }
-        self.reserve_inner(&entries, replace.then_some(activation.owner()), !replace)
-            .map_err(|error| grpc::Error::Invalid(error.to_string()))?;
+        self.reserve(&entries).map_err(|error| grpc::Error::Invalid(error.to_string()))?;
         Ok(GrpcAdmission {
             registry: Arc::downgrade(&self.registry),
             entries,
             lifecycle,
             manager: self.clone(),
-            replacing: replace.then(|| activation.owner().to_owned()),
-            previous: Vec::new(),
-            staged: replace,
-            sealed: !replace,
         })
     }
 }

@@ -11,7 +11,6 @@ package harmos.host.v1.plugins;
 // === Imports === //
 
 import "harmos/model/v1/position.proto";
-import "harmos/model/v1/receipt.proto";
 import "harmos/model/v1/setting.proto";
 
 // === Options === //
@@ -42,22 +41,23 @@ message SettingsListResponse {
 
 // === Set === //
 
-// Carries the whole replacement value, expected settings revision and replay identity.
+// Carries the whole replacement value and expected settings revision.
 message SettingsSetRequest {
+  reserved 4;
+  reserved "request_id";
   string name = 1;
   // Complete declared value set; missing, unknown or differently typed values refuse.
   harmos.model.v1.SettingValues value = 2;
   // Issued settings revision; conflicts require getting the values again before retrying.
   bytes expected_revision = 3;
-  // Nonempty caller-chosen identity retained with the normalized request for replay.
-  string request_id = 4;
 }
 
-// Returns the complete applied value, new settings revision and mutation receipt.
+// Returns the complete applied value and new settings revision.
 message SettingsSetResponse {
+  reserved 3;
+  reserved "receipt";
   harmos.model.v1.SettingValues value = 1;
   bytes revision = 2;
-  harmos.model.v1.Receipt receipt = 3;
 }
 
 // === Resources === //

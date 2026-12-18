@@ -13,9 +13,7 @@ package harmos.host.v1;
 import "google/protobuf/timestamp.proto";
 import "harmos/model/v1/description.proto";
 import "harmos/model/v1/failure.proto";
-import "harmos/model/v1/file.proto";
 import "harmos/model/v1/position.proto";
-import "harmos/model/v1/receipt.proto";
 
 // === Options === //
 
@@ -81,10 +79,10 @@ message PluginsWatchResponse {
 
 // === Create === //
 
-// Carries the request id, resource name, placement and replacement value for Plugins.Create.
+// Carries the resource name, placement and value for Plugins.Create; an existing name refuses.
 message PluginsCreateRequest {
-  // Nonempty caller-chosen identity for Create replay. Identical input returns its original response; reuse with changed input refuses.
-  string request_id = 1;
+  reserved 1;
+  reserved "request_id";
   // Persisted management entry identity, distinct from an advertised plugin/declarations ID.
   string name = 2;
   PluginPlacement placement = 3;
@@ -93,10 +91,11 @@ message PluginsCreateRequest {
   optional string origin = 5;
 }
 
-// Returns the created entry and persisted receipt; identical request-ID replay returns this original response.
+// Returns the created entry.
 message PluginsCreateResponse {
+  reserved 2;
+  reserved "receipt";
   PluginEntry entry = 1;
-  harmos.model.v1.Receipt receipt = 2;
 }
 
 // === Set === //
@@ -110,10 +109,11 @@ message PluginsSetRequest {
   bytes expected_revision = 3;
 }
 
-// Returns the resulting entry and mutation receipt after applying its complete writable value.
+// Returns the resulting entry after applying its complete writable value.
 message PluginsSetResponse {
+  reserved 2;
+  reserved "receipt";
   PluginEntry entry = 1;
-  harmos.model.v1.Receipt receipt = 2;
 }
 
 // === Delete === //
@@ -126,9 +126,10 @@ message PluginsDeleteRequest {
   bytes expected_revision = 2;
 }
 
-// Returns the durable management deletion receipt without exposing retired installation content.
+// Confirms the entry and its installation content were removed.
 message PluginsDeleteResponse {
-  harmos.model.v1.Receipt receipt = 1;
+  reserved 1;
+  reserved "receipt";
 }
 
 // === Restart === //
@@ -144,25 +145,6 @@ message PluginsRestartRequest {
 // Returns the entry with its replacement activation initiated; connection readiness is observed separately.
 message PluginsRestartResponse {
   PluginEntry entry = 1;
-}
-
-// === Replace === //
-
-// Carries the existing entry name, new managed placement, expected revision and replay identity.
-message PluginsReplaceRequest {
-  string name = 1;
-  // Required managed placement; replacement does not turn a remote entry into a managed one.
-  PluginPlacement placement = 2;
-  // Issued entry revision; a conflict requires getting the entry again before retrying.
-  bytes expected_revision = 3;
-  // Nonempty request identity; identical input replays the original outcome and changed input refuses.
-  string request_id = 4;
-}
-
-// Returns the replaced entry and its persisted mutation receipt.
-message PluginsReplaceResponse {
-  PluginEntry entry = 1;
-  harmos.model.v1.Receipt receipt = 2;
 }
 
 // === Resources === //
@@ -192,17 +174,18 @@ message PluginRemote {
   string url = 1;
 }
 
-// Content references resolve through the library's in-process content owner; uploading belongs to the product.
+// Marks a bundle the host application installed through Manager::install; the manager runs its unpacked executable.
 message PluginManaged {
-  harmos.model.v1.FileReference content = 1;
-  // Expected 32-byte digest of the uploaded executable content.
+  reserved 1;
+  reserved "content";
+  // 32-byte digest of the installed bundle.
   bytes sha256 = 2;
 }
 
 // Marks a WebAssembly module registered in-process by the host. The host owns module loading and re-registration after restart.
 message PluginGuest {}
 
-// Chooses managed uploaded content, a remote process or a host-registered WebAssembly guest.
+// Chooses an application-installed bundle, a remote process or a host-registered WebAssembly guest.
 message PluginPlacement {
   // Selects one variant; an unset discriminator carries no selected value.
   oneof kind {

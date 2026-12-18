@@ -19,7 +19,6 @@ mod cpp_installs_itself;
 mod csharp_installs_itself;
 mod python_installs_itself;
 mod registries;
-mod replacement;
 mod rust_installs_itself;
 mod settings;
 pub(super) mod support;

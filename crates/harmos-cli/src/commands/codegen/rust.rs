@@ -259,9 +259,13 @@ fn client(methods: &[Method], application: bool) -> Result<(Vec<String>, Vec<Str
     let field_type = |field: &Field| field_type(field, &message_names);
 
     // Render Imports and Call Options
+    let identified = methods.iter().any(|method| method.fields.iter().any(|field| field.name == "request_id"));
     let mut lines = vec![
         HEADER.to_owned(),
-        "use harmos::client::{CallOptions, ClientTransport, Watching, action_error, request_id};".to_owned(),
+        format!(
+            "use harmos::client::{{CallOptions, ClientTransport, Watching, action_error{}}};",
+            if identified { ", request_id" } else { "" }
+        ),
         "use prost_reflect::ReflectMessage;".to_owned(),
         "use tonic::codegen::http::uri::PathAndQuery;".to_owned(),
     ];
