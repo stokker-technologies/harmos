@@ -34,7 +34,7 @@ grpc = [
   "dep:tower-http",
   "dep:http-body",
   "dep:bytes",
-  "tonic/tls-ring",
+  "tonic/tls-aws-lc",
   "dep:rustls",
   "dep:rcgen",
   "dep:tokio-rustls",
@@ -94,9 +94,9 @@ tokio = { workspace = true, default-features = true, features = ["rt", "sync", "
 # Networking
 http-body = { workspace = true, optional = true }
 hyper-util = { workspace = true }
-rcgen = { workspace = true, features = ["pem", "ring"], optional = true }
-rustls = { workspace = true, features = ["ring", "std"], optional = true }
-tokio-rustls = { workspace = true, features = ["ring"], optional = true }
+rcgen = { workspace = true, features = ["pem", "aws_lc_rs"], optional = true }
+rustls = { workspace = true, features = ["aws_lc_rs", "std"], optional = true }
+tokio-rustls = { workspace = true, features = ["aws_lc_rs"], optional = true }
 tonic = { workspace = true, default-features = true }
 tonic-reflection = { workspace = true, features = ["server"], optional = true }
 tonic-web = { workspace = true, optional = true }
@@ -134,7 +134,7 @@ tracing-perfetto-file = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 # Utilities
-rcgen = { workspace = true, features = ["pem", "ring"] }
+rcgen = { workspace = true, features = ["pem", "aws_lc_rs"] }
 
 # Serialization
 arrow-array = { workspace = true }

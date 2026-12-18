@@ -55,7 +55,7 @@ struct Resolver(RwLock<Arc<CertifiedKey>>);
 
 impl ServerCertificate {
     pub fn from_pem(certificate: &[u8], private_key: &[u8]) -> Result<Self> {
-        let provider = CryptoProvider::get_default().cloned().unwrap_or_else(|| Arc::new(rustls::crypto::ring::default_provider()));
+        let provider = CryptoProvider::get_default().cloned().unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
         let key = certified_key(certificate, private_key, &provider)?;
         let resolver = Arc::new(Resolver(RwLock::new(Arc::new(key))));
         let mut config = rustls::ServerConfig::builder_with_provider(provider.clone())
