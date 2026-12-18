@@ -923,7 +923,8 @@ async fn supervise<A: Application>(session: Session<A>, status: &watch::Sender<S
         if matches!(ending, Ending::Exit(_) | Ending::Disconnect) {
             activation.connection.closed.send_replace(true);
         }
-        let settling = publications.settle(&clock, clock.now() + settings.stop_grace, None, "Settle Plugin Publications");
+        let settle_deadline = clock.now() + settings.stop_grace;
+        let settling = publications.settle(&clock, settle_deadline, None, "Settle Plugin Publications");
         let settled = teardown.wait(settling).await;
         if let Err(error) = &settled {
             tracing::warn!(plugin = %activation.description.id, action = "Settle Plugin Publications", %error, "plugin publications did not settle");
@@ -1026,7 +1027,20 @@ async fn supervise<A: Application>(session: Session<A>, status: &watch::Sender<S
             Ending::Disconnect => {}
         }
         if let Some(process) = &mut process {
+            // A Managed Child Whose Connection Closed Has Usually Crashed: It Gets the Settlement's Grace to Exit, and Its Status and Output Say Why.
+            let exit = clock.timeout_at(settle_deadline, process.exited());
+            if let Ok(Ok(status)) = teardown.wait(exit).await {
+                tracing::warn!(target: "harmos::plugin", plugin = %activation.description.id, %status, "managed plugin process exited after its connection closed");
+                let diagnostics = teardown.wait(process.exit_diagnostics(&clock, settings.stop_grace, status)).await;
+                return Err(Arc::new(Error::Exit { status, diagnostics }));
+            }
             teardown.wait(process.terminate(&clock, settings.stop_grace, "Stop Disconnected Managed Plugin")).await.map_err(Arc::new)?;
+            tracing::warn!(
+                target: "harmos::plugin",
+                plugin = %activation.description.id,
+                diagnostics = %process.diagnostics(None),
+                "managed plugin connection closed while its process kept running, so its process was ended"
+            );
             return Err(Arc::new(Error::Disconnected));
         }
         drop(teardown);
