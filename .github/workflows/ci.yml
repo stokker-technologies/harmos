@@ -45,7 +45,6 @@ jobs:
       bench: ${{ steps.impact.outputs.bench }}
       check_product: ${{ steps.impact.outputs.check_product }}
       package_rust: ${{ steps.impact.outputs.package_rust }}
-      prepare_test_fixtures: ${{ steps.impact.outputs.prepare_test_fixtures }}
       test_unit: ${{ steps.impact.outputs.test_unit }}
       test: ${{ steps.impact.outputs.test }}
       rehearsal: ${{ steps.impact.outputs.rehearsal }}
@@ -114,16 +113,6 @@ jobs:
     uses: ./.github/workflows/validate-package.yml
     with:
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
-  prepare_test_fixtures:
-    name: Build
-    needs:
-    - impact
-    - build_product
-    - build_tests
-    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.prepare_test_fixtures == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    uses: ./.github/workflows/validate-build-fixtures.yml
-    with:
-      profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   required:
     name: Check / CI / Required
     runs-on: ubuntu-24.04
@@ -166,7 +155,6 @@ jobs:
     - build_bench
     - bench
     - package_rust
-    - prepare_test_fixtures
     - check_product
     - test
     - test_unit
@@ -191,7 +179,7 @@ jobs:
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
   test:
     name: Test
-    needs: [impact, prepare_test_fixtures]
+    needs: [impact, build_product, build_tests]
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.test == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/validate-test.yml
     with:
