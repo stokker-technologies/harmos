@@ -103,7 +103,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "harmos-tools", editable = "../../tools/python" },
-    { name = "types-protobuf", specifier = "==7.35.1.20260906" },
+    { name = "types-protobuf", specifier = "==7.37.0.20261218" },
 ]
 
 [[package]]
@@ -128,14 +128,14 @@ dev = [
     { name = "clang-format", specifier = "==23.1.5" },
     { name = "grpcio-tools", specifier = "==1.85.1" },
     { name = "hatchling", specifier = "==1.33.0" },
-    { name = "ruff", specifier = "==0.17.3" },
-    { name = "ty", specifier = "==0.0.94" },
+    { name = "ruff", specifier = "==0.17.8" },
+    { name = "ty", specifier = "==1.5.0" },
 ]
 test = [
     { name = "build", specifier = "==1.6.1" },
-    { name = "protobuf", specifier = "==7.36.2" },
+    { name = "protobuf", specifier = "==7.37.0" },
     { name = "setuptools", specifier = "==84.2.1" },
-    { name = "types-protobuf", specifier = "==7.35.1.20260906" },
+    { name = "types-protobuf", specifier = "==7.37.0.20261218" },
     { name = "wheel", specifier = "==0.48.0" },
 ]
 
@@ -286,11 +286,11 @@ wheels = [
 
 [[package]]
 name = "types-protobuf"
-version = "7.35.1.20260906"
+version = "7.37.0.20261218"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e1/6c/e3e5b3e10bc328126a39637c138f9ebfd734bf14342b9f3540039b4ab995/types_protobuf-7.35.1.20260906.tar.gz", hash = "sha256:efd1a3862d4c967dad5512ef8d56b1530ac84f182c41735b94004756518c4998", size = 69895, upload-time = "2026-09-06T06:35:28.308Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/53/de/14a83cfebc7892d3cb2ef7ce0999d17c5b2be070b3667ffffb7e3066bcfd/types_protobuf-7.37.0.20261218.tar.gz", hash = "sha256:9dcb16e91504a1ba8675e98dcb6ffb1f63e0dc763fd573b662efb215f0d0b2e5", size = 72445, upload-time = "2026-12-18T07:27:04.79Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/44/4e/f63e826c68f77ef875506d72f225918800346545ee99847bc28f3394f18d/types_protobuf-7.35.1.20260906-py3-none-any.whl", hash = "sha256:5155e48569e0dabff303fdf578db96cd31ea9a4a63b18018a4ceac6b0ae17462", size = 86419, upload-time = "2026-09-06T06:35:27.247Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/f6/3d3e03d717461b579e9c9b2b6978fff2b73ffb36f996ebc7c1f5b41ab49a/types_protobuf-7.37.0.20261218-py3-none-any.whl", hash = "sha256:cbf9833990e64b7a1127237ca5cdd64042d2abefcd6907e276ae1c24b0d09834", size = 90766, upload-time = "2026-12-18T07:27:03.96Z" },
 ]
 
 [[package]]
