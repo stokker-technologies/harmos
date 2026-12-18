@@ -74,9 +74,9 @@ futures-util = { workspace = true }
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
 
 # Networking
-russh = { workspace = true, features = ["ring"], optional = true }
+russh = { workspace = true, features = ["aws-lc-rs"], optional = true }
 russh-sftp = { workspace = true, optional = true }
-suppaftp = { workspace = true, features = ["tokio-rustls-ring"], optional = true }
+suppaftp = { workspace = true, features = ["tokio-rustls-aws-lc-rs"], optional = true }
 
 # Storage
 
@@ -116,7 +116,7 @@ tracing-subscriber = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 # Networking
-libunftp = { workspace = true, features = ["ring"] }
+libunftp = { workspace = true, features = ["aws_lc_rs"] }
 unftp-sbe-fs = { workspace = true }
 
 # Storage

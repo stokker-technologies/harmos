@@ -23,7 +23,7 @@ use crate::execution::operations::{ExecutionContext, ServingError};
 use harmos_protocol::model;
 use harmos_storage::{FileCapture, FileRead, FileSource, StorageManager};
 use prost::Message;
-use ring::digest;
+use aws_lc_rs::digest;
 
 /* === Structs === */
 

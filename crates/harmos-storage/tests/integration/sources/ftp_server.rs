@@ -62,7 +62,7 @@ pub(super) async fn start_counted(root: &Path) -> (SocketAddr, Arc<AtomicUsize>)
             counted.fetch_add(1, Ordering::SeqCst);
             let root = root.clone();
             let server = ServerBuilder::new(Box::new(move || Filesystem::new(root.clone()).unwrap())).passive_ports(0..=0).build().unwrap();
-            tokio::spawn(server.service(stream));
+            tokio::spawn(async move { server.service(stream).await });
         }
     });
     (address, connections)

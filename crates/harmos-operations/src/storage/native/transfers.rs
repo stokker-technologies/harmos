@@ -164,7 +164,7 @@ pub(super) async fn get(
     let reference: harmos_storage::FileReference = file.clone();
     if reference.position.history != storage.get_saved_position().history {
         let bytes = super::admission::plan(&file)?;
-        let mut selection = ring::digest::Context::new(&ring::digest::SHA256);
+        let mut selection = aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256);
         selection.update(b"storage.application_content:");
         selection.update(&(bytes.len() as u64).to_le_bytes());
         selection.update(&bytes);
