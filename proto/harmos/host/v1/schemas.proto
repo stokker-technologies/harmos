@@ -27,7 +27,7 @@ message SchemasListRequest {
   optional string schema = 1;
 }
 
-// Returns the typed persisted-schema registry selection; one larger than the storage response limits is refused, so select one schema.
+// Returns the typed persisted-schema registry selection; a selection exceeding the maximum response size is refused.
 message SchemasListResponse {
   repeated SchemaDescription schemas = 1;
 }

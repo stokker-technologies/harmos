@@ -117,7 +117,7 @@ impl Schemas {
     async fn serve(context: ExecutionContext, request: SchemasListRequest) -> Result<SchemasListResponse, Error> {
         Self::authorize(&request)?;
         let storage = storage(&context)?;
-        let schemas = listed(&storage, &SchemaSelection { schema: None }, |entry: &StorageSchema| {
+        let schemas = listed(&storage, &SchemaSelection { schema: None }, request.schema.is_some(), |entry: &StorageSchema| {
             request.schema.as_ref().is_none_or(|schema| schema == entry.key.id.as_str()).then(|| SchemaDescription {
                 position: Some(entry.position.clone().into()),
                 key: Some(entry.key.clone().into()),
@@ -137,7 +137,7 @@ impl Streams {
         let storage = storage(&context)?;
         let schema = request.schema.map(Identifier::new).transpose().map_err(harmos_domain::Error::from)?;
         let selection = IdentitySelection { kind: IdentityKind::Streams, schema };
-        let streams = listed(&storage, &selection, |entry: &StoredIdentity| match entry {
+        let streams = listed(&storage, &selection, selection.schema.is_some(), |entry: &StoredIdentity| match entry {
             StoredIdentity::Stream { schema, scope, item, stream, first } => Some(StreamIdentity {
                 schema: Some(schema.clone().into()),
                 scope: scope.as_ref().map(|scope| scope.to_string()),
@@ -174,32 +174,38 @@ fn serving(error: Error) -> ServingError {
         error => ServingError::Native(Arc::new(error)),
     }
 }
-// Collects One Response Within the Storage Response Limits, Refusing a Larger Selection.
+// Collects One Response Within the Message Size Every Host Carrier Accepts, Refusing a Larger Selection.
 async fn listed<T: Entry, M: prost::Message>(
-    storage: &StorageManager, selection: &T::Selection, mut select: impl FnMut(&T) -> Option<M>,
+    storage: &StorageManager, selection: &T::Selection, narrowed: bool, mut select: impl FnMut(&T) -> Option<M>,
 ) -> Result<Vec<M>, Error> {
-    let limits = storage.settings().response;
-    // One Row Past the Limit Reveals an Oversized Selection; Storage Bounds Each Page's Bytes Itself.
-    let page = ReadLimits {
-        rows: limits.batch_rows.saturating_add(1),
+    let settings = storage.settings();
+    let maximum = settings.transfer_message_bytes().get();
+    // Storage Bounds Each Page's Bytes Itself.
+    let limits = ReadLimits {
+        rows: settings.response.batch_rows,
         bytes: NonZeroUsize::MAX,
     };
     let through = storage.get_saved_position().sequence;
     let (mut after, mut bytes, mut listed) = (0, 0, Vec::new());
     while after < through {
-        let entries = storage.page::<T>(selection, after, page).await?;
-        let Some(last) = entries.entries().last() else { break };
+        let page = storage.page::<T>(selection, after, limits).await?;
+        let Some(last) = page.entries().last() else { break };
         after = last.position().sequence;
-        for entry in entries.entries().iter().filter(|entry| entry.position().sequence <= through) {
+        for entry in page.entries().iter().filter(|entry| entry.position().sequence <= through) {
             let Some(message) = select(entry) else { continue };
-            bytes += message.encoded_len();
-            listed.push(message);
-            if listed.len() > limits.batch_rows.get() || bytes > limits.batch_bytes.get() {
+            let length = message.encoded_len();
+            bytes += 1 + prost::length_delimiter_len(length) + length;
+            if bytes > maximum {
                 return Err(Error::InvalidInput {
                     field: "registry listing",
-                    reason: "the selection exceeds the storage response limits; select one schema to narrow it",
+                    reason: if narrowed {
+                        "the selection for this schema exceeds the maximum response size"
+                    } else {
+                        "the selection exceeds the maximum response size; select one schema"
+                    },
                 });
             }
+            listed.push(message);
         }
     }
     Ok(listed)

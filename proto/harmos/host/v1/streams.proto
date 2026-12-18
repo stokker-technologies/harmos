@@ -27,7 +27,7 @@ message StreamsListRequest {
   optional string schema = 1;
 }
 
-// Returns the typed stored-stream registry selection; one larger than the storage response limits is refused, so select one schema.
+// Returns the typed stored-stream registry selection; a selection exceeding the maximum response size is refused.
 message StreamsListResponse {
   repeated StreamIdentity streams = 1;
 }
