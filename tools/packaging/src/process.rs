@@ -75,9 +75,7 @@ impl Process {
         #[cfg(windows)]
         {
             // JobObject Replaces Native Flags; Its Wrapper Preserves Explicit Policy.
-            let mut flags = process_wrap::std::CreationFlags(Default::default());
-            flags.0.0 = 0x08000000;
-            command.wrap(flags).wrap(process_wrap::std::JobObject);
+            command.wrap(process_wrap::std::CreationFlags(0x08000000)).wrap(process_wrap::std::JobObject);
         }
         let child = Arc::new(Mutex::new(command.spawn()?));
         let retained = child.clone();
