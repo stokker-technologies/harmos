@@ -29,7 +29,6 @@ use std::{
 use futures_util::{StreamExt, stream};
 use prost::Message;
 use prost_types::Timestamp;
-use serde_json::Value;
 use tokio::sync::{Notify, mpsc};
 use tonic::{Code, Status};
 
@@ -434,9 +433,8 @@ async fn collection_scopes_share_members_but_keep_independent_clocks_and_selecti
     stored(&host, 16).await;
     assert_eq!(*fixture.ticks.lock().unwrap(), BTreeMap::from([("first".into(), 4), ("second".into(), 4)]));
     assert!(host.stored.lock().unwrap().iter().all(|(definition, row)| {
-        let scope = serde_json::from_str::<Value>(row.context.as_ref().unwrap()).unwrap();
-        (definition.id() == "fixture.alpha" && scope["scope"] == "first")
-            || (definition.id() == "fixture.beta" && scope["scope"] == "second")
+        let scope = row.scope.as_deref();
+        (definition.id() == "fixture.alpha" && scope == Some("first")) || (definition.id() == "fixture.beta" && scope == Some("second"))
     }));
     first.close().await.unwrap();
     second.close().await.unwrap();
@@ -505,10 +503,10 @@ async fn collection_rows_preserve_submicrosecond_tick_times() {
                 .iter()
                 .filter(|(definition, _)| definition.id() == id)
                 .map(|(_, row)| {
-                    let context = serde_json::from_str::<Value>(row.context.as_ref().unwrap()).unwrap();
+                    let nanos = row.source_unix_nanos.unwrap();
                     Timestamp {
-                        seconds: context["source_time"]["seconds"].as_i64().unwrap(),
-                        nanos: context["source_time"]["nanos"].as_i64().unwrap() as i32,
+                        seconds: nanos.div_euclid(1_000_000_000),
+                        nanos: nanos.rem_euclid(1_000_000_000) as i32,
                     }
                 })
                 .collect::<Vec<_>>();
@@ -576,10 +574,7 @@ async fn collection_backpressure() {
                 let actual = rows
                     .iter()
                     .zip(&values)
-                    .filter(|((definition, row), _)| {
-                        let context = serde_json::from_str::<Value>(row.context.as_ref().unwrap()).unwrap();
-                        definition.id() == id && context["scope"] == scope
-                    })
+                    .filter(|((definition, row), _)| definition.id() == id && row.scope.as_deref() == Some(scope))
                     .map(|(_, value)| value["now"]["seconds"].as_i64().unwrap())
                     .collect::<Vec<_>>();
                 let expected = if id == "fixture.alpha" {

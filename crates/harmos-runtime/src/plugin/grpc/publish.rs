@@ -26,7 +26,7 @@ use std::{
 
 // Third Party Imports
 use futures_util::stream;
-use serde_json::{Map, Value};
+
 use tokio::{
     sync::{self, mpsc, watch},
     task::JoinSet,
@@ -721,19 +721,14 @@ fn unix_nanos(date: SystemTime) -> Result<i128, Error> {
     nanos.ok_or_else(|| invalid("Grant Sample Window: move the clock's date into the supported timestamp range"))
 }
 
-/// The Context JSON Each Stored Row Carries: the Trusted Scope and a Device's Own Time.
-fn row_context(operations: &Manager, source_time: Option<prost_types::Timestamp>) -> Option<String> {
-    match operations.call_context().get::<Scope>() {
-        Some(scope) => {
-            let mut context = Map::new();
-            context.insert("scope".into(), serde_json::json!(scope.as_str()));
-            if let Some(at) = source_time {
-                context.insert("source_time".into(), serde_json::json!({"seconds": at.seconds, "nanos": at.nanos}));
-            }
-            Some(Value::Object(context).to_string())
-        }
-        None => source_time.map(|at| format!("{{\"source_time\":{{\"seconds\":{},\"nanos\":{}}}}}", at.seconds, at.nanos)),
-    }
+/// The Trusted Scope Each Published Row Carries, if the Plugin Publishes Inside a Scoped Unit.
+fn row_scope(operations: &Manager) -> Option<String> {
+    operations.call_context().get::<Scope>().map(|scope| scope.as_str().to_owned())
+}
+
+/// A Device Sample Time in Unix Nanoseconds.
+fn unix_nanos_of(at: prost_types::Timestamp) -> i64 {
+    at.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(at.nanos))
 }
 
 async fn change_demand(
@@ -866,7 +861,9 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                             PublicationRow {
                                 payload,
                                 published_unix_micros: Some(published.seconds * 1_000_000 + i64::from(published.nanos) / 1000),
-                                context: row_context(&operations, sample.at),
+                                context: None,
+                                scope: row_scope(&operations),
+                                source_unix_nanos: sample.at.map(unix_nanos_of),
                             },
                             None,
                             &[clock, &host],
@@ -1050,7 +1047,7 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                 // Accepted Ingestion Is Host Work: It Holds Both the Demand's and the Runtime Clock.
                 let _window = clock.activity("plugin window ingest");
                 let _ingesting = host.activity("Ingest Accepted Samples");
-                let context = row_context(&operations, None);
+                let scope = row_scope(&operations);
                 let mut receipt = None;
                 if let super::samples::Answer::Rows(ticks) = parts {
                     // Decode and Bound the Complete Successful Window Before Publishing Any of Its Rows.
@@ -1070,14 +1067,8 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                         streak.sampled();
                         let at = i128::from(start_nanos) + i128::from(tick.offset) * period_nanos as i128;
                         let at = i64::try_from(at).map_err(|_| invalid("Publish Collection Rows: move the clock before 2262"))?;
-                        // Preserve Exact Tick Time on the Existing Source-Time Field.
-                        let context = row_context(
-                            &operations,
-                            Some(prost_types::Timestamp {
-                                seconds: at.div_euclid(1_000_000_000),
-                                nanos: at.rem_euclid(1_000_000_000) as i32,
-                            }),
-                        );
+                        // Preserve Exact Tick Time as the Row's Source Time.
+                        let source_unix_nanos = Some(at);
                         for group in tick.streams {
                             let (row, writer) = &members[&group.stream];
                             if !active.contains(&group.stream) {
@@ -1086,7 +1077,7 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                             for bytes in group.rows {
                                 let payload = row.decode(&bytes)?;
                                 payload_bytes = payload_bytes
-                                    .saturating_add(payload.capacity() as u128 + context.as_ref().map_or(0, String::capacity) as u128);
+                                    .saturating_add(payload.capacity() as u128 + scope.as_ref().map_or(0, String::capacity) as u128);
                                 if !streams::claim(staged.len() as u64 + 1, payload_bytes).1 {
                                     return Err(admission(&stream, StreamPublicationError::Capacity));
                                 }
@@ -1095,7 +1086,9 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                                     PublicationRow {
                                         payload,
                                         published_unix_micros: Some(at.div_euclid(1000)),
-                                        context: context.clone(),
+                                        context: None,
+                                        scope: scope.clone(),
+                                        source_unix_nanos,
                                     },
                                 ));
                             }
@@ -1143,7 +1136,9 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                                         PublicationRow {
                                             payload,
                                             published_unix_micros: Some(first.div_euclid(1000)),
-                                            context: context.clone(),
+                                            context: None,
+                                            scope: scope.clone(),
+                                            source_unix_nanos: None,
                                         },
                                         gaps.remove(&stream),
                                         &[clock, &host],

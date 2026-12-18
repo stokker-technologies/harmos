@@ -28,7 +28,7 @@ async fn device_samples_need_no_window_and_keep_source_time_separate() {
     assert_eq!(host.values(), [serde_json::json!({"value": b"device"}), serde_json::json!({"value": b"source"})]);
     assert_eq!(host.rows().iter().map(|row| row.published_unix_micros).collect::<Vec<_>>(), [Some(0), Some(0)]);
     assert_eq!(host.rows()[0].context, None);
-    assert_eq!(host.rows()[1].context.as_deref(), Some("{\"source_time\":{\"seconds\":7,\"nanos\":0}}"));
+    assert_eq!(host.rows()[1].source_unix_nanos, Some(7_000_000_000));
     assert_eq!(clock.date(), std::time::SystemTime::UNIX_EPOCH);
 
     // Stop Closes Demand Before The SDK Stop Hook Replies

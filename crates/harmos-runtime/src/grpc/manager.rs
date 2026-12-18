@@ -164,6 +164,14 @@ impl GrpcManager {
         self.attach_inner(settings, None, Vec::new(), true).await
     }
 
+    /// Attach a Listener Whose gRPC Calls First Pass `admission`, Ahead of the Registered Middleware.
+    ///
+    /// Scopes a credential to one listener, such as a per-launch bearer on a loopback listener beside an
+    /// authenticated remote one. A registered HTTP service still owns its own authentication.
+    pub async fn attach_admitted(&self, settings: Settings, admission: Arc<dyn Middleware>) -> Result<Attached> {
+        self.attach_inner(settings, None, vec![admission], true).await
+    }
+
     pub async fn attach_with_certificate(
         &self, settings: Settings, certificate: super::ServerCertificate, handshake_timeout: std::time::Duration,
     ) -> Result<Attached> {

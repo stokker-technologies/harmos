@@ -413,10 +413,7 @@ fn operation_failure(mut source: &(dyn error::Error + 'static)) -> Option<harmos
         if let Some(status) = source.downcast_ref::<Status>()
             && !status.details().is_empty()
         {
-            return harmos_protocol::model::Failure::decode(status.details())
-                .ok()
-                .map(Into::into)
-                .or_else(|| harmos_operations::Failure::decode(status.details()).ok());
+            return harmos_protocol::model::Failure::decode(status.details()).ok().map(Into::into);
         }
         if let Some(harmos_operations::execution::ServingError::Native(error)) = source.downcast_ref() {
             source = error.as_ref();

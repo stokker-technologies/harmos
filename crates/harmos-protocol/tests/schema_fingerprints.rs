@@ -110,3 +110,19 @@ fn fingerprints_follow_the_message_graph_instead_of_catalog_composition() {
     catalog.types = Some(merged);
     assert_ne!(schema::declarations_digest(&catalog), digest);
 }
+
+#[test]
+fn pool_projections_match_projections_of_the_same_files() {
+    // Project Every Protocol Message Both From the Live Pool and From a Copied Descriptor Set
+    let pool = <model::ReadCut as prost_reflect::ReflectMessage>::descriptor(&model::ReadCut::default()).parent_pool().clone();
+    let types = prost_types::FileDescriptorSet {
+        file: pool.file_descriptor_protos().cloned().collect(),
+    };
+
+    // The Pool Projection Copies Only What It Selects, So Both Encode to the Same Bytes
+    for message in pool.all_messages() {
+        let copied = schema::message_types(&types, message.full_name()).unwrap();
+        let read = schema::pool_message_types(&pool, message.full_name()).unwrap();
+        assert_eq!(copied.encode_to_vec(), read.encode_to_vec(), "{}", message.full_name());
+    }
+}
