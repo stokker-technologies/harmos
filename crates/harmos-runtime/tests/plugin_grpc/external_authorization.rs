@@ -218,3 +218,58 @@ async fn external_request_grants() {
     attached.detach().await.unwrap();
     runtime.stop().await.unwrap();
 }
+
+#[tokio::test]
+async fn admission_scopes_to_one_listener() {
+    // Register A Public Host Operation And An Authorizer Without Global Authentication
+    let local = Arc::new(Runs::default());
+    let (clock, _) = harmos_runtime::clock::Clock::virtual_at(std::time::SystemTime::UNIX_EPOCH);
+    let runtime = crate::support::booted(Default::default(), |setup| {
+        setup.settings().clock(clock);
+        setup.resource::<Runs>(local.clone());
+        setup.settings().operation_settings(harmos_runtime::operations::Settings {
+            preparation_bytes: Some(std::num::NonZeroUsize::new(4096).unwrap()),
+            ..Default::default()
+        });
+    })
+    .await;
+    runtime.operations.register_catalog(local_operations_catalog(), harmos_runtime::operations::Lane::default()).await.unwrap();
+    runtime.operations.register_authorizer(Arc::new(Holdings)).unwrap();
+
+    // Admit Bearers On One Listener Only
+    let settings = || harmos_runtime::grpc::Settings {
+        address: "127.0.0.1:0".parse().unwrap(),
+        operations: GrpcServerSettings::default(),
+        reflection: false,
+        tls: None,
+        connections: std::num::NonZeroUsize::new(4).unwrap(),
+        calls_per_connection: std::num::NonZeroUsize::new(8).unwrap(),
+        request_timeout: Duration::from_secs(2),
+        shutdown_timeout: Duration::from_secs(2),
+        web: None,
+    };
+    let admitted = runtime.grpc().attach_admitted(settings(), Arc::new(Authenticate::new(Arc::new(Bearers)))).await.unwrap();
+    let open = runtime.grpc().attach(settings()).await.unwrap();
+    let connect = |address: std::net::SocketAddr| async move {
+        tonic::transport::Endpoint::from_shared(format!("http://{address}")).unwrap().connect().await.unwrap()
+    };
+    let guarded = connect(admitted.local_addr()).await;
+    let plain = connect(open.local_addr()).await;
+
+    // The Admitted Listener Refuses Unknown Bearers Before Running Anything
+    let refused = fetch(guarded.clone(), "Bearer stranger", "/fixture.gated.host.v1.Local/Fetch", 1).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::Unauthenticated);
+    assert_eq!(local.0.load(Ordering::SeqCst), 0, "refusals never run");
+    assert_eq!(fetch(guarded.clone(), "Bearer full", "/fixture.gated.host.v1.Local/Fetch", 20).await.unwrap(), 21);
+
+    // The Other Listener Never Runs That Admission: Its Call Reaches the Authorizer Without a Principal
+    let unadmitted = fetch(plain.clone(), "Bearer stranger", "/fixture.gated.host.v1.Local/Fetch", 1).await.unwrap_err();
+    assert_eq!(unadmitted.code(), tonic::Code::PermissionDenied);
+    assert_eq!(local.0.load(Ordering::SeqCst), 1);
+
+    // Shut Down Both Listeners And The Host
+    drop((guarded, plain));
+    admitted.detach().await.unwrap();
+    open.detach().await.unwrap();
+    runtime.stop().await.unwrap();
+}
