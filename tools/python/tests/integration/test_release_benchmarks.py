@@ -173,16 +173,22 @@ class BenchmarkRelease(unittest.TestCase):
             self.assertEqual(document["schema"], "benchmarks.v1")
             self.assertEqual(document["benchmarks"][0]["baseline"], 100.0)
             self.assertEqual(document["benchmarks"][0]["revision"], "a" * 40)
-            with self.assertRaises(harmos_tools.test.policy.TestError):
-                with (
-                    patch.object(harmos_tools.test.policy, "load", return_value=rules),
-                    patch.object(harmos_tools.test.evidence, "preflight"),
-                    patch.object(harmos_tools.test.archive, "_toolchain", return_value={}),
-                    patch.object(harmos_tools.test.benchmark, "_codegen", return_value={}),
-                    patch.object(harmos_tools.test.benchmark, "rust", return_value=([], 1)),
-                ):
-                    harmos_tools.test.benchmark.run(directory, "micro", False, [])
+            # A Bench Binary That Ran No Case Still Reports Its Process Memory, Which Is No Result.
+            peak = [{"bench": "query", "case": "process", "metric": "resident_peak", "unit": "bytes", "value": 4096}]
+            for produced in (peak, []):
+                with self.assertRaises(harmos_tools.test.policy.TestError):
+                    with (
+                        patch.object(harmos_tools.test.policy, "load", return_value=rules),
+                        patch.object(harmos_tools.test.evidence, "preflight"),
+                        patch.object(harmos_tools.test.archive, "_toolchain", return_value={}),
+                        patch.object(harmos_tools.test.benchmark, "_codegen", return_value={}),
+                        patch.object(harmos_tools.test.benchmark, "rust", return_value=(produced, 0)),
+                    ):
+                        harmos_tools.test.benchmark.run(directory, "micro", False, [])
             self.assertEqual(json.loads((directory / "target/benchmarks/benchmarks-micro.json").read_text())["benchmarks"], [])
+            # A Zero Baseline Has No Regression Percentage Instead of Dividing by Zero.
+            zero = reports.measurements([{**rows[0], "baseline": 0.0}], "micro", "a" * 40, 10)["benchmarks"][0]
+            self.assertIsNone(reports.regression(zero))
             for value, baseline in ((float("nan"), 1.0), (1.0, float("inf"))):
                 with self.assertRaises(reports.policy.ToolError):
                     reports.measurements(

@@ -114,7 +114,7 @@ fn seven_days_of_downsampling() {
         writer.push(&page, &mut || Ok(())).unwrap();
     }
     let table = writer.finish().unwrap();
-    for algorithm in [Algorithm::Decimate, Algorithm::Extrema, Algorithm::Lttb, Algorithm::LttbLog] {
+    for algorithm in [Algorithm::Decimate, Algorithm::Extrema, Algorithm::Lttb] {
         let transform = Transform::Downsample(Downsample {
             algorithm,
             max_rows: 40,

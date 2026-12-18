@@ -57,16 +57,21 @@ fn capture_statistics() {
 fn cancellation_and_finiteness() {
     for memory_bytes in [0, 4_000] {
         for statistic in [Aggregate::Median, Aggregate::Percentile(95), Aggregate::Percentile(99)] {
-            let mut accumulator = Accumulator::with_settings(Agg::Of(statistic), QueryAccumulatorSettings { memory_bytes });
-            for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-                accumulator.push(0, &ScalarValue::Float(value)).unwrap();
-            }
-            for (capture, value) in
-                [ScalarValue::Null, ScalarValue::Missing, ScalarValue::Float(-f64::MAX), ScalarValue::Float(f64::MAX)].iter().enumerate()
-            {
-                accumulator.push(capture as u64, value).unwrap();
-            }
-            let branch = accumulator.clone();
+            let filled = || {
+                let mut accumulator = Accumulator::with_settings(Agg::Of(statistic), QueryAccumulatorSettings { memory_bytes });
+                for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                    accumulator.push(0, &ScalarValue::Float(value)).unwrap();
+                }
+                for (capture, value) in
+                    [ScalarValue::Null, ScalarValue::Missing, ScalarValue::Float(-f64::MAX), ScalarValue::Float(f64::MAX)]
+                        .iter()
+                        .enumerate()
+                {
+                    accumulator.push(capture as u64, value).unwrap();
+                }
+                accumulator
+            };
+            let (accumulator, branch) = (filled(), filled());
             let mut calls = 0;
             let result = accumulator.finish(&mut || {
                 calls += 1;

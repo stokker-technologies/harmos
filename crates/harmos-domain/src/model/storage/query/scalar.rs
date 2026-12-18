@@ -106,9 +106,9 @@ impl ExactNumber {
         Ok(Self::new(negative, numerator, NonZeroU128::new(denominator).unwrap()))
     }
 
-    pub fn divide(self, count: u128) -> Result<Self> {
-        let factor = gcd(self.numerator, count);
-        let denominator = self.denominator.get().checked_mul(count / factor).ok_or(invalid("exact arithmetic overflow"))?;
+    pub fn divide(self, count: NonZeroU128) -> Result<Self> {
+        let factor = gcd(self.numerator, count.get());
+        let denominator = self.denominator.get().checked_mul(count.get() / factor).ok_or(invalid("exact arithmetic overflow"))?;
         Ok(Self::new(self.negative, self.numerator / factor, NonZeroU128::new(denominator).unwrap()))
     }
 
@@ -224,8 +224,8 @@ pub fn exact(value: &ScalarValue) -> Option<ExactNumber> {
         _ => return None,
     })
 }
-// Continued-Fraction Comparison Avoids Cross-Product Overflow.
-pub fn ratio_cmp(mut a: u128, mut b: u128, mut c: u128, mut d: u128) -> Ordering {
+// Continued-Fraction Comparison Avoids Cross-Product Overflow; Callers Pass Nonzero Denominators.
+fn ratio_cmp(mut a: u128, mut b: u128, mut c: u128, mut d: u128) -> Ordering {
     let mut reverse = false;
     loop {
         let order = (a / b).cmp(&(c / d));

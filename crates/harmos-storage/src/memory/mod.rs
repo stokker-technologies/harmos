@@ -216,7 +216,7 @@ struct Snapshot {
     at: StorageCursor,
     scope: Option<Identifier>,
     pruned_objects: BTreeMap<u64, (SchemaKey, ObjectKey)>,
-    blobs: BTreeMap<String, (FileReference, Vec<u8>)>,
+    blobs: BTreeMap<String, (FileReference, Arc<[u8]>)>,
     lost_objects_through: u64,
     objects: BTreeMap<u64, ObjectEntry>,
     deleted_objects: BTreeMap<u64, (Identifier, ObjectKey)>,
@@ -243,6 +243,9 @@ pub struct Release {
     pub item: ObjectKey,
     pub through: StorageCursor,
 }
+
+/// A Published File's Reference and Its Immutable Bytes.
+pub type PublishedFile = (FileReference, Arc<[u8]>);
 
 #[derive(Clone, Default)]
 struct Conditional {
@@ -274,7 +277,8 @@ pub struct Backend {
     pub lost_files_through: AtomicUsize,
     file_io: Mutex<()>,
     pub files: Mutex<BTreeMap<u64, FileReference>>,
-    pub blobs: Mutex<BTreeMap<String, (FileReference, Vec<u8>)>>,
+    // Published Bytes Are Immutable, So Snapshots Share Them Instead of Copying.
+    pub blobs: Mutex<BTreeMap<String, PublishedFile>>,
     snapshots: Mutex<BTreeMap<Vec<u8>, Arc<Snapshot>>>,
     retained_snapshots: Mutex<BTreeMap<Vec<u8>, RetainedImage>>,
     next_snapshot: AtomicUsize,

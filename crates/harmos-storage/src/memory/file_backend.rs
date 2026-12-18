@@ -432,7 +432,7 @@ impl Backend {
                 length,
                 sha256,
             };
-            self.blobs.lock().unwrap().insert(staging.id.to_string(), (reference.clone(), bytes));
+            self.blobs.lock().unwrap().insert(staging.id.to_string(), (reference.clone(), bytes.into()));
             if self.control.finish_failures.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
                 return Err(failure(BackendFailure::Transient));
             }

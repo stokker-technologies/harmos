@@ -44,7 +44,6 @@ pub enum Algorithm {
     Decimate,
     Extrema,
     Lttb,
-    LttbLog,
 }
 
 /* === Traits === */

@@ -45,16 +45,13 @@ use harmos_query::{Accumulator, Aggregate};
 /* === Tests === */
 
 #[test]
-fn spilled_statistics_preserve_exact_values_percentiles_and_clone_branches() {
+fn spilled_statistics_preserve_exact_values_and_percentiles() {
     let settings = QueryAccumulatorSettings { memory_bytes: 0 };
     let mut median = Accumulator::with_settings(Agg::Of(Aggregate::Median), settings);
     median.push(0, &ScalarValue::Unsigned(9_007_199_254_740_993)).unwrap();
     median.push(1, &ScalarValue::Unsigned(9_007_199_254_740_995)).unwrap();
-    let mut branch = median.clone();
     median.push(2, &ScalarValue::Unsigned(9_007_199_254_740_997)).unwrap();
-    branch.push(2, &ScalarValue::Unsigned(9_007_199_254_740_991)).unwrap();
     assert_eq!(median.finish(&mut || Ok(())).unwrap(), ScalarValue::Unsigned(9_007_199_254_740_995));
-    assert_eq!(branch.finish(&mut || Ok(())).unwrap(), ScalarValue::Unsigned(9_007_199_254_740_993));
     let values = vec![-7.0, 3.0, 1.0, -0.0, 9.0, -2.0, 3.0, 0.0];
     let mut sorted = values.clone();
     sorted.sort_by(f64::total_cmp);
@@ -102,15 +99,11 @@ fn one_accumulation_returns_typed_median_and_all_float_percentiles() {
             }
             accumulator.push(67, &ScalarValue::Null).unwrap();
             accumulator.push(68, &ScalarValue::Missing).unwrap();
-            let mut branch = accumulator.clone();
             let expected = separate.into_iter().map(|single| single.finish(&mut || Ok(())).unwrap()).collect::<Vec<_>>();
             let shared = accumulator.finish_ranks(&statistics, &mut || Ok(())).unwrap();
             assert_eq!(shared, expected);
             assert!(matches!(&shared[0], ScalarValue::Signed(_) | ScalarValue::Unsigned(_)));
             assert!(shared[1..7].iter().all(|value| matches!(value, ScalarValue::Float(_))));
-            branch.push(69, &ScalarValue::Unsigned(0)).unwrap();
-            let values = branch.finish_ranks(&[Aggregate::Median], &mut || Ok(())).unwrap();
-            assert_ne!(values[0], shared[0]);
         }
     }
     let mut singleton = Accumulator::with_settings(Agg::Of(Aggregate::Median), QueryAccumulatorSettings { memory_bytes: 0 });

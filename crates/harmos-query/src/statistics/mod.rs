@@ -31,7 +31,7 @@ pub use grid::{Grid, GridBin};
 pub(crate) use histogram::Histogram;
 pub use quantiles::Quantiles;
 #[cfg(test)]
-pub use reference::{decimate, extrema, lttb, lttb_log};
+pub use reference::{decimate, extrema, lttb};
 pub(crate) use summary::Summary;
 pub use totals::{Number, Totals};
 

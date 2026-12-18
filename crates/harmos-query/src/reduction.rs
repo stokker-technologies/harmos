@@ -103,19 +103,6 @@ impl Coordinates {
         }
         Ok((x / (end - start) as f64, y / (end - start) as f64))
     }
-
-    fn partition(&mut self, edge: f64) -> Result<usize> {
-        let (mut low, mut high) = (0, self.length);
-        while low < high {
-            let middle = low + (high - low) / 2;
-            if self.get(middle)?.0 < edge {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
-        Ok(low)
-    }
 }
 
 impl Selection {
@@ -312,7 +299,6 @@ fn coordinates(input: &Spool, plan: &Downsample, cache_bytes: usize, check: &mut
     let mut writer = if cached { None } else { Some(BufWriter::with_capacity(1024 * 1024, crate::config::spill_file().map_err(io)?)) };
     let mut cache = Vec::with_capacity(if cached { input.rows } else { 0 });
     let mut first_time = None;
-    let mut previous = None;
     let (mut offset, mut length) = (0usize, 0usize);
     let field = plan.value.as_ref().ok_or_else(|| invalid("missing downsample value field"))?;
     let mut fields = vec![Projection { field: field.clone(), name: "y".into() }];
@@ -345,9 +331,6 @@ fn coordinates(input: &Spool, plan: &Downsample, cache_bytes: usize, check: &mut
             let (Some(x), Some(y)) = (x, y) else {
                 continue;
             };
-            if matches!(plan.algorithm, Algorithm::LttbLog) && (x <= 0.0 || previous.is_some_and(|previous| previous > x)) {
-                return Err(invalid("logarithmic LTTB requires positive ordered coordinates"));
-            }
             if let Some(writer) = &mut writer {
                 writer.write_all(&x.to_le_bytes()).map_err(io)?;
                 writer.write_all(&y.to_le_bytes()).map_err(io)?;
@@ -355,7 +338,6 @@ fn coordinates(input: &Spool, plan: &Downsample, cache_bytes: usize, check: &mut
             } else {
                 cache.push((x, y, source));
             }
-            previous = Some(x);
             length += 1;
         }
         offset += batch.num_rows();
@@ -378,43 +360,22 @@ fn coordinate(array: &dyn Array, row: usize) -> Result<Option<f64>> {
 fn triangles(points: &mut Coordinates, plan: &Downsample, selected: &mut Selection, check: &mut impl FnMut() -> Result<()>) -> Result<()> {
     let length = points.length;
     let count = plan.max_rows;
-    let first = points.get(0)?.0.max(f64::MIN_POSITIVE);
-    let last = points.get(length - 1)?.0;
-    let low = first.ln();
-    let span = last.ln() - low;
-    let logarithmic = matches!(plan.algorithm, Algorithm::LttbLog) && last.is_finite() && last > first && span > 0.0;
     let buckets = count - 2;
     let bucket_width = (length - 2) as f64 / buckets as f64;
-    let edge = |bucket: usize| (low + (bucket as f64 / buckets as f64) * span).exp();
     selected.push(points.get(0)?.2)?;
     let mut previous = 0;
     for bucket in 0..buckets {
         check()?;
-        let (start, end, ahead) = if logarithmic {
-            let start = points.partition(edge(bucket))?.min(length - 1);
-            let end = points.partition(edge(bucket + 1))?.clamp(start + 1, length);
-            let ahead = if bucket < buckets - 1 { points.partition(edge(bucket + 2).min(last))?.clamp(end, length) } else { length };
-            (start, end, ahead)
-        } else {
-            let start = 1 + (bucket as f64 * bucket_width).floor() as usize;
-            let end = (1 + ((bucket + 1) as f64 * bucket_width).floor() as usize).min(length - 1);
-            let ahead = if bucket < buckets - 1 { (1 + ((bucket + 2) as f64 * bucket_width).floor() as usize).min(length) } else { length };
-            (start, end, ahead)
-        };
-        let (mut mean_x, mean_y) = points.mean(end, ahead, check)?;
-        let (mut previous_x, previous_y, _) = points.get(previous)?;
-        if logarithmic {
-            previous_x = previous_x.max(f64::MIN_POSITIVE).ln();
-            mean_x = mean_x.max(f64::MIN_POSITIVE).ln();
-        }
+        let start = 1 + (bucket as f64 * bucket_width).floor() as usize;
+        let end = (1 + ((bucket + 1) as f64 * bucket_width).floor() as usize).min(length - 1);
+        let ahead = if bucket < buckets - 1 { (1 + ((bucket + 2) as f64 * bucket_width).floor() as usize).min(length) } else { length };
+        let (mean_x, mean_y) = points.mean(end, ahead, check)?;
+        let (previous_x, previous_y, _) = points.get(previous)?;
         let mut picked = start;
         let mut largest: Option<f64> = None;
         for index in start..end {
             check()?;
-            let (mut x, y, _) = points.get(index)?;
-            if logarithmic {
-                x = x.max(f64::MIN_POSITIVE).ln();
-            }
+            let (x, y, _) = points.get(index)?;
             let area = ((previous_x - mean_x) * (y - previous_y) - (previous_x - x) * (mean_y - previous_y)).abs();
             // Iterator::max_by Selects The Last Equal Candidate.
             if largest.is_none_or(|largest| !area.total_cmp(&largest).is_lt()) {

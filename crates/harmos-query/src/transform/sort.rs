@@ -16,18 +16,15 @@ pub use harmos_domain::model::storage::query::transform::sort::{Sort, SortKey};
 /* === Imports === */
 
 // Standard Library Imports
-use std::cmp::Ordering;
 
 // Third Party Imports
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 
 // Local Imports
-use super::{invalid, scalar_type, take};
+use super::{invalid, scalar_type};
 use crate::Result;
-use crate::statistics::sort_values;
 use crate::transform::FieldPathExecution;
-use harmos_domain::model::storage::query::scalar::ScalarValue;
 
 /* === Constants === */
 
@@ -63,42 +60,7 @@ impl SortExecution for Sort {
     }
 
     fn apply(&self, input: &RecordBatch, check: &mut impl FnMut() -> Result<()>) -> Result<RecordBatch> {
-        let mut indices = (0..input.num_rows() as u64).collect::<Vec<_>>();
-        sort_values(&mut indices, |left, right| {
-            check()?;
-            for key in &self.keys {
-                let left = key.field.value(input, left as usize)?;
-                let right = key.field.value(input, right as usize)?;
-                let absent = |value: &ScalarValue| matches!(value, ScalarValue::Null | ScalarValue::Missing);
-                let null_order = match (absent(&left), absent(&right)) {
-                    (true, true) => Ordering::Equal,
-                    (true, false) => {
-                        if key.nulls_first {
-                            Ordering::Less
-                        } else {
-                            Ordering::Greater
-                        }
-                    }
-                    (false, true) => {
-                        if key.nulls_first {
-                            Ordering::Greater
-                        } else {
-                            Ordering::Less
-                        }
-                    }
-                    (false, false) => {
-                        let order = left.compare(&right)?;
-                        if key.descending { order.reverse() } else { order }
-                    }
-                };
-                if !null_order.is_eq() {
-                    return Ok(null_order);
-                }
-            }
-            // Original row order is a final tie key, independent of sort direction.
-            Ok(left.cmp(&right))
-        })?;
-        take(input, indices)
+        crate::ordering::sort_batch(input, self, check)
     }
 }
 
