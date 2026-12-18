@@ -14,7 +14,6 @@ mod boxes;
 pub(crate) mod buckets;
 mod grid;
 mod histogram;
-mod order_stats;
 mod quantiles;
 #[cfg(test)]
 mod reference;

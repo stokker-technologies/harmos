@@ -71,7 +71,7 @@ use harmos_runtime::{
     clock::Clock,
     grpc,
     plugin::manager::{Manager, PluginManagerSettings},
-    storage::{StorageBackends, StorageManager},
+    storage::{StorageBackends, StorageManager, StorageSettings},
 };
 use harmos_storage::FileMetadata;
 
@@ -128,6 +128,9 @@ impl Host {
         Self::with_clock(root, backends, clock).await
     }
     pub async fn with_clock(root: &Path, backends: &Backends, clock: Clock) -> Self {
+        Self::with_storage(root, backends, clock, storage_settings()).await
+    }
+    pub async fn with_storage(root: &Path, backends: &Backends, clock: Clock, storage_settings: StorageSettings) -> Self {
         report::diagnostics();
         let storage = StorageManager::with_catalog(
             harmos_runtime::storage::ObjectCatalog::new(),
@@ -135,7 +138,7 @@ impl Host {
                 primary: backends.data.clone(),
                 state: backends.recovery.clone(),
             },
-            storage_settings(),
+            storage_settings,
         )
         .unwrap();
         let manager = Manager::new(storage.clone(), settings(root)).unwrap();

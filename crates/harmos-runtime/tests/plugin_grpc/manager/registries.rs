@@ -12,7 +12,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::sync::atomic::Ordering;
+use std::{ops::Range, sync::atomic::Ordering, time::SystemTime};
 
 // Third Party Imports
 use tonic::Code;
@@ -25,6 +25,7 @@ use harmos_protocol::host::{OperationsGetRequest, OperationsListRequest, SchemaD
 use harmos_runtime::schema::{Described, graph::Schema};
 use harmos_runtime::{
     Identifier,
+    clock::Clock,
     storage::{RecordInput, StreamInput},
 };
 
@@ -126,5 +127,51 @@ async fn typed_registries_preserve_models_and_hide_private_operations() {
     host.policy.0.store(false, Ordering::SeqCst);
     assert!(operations.list(OperationsListRequest {}).await.is_err());
     assert!(streams.list(StreamsListRequest { schema: None }).await.is_err());
+    host.close().await;
+}
+
+#[tokio::test]
+async fn stream_listings_grow_until_one_response_cannot_hold_them() {
+    let root = tempfile::tempdir().unwrap();
+    let backends = Backends::new();
+    let mut settings = crate::storage::fixture::storage_settings();
+    settings.transfer.chunk_bytes = Some(16 * 1024);
+    let (clock, _) = Clock::virtual_at(SystemTime::UNIX_EPOCH);
+    let host = Host::with_storage(root.path(), &backends, clock, settings).await;
+    host.runtime.operations.register_catalog(harmos_operations::host_catalog(), Default::default()).await.unwrap();
+    let key = crate::storage::fixture::schema();
+    let graph = Schema::from_declaration(u64::DEFINITION, &Default::default()).unwrap();
+    host.storage.write_schema(key.clone(), graph).await.unwrap();
+    let append = async |streams: Range<usize>| {
+        for index in streams {
+            let record = RecordInput {
+                schema: key.clone(),
+                scope: None,
+                item: Identifier::new("item").unwrap(),
+                source: None,
+                source_time: None,
+                payload: vec![7],
+            };
+            let stream = Identifier::new(format!("stream{index}")).unwrap();
+            host.storage.append_samples(vec![StreamInput { record, stream, sequence: 1 }]).await.unwrap();
+        }
+        host.storage.flush().await.unwrap();
+    };
+    let mut streams = StreamsClient::new(host.channel.clone());
+
+    // A Listing Spans Several Storage Pages.
+    let count = host.storage.settings().response.batch_rows.get() + 1;
+    append(0..count).await;
+    let listed = streams.list(StreamsListRequest { schema: None }).await.unwrap().into_inner().streams;
+    assert_eq!(listed.len(), count);
+
+    // Beyond One Message, Only an Unfiltered Request Can Be Narrowed.
+    append(count..1024).await;
+    let refused = streams.list(StreamsListRequest { schema: None }).await.unwrap_err();
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert!(refused.message().contains("select one schema"), "{}", refused.message());
+    let refused = streams.list(StreamsListRequest { schema: Some(key.id.to_string()) }).await.unwrap_err();
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert!(!refused.message().contains("select one schema"), "{}", refused.message());
     host.close().await;
 }
