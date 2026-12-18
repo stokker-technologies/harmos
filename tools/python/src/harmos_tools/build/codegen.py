@@ -17,7 +17,10 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
+import urllib.request
 import xml.etree.ElementTree
+import zipfile
 from argparse import ArgumentParser
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +45,7 @@ LANGUAGES = ("rust", "python", "csharp", "cpp")
 LIBRARY = ROOT / "crates/harmos-protocol/src/descriptors.bin"
 APPLICATION = ROOT / "sdk/rust/tests/fixtures/client/client-descriptors.bin"
 CONFORMANCE = ROOT / "sdk/rust/tests/fixtures/conformance"
+NUGET = "https://api.nuget.org/v3-flatcontainer"
 CPP_STYLE = "{BasedOnStyle: LLVM, ColumnLimit: 140, AllowShortFunctionsOnASingleLine: Empty, AllowShortLambdasOnASingleLine: None}"
 WIRE = ("**/*_pb2.py", "**/*_pb2.pyi", "**/*_pb2_grpc.py")
 
@@ -326,16 +330,33 @@ def _codegen(executable: Path, language: str, out: Path, *arguments: str | Path)
 
 
 def _csharp_tools() -> Path:
-    """Select the SDK's Pinned Grpc.Tools Compiler From the Restored Package Cache."""
+    """The SDK's Pinned Grpc.Tools Compiler, Unpacked From nuget.org So Generation Needs No .NET Restore."""
     properties = xml.etree.ElementTree.parse(ROOT / "sdk/csharp/Directory.Packages.props")
     versions = [item.attrib.get("Version") for item in properties.iter("PackageVersion") if item.attrib.get("Include") == "Grpc.Tools"]
     if len(versions) != 1 or not versions[0]:
         raise ValueError("Generate C# Bindings: Pin One Grpc.Tools Version in sdk/csharp/Directory.Packages.props")
+    version = versions[0].lower()
     system = {"Windows": "windows", "Darwin": "macosx"}.get(platform.system(), "linux")
     architecture = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
-    tools = Path.home() / ".nuget/packages/grpc.tools" / versions[0] / "tools" / f"{system}_{architecture}"
+    package = ROOT / "target/tools/grpc.tools" / version
+    tools = package / "tools" / f"{system}_{architecture}"
     if not tools.is_dir():
-        raise FileNotFoundError("Generate C# Bindings: Restore the Pinned Grpc.Tools Package With mise -C sdk/csharp run restore")
+        package.parent.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix="staging-", dir=package.parent))
+        try:
+            archive = staging / "package.nupkg"
+            source = f"{NUGET}/grpc.tools/{version}/grpc.tools.{version}.nupkg"
+            with urllib.request.urlopen(source) as response, archive.open("wb") as file:
+                shutil.copyfileobj(response, file)
+            with zipfile.ZipFile(archive) as files:
+                files.extractall(staging / "package")
+            shutil.rmtree(package, ignore_errors=True)
+            (staging / "package").rename(package)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+    if os.name != "nt":
+        for path in tools.iterdir():
+            path.chmod(path.stat().st_mode | 0o111)
     return tools
 
 
