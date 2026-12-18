@@ -193,8 +193,8 @@ impl Totals {
         if self.float {
             return self.moments.mean().map(ScalarValue::Float);
         }
-        let total = self.total.filter(|_| self.count() > 0)?;
-        let mean = ExactNumber::new(total < 0, total.unsigned_abs(), NonZeroU128::MIN).divide(u128::from(self.count())).ok()?;
+        let (total, count) = (self.total?, NonZeroU128::new(u128::from(self.count()))?);
+        let mean = ExactNumber::new(total < 0, total.unsigned_abs(), NonZeroU128::MIN).divide(count).ok()?;
         Some(self.integral(mean))
     }
 

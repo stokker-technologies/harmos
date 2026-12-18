@@ -176,7 +176,7 @@ impl Accumulator {
                     let midpoint = scalar::exact(&values[0])
                         .expect("numeric median")
                         .checked_add(scalar::exact(&values[1]).expect("numeric median"))?
-                        .divide(2)?;
+                        .divide(NonZeroU128::new(2).unwrap())?;
                     return Ok(integral(midpoint, self.kind));
                 }
                 let rank = if let Aggregate::Percentile(rank) = statistic { *rank } else { 50 };
@@ -214,8 +214,10 @@ impl Accumulator {
             Aggregate::Sum if self.count == 0 => ScalarValue::Unsigned(0),
             Aggregate::Sum | Aggregate::Mean if floating => ScalarValue::Float(finite(self.running.value(statistic))?),
             Aggregate::Sum => integral(self.total, self.kind),
-            Aggregate::Mean if self.count == 0 => ScalarValue::Missing,
-            Aggregate::Mean => integral(self.total.divide(u128::from(self.count))?, self.kind),
+            Aggregate::Mean => match NonZeroU128::new(u128::from(self.count)) {
+                Some(count) => integral(self.total.divide(count)?, self.kind),
+                None => ScalarValue::Missing,
+            },
             Aggregate::Rms | Aggregate::Std if self.count == 0 => ScalarValue::Missing,
             Aggregate::Rms | Aggregate::Std => ScalarValue::Float(finite(self.running.value(statistic))?),
             Aggregate::Median | Aggregate::Percentile(_) if self.count == 0 => ScalarValue::Missing,
