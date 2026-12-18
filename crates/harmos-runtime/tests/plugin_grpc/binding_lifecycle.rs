@@ -380,6 +380,39 @@ async fn a_running_plugin_that_exits_reports_its_standard_error_tail() {
 }
 
 #[tokio::test]
+async fn a_crashed_plugin_whose_connection_closes_reports_its_exit_and_standard_error_tail() {
+    // The Managed Process Relays Its Plugin Connection, So the Connection Closes as the Process Dies.
+    let host = HostFixture::new().await;
+    let remote = device().await;
+    let control = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let placement = Placement::Managed(Managed {
+        executable: support::binary("harmos-managed-stub-fixture"),
+        directory: None,
+        arguments: vec![
+            control.local_addr().unwrap().to_string().into(),
+            remote.address.trim_start_matches("http://").into(),
+            "relay-crash".into(),
+        ],
+        environment: Default::default(),
+    });
+    let (attached, accepted) = tokio::join!(host.runtime.attach_grpc(placement, settings()), control.accept());
+    let attached = attached.unwrap();
+    let mut status = attached.status();
+    drop(accepted.unwrap());
+    support::offline(&mut status).await;
+
+    // A Closed Connection Still Reports the Process's Exit Status and Its Last Lines, Not a Bare Disconnect.
+    let error = attached.stop("Already Exited").await.unwrap_err();
+    let Error::Exit { status, diagnostics } = error.as_ref() else { panic!("Report the Exit: {error}") };
+    assert_eq!(status.code(), Some(9));
+    assert_eq!(
+        diagnostics.lines().filter(|line| line.starts_with("crash line")).collect::<Vec<_>>(),
+        ["crash line 1", "crash line 2", "crash line 3"]
+    );
+    host.runtime.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_managed_plugin_that_outlives_its_stop_grace_is_ended_and_the_stop_succeeds() {
     // A Managed Process Fronting an In-Process Plugin Never Answers Stop and Never Exits on Its Own.
     let host = HostFixture::new().await;
@@ -547,11 +580,17 @@ async fn managed_disconnect_settles_its_binding_and_kills_the_process() {
         host.signals.storage_ingested.notified().await;
     }
 
-    // Losing the Connection Settles the Binding, Then Kills and Reaps the Process.
+    // Losing the Connection Settles the Binding, Gives the Still-Running Process Its Stop Grace to Exit, Then Kills and Reaps It.
+    let grace = support::settings().stop_grace;
+    let deadline = host.clock.read().instant + grace;
     remote.drop_connection(100).await;
+    host.clock.registered_at(deadline).await;
+    assert!(support::running(process), "Keep the Process Until the Settlement's Grace Ends");
+    host.clock.advance_by(grace);
     support::offline(&mut status).await;
     assert!(matches!(binding.close().await.unwrap_err().as_ref(), Error::Transport(_)), "Report the Lost Connection");
-    assert!(matches!(attached.stop("Already Disconnected").await.unwrap_err().as_ref(), Error::Disconnected));
+    let stopped = attached.stop("Already Disconnected").await.unwrap_err();
+    assert!(matches!(stopped.as_ref(), Error::Disconnected), "Report the Disconnect: {stopped:?}");
     assert!(!support::running(process), "Kill and Reap the Disconnected Process");
     assert_eq!(rows(&host, "unit/cut"), 1);
     host.runtime.stop().await.unwrap();
