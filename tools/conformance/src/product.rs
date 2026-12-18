@@ -106,7 +106,6 @@ wrapper!(PluginsGet, harmos_operations::plugins::Get, "application.host.v1", "Pl
 wrapper!(PluginsList, harmos_operations::plugins::List, "application.host.v1", "Plugins", "List");
 wrapper!(PluginsSet, harmos_operations::plugins::Set, "application.host.v1", "Plugins", "Set");
 wrapper!(PluginsDelete, harmos_operations::plugins::Delete, "application.host.v1", "Plugins", "Delete");
-wrapper!(PluginsReplace, harmos_operations::plugins::Replace, "application.host.v1", "Plugins", "Replace");
 wrapper!(PluginsRestart, harmos_operations::plugins::Restart, "application.host.v1", "Plugins", "Restart");
 wrapper!(PluginsWatch, harmos_operations::plugins::Watch, "application.host.v1", "Plugins", "Watch");
 wrapper!(StatusGet, harmos_operations::status::Get, "application.host.v1", "Status", "Get");
@@ -162,7 +161,6 @@ pub fn plugins_catalog() -> Catalog {
     catalog.operations.push(OperationFactory::protobuf::<PluginsList>().expect("reference wrapper"));
     catalog.operations.push(OperationFactory::protobuf::<PluginsSet>().expect("reference wrapper"));
     catalog.operations.push(OperationFactory::protobuf::<PluginsDelete>().expect("reference wrapper"));
-    catalog.operations.push(OperationFactory::protobuf::<PluginsReplace>().expect("reference wrapper"));
     catalog.operations.push(OperationFactory::protobuf::<PluginsRestart>().expect("reference wrapper"));
     catalog.operations.push(OperationFactory::protobuf::<PluginsWatch>().expect("reference wrapper"));
     catalog.operations.push(OperationFactory::protobuf::<SettingsList>().expect("reference wrapper"));

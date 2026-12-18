@@ -30,8 +30,6 @@ use crate::{
     bundle::{self, Bundle, Facility, Manifest},
     plugin::grpc::Managed,
 };
-use harmos_protocol::host;
-use harmos_storage::{FileReference, StorageManager};
 
 /* === Constants === */
 
@@ -66,45 +64,6 @@ pub(super) struct Retired {
 /* === Implementations === */
 
 impl Installation {
-    /// Read an Uploaded Bundle, Verify It Against Its Declared Digest and Unpack It.
-    pub async fn upload(
-        name: &str, storage: &StorageManager, managed: &host::PluginManaged, settings: &PluginManagerSettings,
-    ) -> Result<Self, Error> {
-        let reference: FileReference = managed
-            .content
-            .clone()
-            .ok_or_else(|| Error::new("content_required", "Create Managed Plugin", "supply an immutable content reference"))?
-            .try_into()
-            .map_err(|error| problem("Read Plugin Bundle", error))?;
-        if reference.length > settings.bundle.archive_bytes as u64 {
-            return Err(Error::new("bundle_capacity", "Read Plugin Bundle", "supply a bundle within the configured archive capacity"));
-        }
-        let read = storage.open_content(&reference, None, None).await.map_err(|error| problem("Read Plugin Bundle", error))?;
-        let mut bytes = Vec::new();
-        while (bytes.len() as u64) < reference.length {
-            let range = read
-                .get_bytes(bytes.len() as u64, storage.settings().response.batch_bytes)
-                .await
-                .map_err(|error| problem("Read Plugin Bundle", error))?;
-            if range.data.is_empty() || range.data.len() > settings.bundle.archive_bytes.saturating_sub(bytes.len()) {
-                return Err(Error::new("bundle_capacity", "Read Plugin Bundle", "read bounded nonempty content ranges"));
-            }
-            bytes.extend_from_slice(&range.data);
-        }
-        let sha256 = Sha256::digest(&bytes);
-        if bytes.len() as u64 != reference.length || sha256.as_slice() != reference.sha256 {
-            return Err(Error::new("content_digest", "Read Plugin Bundle", "restore the immutable content and its digest"));
-        }
-        if sha256.as_slice() != managed.sha256 {
-            return Err(Error::new(
-                "bundle_digest",
-                "Create Managed Plugin: Bundle Digest Differs",
-                "upload the original bundle and supply its SHA-256 digest",
-            ));
-        }
-        Self::unpack(name, &bytes, &sha256.into(), settings)
-    }
-
     /// Verify a Bundle and Unpack It Into a Fresh Installation Folder Named by the Archive's SHA-256, Which the Caller Computed.
     pub fn unpack(name: &str, bytes: &[u8], sha256: &[u8; 32], settings: &PluginManagerSettings) -> Result<Self, Error> {
         let bundle = Bundle::inspect(bytes, settings.bundle).map_err(|error| problem("Verify Plugin Bundle", error))?;
@@ -264,13 +223,6 @@ fn rename_settled(from: &Path, to: &Path) -> std::io::Result<()> {
         }
     }
     fs::rename(from, to)
-}
-
-pub(super) fn remove(name: &str, executable: &str, settings: &PluginManagerSettings) -> Result<(), Error> {
-    if let Some(retired) = retire(name, executable, settings)? {
-        retired.purge();
-    }
-    Ok(())
 }
 
 /// Remove the Installations Earlier Deletes Moved Aside but Could Not Remove.

@@ -29,7 +29,7 @@ use prost::Message;
 use super::{
     Error,
     actor::{Actor, changed},
-    persistence::{Registry, SavedMutation, problem},
+    persistence::{Registry, problem},
 };
 use harmos_protocol::host::PluginEntry;
 use harmos_protocol::host::plugins;
@@ -88,25 +88,8 @@ impl Actor {
         Ok(response)
     }
     pub(super) async fn settings_set(&mut self, request: plugins::SettingsSetRequest) -> Result<plugins::SettingsSetResponse, Error> {
-        if request.request_id.is_empty() {
-            return Err(Error::new("identity_required", "Set Plugin Settings", "supply a nonempty request identity"));
-        }
-        let saved = self
-            .registry
-            .entries
-            .get(&request.name)
-            .ok_or_else(|| Error::new("entry_missing", "Set Plugin Settings", "select an existing plugin entry"))?;
-        let encoded = normalized(&request);
-        if let Some(original) = saved.settings_receipts.get(&request.request_id) {
-            if original.request != encoded {
-                return Err(Error::new(
-                    "request_conflict",
-                    "Set Plugin Settings",
-                    "resend the original payload or choose a new request identity",
-                ));
-            }
-            return plugins::SettingsSetResponse::decode(original.response.as_slice())
-                .map_err(|error| problem("Replay Plugin Settings", error));
+        if !self.registry.entries.contains_key(&request.name) {
+            return Err(Error::new("entry_missing", "Set Plugin Settings", "select an existing plugin entry"));
         }
         let mut current = snapshots(&self.registry)?;
         let current = current.remove(&request.name).ok_or_else(|| {
@@ -123,35 +106,18 @@ impl Actor {
             }
         }
         validate_values(&current.declarations, &value)?;
-        let retained = self.registry.creates.len()
-            + self.registry.entries.values().map(|entry| entry.settings_receipts.len() + entry.replacements.len()).sum::<usize>();
-        if retained >= self.settings.create_receipts.get() {
-            return Err(Error::new("receipt_capacity", "Set Plugin Settings", "configure capacity for retained mutation receipts"));
-        }
         let mut registry = self.registry.clone();
         let revision = registry.revision()?;
         let response = plugins::SettingsSetResponse {
             value: Some(value.clone()),
             revision: revision.clone(),
-            receipt: Some(self.receipt(request.request_id.clone())),
         };
         if response.encoded_len() > self.settings.response_bytes.get() {
-            return Err(Error::new(
-                "response_capacity",
-                "Set Plugin Settings",
-                "configure capacity for the complete settings value and receipt",
-            ));
+            return Err(Error::new("response_capacity", "Set Plugin Settings", "configure capacity for the complete settings value"));
         }
         let saved = registry.entries.get_mut(&request.name).expect("entry was selected");
         saved.settings = value.encode_to_vec();
         saved.settings_revision = revision;
-        saved.settings_receipts.insert(
-            request.request_id,
-            SavedMutation {
-                request: encoded,
-                response: response.encode_to_vec(),
-            },
-        );
         let entry = PluginEntry::decode(saved.entry.as_slice()).map_err(|error| problem("Set Plugin Settings", error))?;
         self.commit(registry, changed(entry)).await?;
         Ok(response)
@@ -244,26 +210,6 @@ pub(super) fn snapshots(registry: &Registry) -> Result<BTreeMap<String, Snapshot
 }
 
 /* === Private Functions === */
-
-fn normalized(request: &plugins::SettingsSetRequest) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    for value in [request.name.as_bytes(), request.expected_revision.as_slice()] {
-        bytes.extend_from_slice(&(value.len() as u64).to_le_bytes());
-        bytes.extend_from_slice(value);
-    }
-    bytes.push(u8::from(request.value.is_some()));
-    if let Some(value) = &request.value {
-        let ordered = value.values.iter().collect::<BTreeMap<_, _>>();
-        for (name, value) in ordered {
-            bytes.extend_from_slice(&(name.len() as u64).to_le_bytes());
-            bytes.extend_from_slice(name.as_bytes());
-            let value = value.encode_to_vec();
-            bytes.extend_from_slice(&(value.len() as u64).to_le_bytes());
-            bytes.extend_from_slice(&value);
-        }
-    }
-    bytes
-}
 
 fn validate_values(declarations: &[SettingDeclaration], value: &SettingValues) -> Result<(), Error> {
     for declaration in declarations {

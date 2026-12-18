@@ -299,23 +299,6 @@ impl Visibility {
         }
     }
 }
-/// Reports a mutation's accepted and durable positions separately; acceptance alone does not promise persisted bytes.
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct Receipt {
-    /// Caller request identity, or the mutation window/key correlation used by storage; some conditional operations leave it empty.
-    #[prost(string, tag = "1")]
-    pub request_id: ::prost::alloc::string::String,
-    /// Position accepted by the owner, when one exists; it is not by itself a durability acknowledgement.
-    #[prost(message, optional, tag = "2")]
-    pub accepted_at: ::core::option::Option<Position>,
-    /// Position acknowledged durable, when supplied; staging receipts may omit both positions.
-    #[prost(message, optional, tag = "3")]
-    pub durable_at: ::core::option::Option<Position>,
-    /// Whether the reported mutation outcome has completed, independently of whether a durable position is present.
-    #[prost(bool, tag = "4")]
-    pub completed: bool,
-}
 /// Declares the plugin's settings in one typed contribution section of its reported description.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -712,6 +695,23 @@ impl UploadState {
             _ => None,
         }
     }
+}
+/// Reports a mutation's accepted and durable positions separately; acceptance alone does not promise persisted bytes.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Receipt {
+    /// Caller request identity, or the mutation window/key correlation used by storage; some conditional operations leave it empty.
+    #[prost(string, tag = "1")]
+    pub request_id: ::prost::alloc::string::String,
+    /// Position accepted by the owner, when one exists; it is not by itself a durability acknowledgement.
+    #[prost(message, optional, tag = "2")]
+    pub accepted_at: ::core::option::Option<Position>,
+    /// Position acknowledged durable, when supplied; staging receipts may omit both positions.
+    #[prost(message, optional, tag = "3")]
+    pub durable_at: ::core::option::Option<Position>,
+    /// Whether the reported mutation outcome has completed, independently of whether a durable position is present.
+    #[prost(bool, tag = "4")]
+    pub completed: bool,
 }
 /// Source Value: Where Bytes Come From, a Root and the Files Selected Under It.
 #[allow(clippy::all)]

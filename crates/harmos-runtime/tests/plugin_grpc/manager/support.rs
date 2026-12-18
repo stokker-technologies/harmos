@@ -33,7 +33,6 @@ use std::{
 };
 
 // Third Party Imports
-use sha2::{Digest, Sha256};
 use tokio::process::{Child, Command};
 use tonic::Streaming;
 use tonic::transport::{Channel, Endpoint};
@@ -49,7 +48,6 @@ use harmos_conformance::host::plugins_client::PluginsClient;
 use harmos_packaging::bundle::{self, Executable, Facility, Identity, Source};
 use harmos_protocol::host::PluginChange;
 use harmos_protocol::host::PluginEntry;
-use harmos_protocol::host::PluginManaged;
 use harmos_protocol::host::PluginPlacement;
 use harmos_protocol::host::PluginRemote;
 use harmos_protocol::host::PluginState;
@@ -67,13 +65,12 @@ use harmos_runtime::config::GrpcServerSettings;
 use harmos_runtime::operations::authorization::{Authorization, Authorizer, Provider};
 use harmos_runtime::operations::{CallContext, Lane};
 use harmos_runtime::{
-    Identifier, Result, Runtime,
+    Result, Runtime,
     clock::Clock,
     grpc,
-    plugin::manager::{Manager, PluginManagerSettings},
+    plugin::manager::{Install, InstallSource, Manager, PluginManagerSettings},
     storage::{StorageBackends, StorageManager, StorageSettings},
 };
-use harmos_storage::FileMetadata;
 
 /* === Constants === */
 
@@ -141,7 +138,7 @@ impl Host {
             storage_settings,
         )
         .unwrap();
-        let manager = Manager::new(storage.clone(), settings(root)).unwrap();
+        let manager = Manager::new(settings(root)).unwrap();
         let runtime = booted(Default::default(), |setup| {
             setup.settings().clock(clock).storage(&storage).plugins(manager.clone());
         })
@@ -180,26 +177,19 @@ impl Host {
     pub async fn close(self) {
         self.runtime.stop().await.unwrap();
     }
-    pub async fn upload(&self, name: &str, bytes: Vec<u8>) -> PluginManaged {
-        let digest = Sha256::digest(&bytes);
-        let mut production = self
-            .storage
-            .produce_file(FileMetadata {
-                id: Identifier::new(name).unwrap(),
-                scope: None,
-                media_type: "application/x-tar".into(),
-                expected_length: Some(bytes.len() as u64),
-                expected_sha256: Some(digest.into()),
+    /// Install a Bundle the Way an Application Does, Under `name`.
+    pub async fn install(
+        &self, name: &str, bytes: Vec<u8>, enabled: bool,
+    ) -> std::result::Result<PluginEntry, harmos_runtime::plugin::manager::Error> {
+        self.manager
+            .install(Install {
+                name: name.into(),
+                source: InstallSource::Bundle(bytes),
+                enabled,
+                origin: String::new(),
+                settings: Default::default(),
             })
             .await
-            .unwrap();
-        production.write_all(bytes).await.unwrap();
-        let file = production.finish().await.unwrap();
-        self.storage.flush_until(&file.position).await.unwrap();
-        PluginManaged {
-            content: Some(file.into()),
-            sha256: digest.to_vec(),
-        }
     }
 }
 
@@ -280,7 +270,6 @@ pub fn settings(root: &Path) -> PluginManagerSettings {
         placement: support::settings(),
         bundle: Default::default(),
         entries: nz(16),
-        create_receipts: nz(64),
         command_capacity: nz(16),
         retained_cuts: nz(64),
         watch_capacity: nz(16),
@@ -290,23 +279,11 @@ pub fn settings(root: &Path) -> PluginManagerSettings {
 pub fn remote(name: &str, url: &str) -> PluginsCreateRequest {
     PluginsCreateRequest {
         origin: None,
-        request_id: name.into(),
         name: name.into(),
         placement: Some(PluginPlacement {
             kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: url.into() })),
         }),
         value: Some(PluginValue { enabled: true }),
-    }
-}
-pub fn managed(name: &str, content: PluginManaged, enabled: bool) -> PluginsCreateRequest {
-    PluginsCreateRequest {
-        origin: None,
-        request_id: name.into(),
-        name: name.into(),
-        placement: Some(PluginPlacement {
-            kind: Some(plugin_placement::Kind::Managed(content)),
-        }),
-        value: Some(PluginValue { enabled }),
     }
 }
 pub fn list() -> PluginsListRequest {

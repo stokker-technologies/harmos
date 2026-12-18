@@ -5,7 +5,7 @@ use application_protocol::host::jobs::ProgressWatchRequest;
 use application_protocol::host::jobs::ProgressWatchResponse;
 use application_protocol::host::plugins::AnnotationsGetRequest;
 use application_protocol::host::plugins::AnnotationsGetResponse;
-use harmos::client::{CallOptions, ClientTransport, Watching, action_error, request_id};
+use harmos::client::{CallOptions, ClientTransport, Watching, action_error};
 use harmos_protocol::host::InvocationsCancelRequest;
 use harmos_protocol::host::InvocationsCancelResponse;
 use harmos_protocol::host::InvocationsCreateRequest;
@@ -29,8 +29,6 @@ use harmos_protocol::host::PluginsGetRequest;
 use harmos_protocol::host::PluginsGetResponse;
 use harmos_protocol::host::PluginsListRequest;
 use harmos_protocol::host::PluginsListResponse;
-use harmos_protocol::host::PluginsReplaceRequest;
-use harmos_protocol::host::PluginsReplaceResponse;
 use harmos_protocol::host::PluginsRestartRequest;
 use harmos_protocol::host::PluginsRestartResponse;
 use harmos_protocol::host::PluginsSetRequest;
@@ -83,7 +81,6 @@ use harmos_protocol::model::InstanceState;
 use harmos_protocol::model::PageRequest;
 use harmos_protocol::model::Position;
 use harmos_protocol::model::ReadCut;
-use harmos_protocol::model::Receipt;
 use harmos_protocol::model::SettingValues;
 use prost_reflect::ReflectMessage;
 use prost_types::Duration;
@@ -339,14 +336,12 @@ impl Clone for PluginsWatchOptions {
 }
 #[derive(Default)]
 pub struct PluginsCreateOptions {
-    pub request_id: Option<String>,
     pub origin: Option<String>,
     pub context: CallOptions,
 }
 impl Clone for PluginsCreateOptions {
     fn clone(&self) -> Self {
         Self {
-            request_id: self.request_id.clone(),
             origin: self.origin.clone(),
             context: CallOptions {
                 metadata: self.context.metadata.clone(),
@@ -398,22 +393,6 @@ impl Clone for PluginsRestartOptions {
     }
 }
 #[derive(Default)]
-pub struct PluginsReplaceOptions {
-    pub request_id: Option<String>,
-    pub context: CallOptions,
-}
-impl Clone for PluginsReplaceOptions {
-    fn clone(&self) -> Self {
-        Self {
-            request_id: self.request_id.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
 pub struct PluginsAnnotationsGetOptions {
     pub context: CallOptions,
 }
@@ -445,13 +424,11 @@ impl Clone for PluginsSettingsListOptions {
 }
 #[derive(Default)]
 pub struct PluginsSettingsSetOptions {
-    pub request_id: Option<String>,
     pub context: CallOptions,
 }
 impl Clone for PluginsSettingsSetOptions {
     fn clone(&self) -> Self {
         Self {
-            request_id: self.request_id.clone(),
             context: CallOptions {
                 metadata: self.context.metadata.clone(),
                 timeout: self.context.timeout,
@@ -1076,17 +1053,13 @@ impl Plugins {
     }
     pub async fn create(
         &self, name: impl Into<String>, placement: PluginPlacement, value: PluginValue,
-    ) -> Result<PluginsCreateResponse, tonic::Status> {
+    ) -> Result<PluginEntry, tonic::Status> {
         self.create_with(name, placement, value, PluginsCreateOptions::default()).await
     }
     pub async fn create_with(
         &self, name: impl Into<String>, placement: PluginPlacement, value: PluginValue, options: PluginsCreateOptions,
-    ) -> Result<PluginsCreateResponse, tonic::Status> {
+    ) -> Result<PluginEntry, tonic::Status> {
         let value = PluginsCreateRequest {
-            request_id: match options.request_id {
-                Some(value) => value,
-                None => request_id()?,
-            },
             name: name.into(),
             placement: Some(placement),
             value: Some(value),
@@ -1103,16 +1076,14 @@ impl Plugins {
             .await
             .map_err(|error| action_error("plugins.create", error))?;
         let response = response.into_inner();
-        Ok(response)
+        response.entry.ok_or_else(|| tonic::Status::data_loss("Read Plugins.Create: Missing Payload"))
     }
-    pub async fn set(
-        &self, name: impl Into<String>, value: PluginValue, expected_revision: Vec<u8>,
-    ) -> Result<PluginsSetResponse, tonic::Status> {
+    pub async fn set(&self, name: impl Into<String>, value: PluginValue, expected_revision: Vec<u8>) -> Result<PluginEntry, tonic::Status> {
         self.set_with(name, value, expected_revision, PluginsSetOptions::default()).await
     }
     pub async fn set_with(
         &self, name: impl Into<String>, value: PluginValue, expected_revision: Vec<u8>, options: PluginsSetOptions,
-    ) -> Result<PluginsSetResponse, tonic::Status> {
+    ) -> Result<PluginEntry, tonic::Status> {
         let value = PluginsSetRequest {
             name: name.into(),
             value: Some(value),
@@ -1129,14 +1100,14 @@ impl Plugins {
             .await
             .map_err(|error| action_error("plugins.set", error))?;
         let response = response.into_inner();
-        Ok(response)
+        response.entry.ok_or_else(|| tonic::Status::data_loss("Read Plugins.Set: Missing Payload"))
     }
-    pub async fn delete(&self, name: impl Into<String>, expected_revision: Vec<u8>) -> Result<Receipt, tonic::Status> {
+    pub async fn delete(&self, name: impl Into<String>, expected_revision: Vec<u8>) -> Result<PluginsDeleteResponse, tonic::Status> {
         self.delete_with(name, expected_revision, PluginsDeleteOptions::default()).await
     }
     pub async fn delete_with(
         &self, name: impl Into<String>, expected_revision: Vec<u8>, options: PluginsDeleteOptions,
-    ) -> Result<Receipt, tonic::Status> {
+    ) -> Result<PluginsDeleteResponse, tonic::Status> {
         let value = PluginsDeleteRequest { name: name.into(), expected_revision };
         let request = options.context.request(value);
         let response = self
@@ -1149,7 +1120,7 @@ impl Plugins {
             .await
             .map_err(|error| action_error("plugins.delete", error))?;
         let response = response.into_inner();
-        response.receipt.ok_or_else(|| tonic::Status::data_loss("Read Plugins.Delete: Missing Payload"))
+        Ok(response)
     }
     pub async fn restart(&self, name: impl Into<String>, expected_revision: Vec<u8>) -> Result<PluginEntry, tonic::Status> {
         self.restart_with(name, expected_revision, PluginsRestartOptions::default()).await
@@ -1170,36 +1141,6 @@ impl Plugins {
             .map_err(|error| action_error("plugins.restart", error))?;
         let response = response.into_inner();
         response.entry.ok_or_else(|| tonic::Status::data_loss("Read Plugins.Restart: Missing Payload"))
-    }
-    pub async fn replace(
-        &self, name: impl Into<String>, placement: PluginPlacement, expected_revision: Vec<u8>,
-    ) -> Result<PluginsReplaceResponse, tonic::Status> {
-        self.replace_with(name, placement, expected_revision, PluginsReplaceOptions::default()).await
-    }
-    pub async fn replace_with(
-        &self, name: impl Into<String>, placement: PluginPlacement, expected_revision: Vec<u8>, options: PluginsReplaceOptions,
-    ) -> Result<PluginsReplaceResponse, tonic::Status> {
-        let value = PluginsReplaceRequest {
-            name: name.into(),
-            placement: Some(placement),
-            expected_revision,
-            request_id: match options.request_id {
-                Some(value) => value,
-                None => request_id()?,
-            },
-        };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<PluginsReplaceRequest, PluginsReplaceResponse>(
-                PathAndQuery::from_static("/application.host.v1.Plugins/Replace"),
-                request,
-                PluginsReplaceResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("plugins.replace", error))?;
-        let response = response.into_inner();
-        Ok(response)
     }
 }
 #[derive(Clone)]
@@ -1269,10 +1210,6 @@ impl PluginsSettings {
             name: name.into(),
             value: Some(value),
             expected_revision,
-            request_id: match options.request_id {
-                Some(value) => value,
-                None => request_id()?,
-            },
         };
         let request = options.context.request(value);
         let response = self

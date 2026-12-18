@@ -26,31 +26,29 @@ namespace Harmos.Clients;
           string.Concat(
             "CiVoYXJtb3MvaG9zdC92MS9wbHVnaW5zL3NldHRpbmdzLnByb3RvEhZoYXJt",
             "b3MuaG9zdC52MS5wbHVnaW5zGh5oYXJtb3MvbW9kZWwvdjEvcG9zaXRpb24u",
-            "cHJvdG8aHWhhcm1vcy9tb2RlbC92MS9yZWNlaXB0LnByb3RvGh1oYXJtb3Mv",
-            "bW9kZWwvdjEvc2V0dGluZy5wcm90byJtChNTZXR0aW5nc0xpc3RSZXF1ZXN0",
-            "EhcKBG5hbWUYASABKAlIAFIEbmFtZYgBARItCgJhdBgCIAEoCzIYLmhhcm1v",
-            "cy5tb2RlbC52MS5SZWFkQ3V0SAFSAmF0iAEBQgcKBV9uYW1lQgUKA19hdCLs",
-            "AQoUU2V0dGluZ3NMaXN0UmVzcG9uc2USRwoMZGVjbGFyYXRpb25zGAEgAygL",
-            "MiMuaGFybW9zLm1vZGVsLnYxLlNldHRpbmdEZWNsYXJhdGlvblIMZGVjbGFy",
-            "YXRpb25zEjQKBXZhbHVlGAIgASgLMh4uaGFybW9zLm1vZGVsLnYxLlNldHRp",
-            "bmdWYWx1ZXNSBXZhbHVlEhoKCHJldmlzaW9uGAMgASgMUghyZXZpc2lvbhI5",
-            "CgtyZXNvbHZlZF9hdBgEIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0",
-            "UgpyZXNvbHZlZEF0IqoBChJTZXR0aW5nc1NldFJlcXVlc3QSEgoEbmFtZRgB",
-            "IAEoCVIEbmFtZRI0CgV2YWx1ZRgCIAEoCzIeLmhhcm1vcy5tb2RlbC52MS5T",
-            "ZXR0aW5nVmFsdWVzUgV2YWx1ZRIrChFleHBlY3RlZF9yZXZpc2lvbhgDIAEo",
-            "DFIQZXhwZWN0ZWRSZXZpc2lvbhIdCgpyZXF1ZXN0X2lkGAQgASgJUglyZXF1",
-            "ZXN0SWQimwEKE1NldHRpbmdzU2V0UmVzcG9uc2USNAoFdmFsdWUYASABKAsy",
+            "cHJvdG8aHWhhcm1vcy9tb2RlbC92MS9zZXR0aW5nLnByb3RvIm0KE1NldHRp",
+            "bmdzTGlzdFJlcXVlc3QSFwoEbmFtZRgBIAEoCUgAUgRuYW1liAEBEi0KAmF0",
+            "GAIgASgLMhguaGFybW9zLm1vZGVsLnYxLlJlYWRDdXRIAVICYXSIAQFCBwoF",
+            "X25hbWVCBQoDX2F0IuwBChRTZXR0aW5nc0xpc3RSZXNwb25zZRJHCgxkZWNs",
+            "YXJhdGlvbnMYASADKAsyIy5oYXJtb3MubW9kZWwudjEuU2V0dGluZ0RlY2xh",
+            "cmF0aW9uUgxkZWNsYXJhdGlvbnMSNAoFdmFsdWUYAiABKAsyHi5oYXJtb3Mu",
+            "bW9kZWwudjEuU2V0dGluZ1ZhbHVlc1IFdmFsdWUSGgoIcmV2aXNpb24YAyAB",
+            "KAxSCHJldmlzaW9uEjkKC3Jlc29sdmVkX2F0GAQgASgLMhguaGFybW9zLm1v",
+            "ZGVsLnYxLlJlYWRDdXRSCnJlc29sdmVkQXQinQEKElNldHRpbmdzU2V0UmVx",
+            "dWVzdBISCgRuYW1lGAEgASgJUgRuYW1lEjQKBXZhbHVlGAIgASgLMh4uaGFy",
+            "bW9zLm1vZGVsLnYxLlNldHRpbmdWYWx1ZXNSBXZhbHVlEisKEWV4cGVjdGVk",
+            "X3JldmlzaW9uGAMgASgMUhBleHBlY3RlZFJldmlzaW9uSgQIBBAFUgpyZXF1",
+            "ZXN0X2lkInYKE1NldHRpbmdzU2V0UmVzcG9uc2USNAoFdmFsdWUYASABKAsy",
             "Hi5oYXJtb3MubW9kZWwudjEuU2V0dGluZ1ZhbHVlc1IFdmFsdWUSGgoIcmV2",
-            "aXNpb24YAiABKAxSCHJldmlzaW9uEjIKB3JlY2VpcHQYAyABKAsyGC5oYXJt",
-            "b3MubW9kZWwudjEuUmVjZWlwdFIHcmVjZWlwdEIiqgIfSGFybW9zLkhvc3Qu",
-            "VjEuUGx1Z2luc1Jlc291cmNlc2IGcHJvdG8z"));
+            "aXNpb24YAiABKAxSCHJldmlzaW9uSgQIAxAEUgdyZWNlaXB0QiKqAh9IYXJt",
+            "b3MuSG9zdC5WMS5QbHVnaW5zUmVzb3VyY2VzYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
-          new pbr::FileDescriptor[] { global::Harmos.PositionReflection.Descriptor, global::Harmos.ReceiptReflection.Descriptor, global::Harmos.SettingReflection.Descriptor, },
+          new pbr::FileDescriptor[] { global::Harmos.PositionReflection.Descriptor, global::Harmos.SettingReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.SettingsListRequest), global::Harmos.Clients.SettingsListRequest.Parser, new[]{ "Name", "At" }, new[]{ "Name", "At" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.SettingsListResponse), global::Harmos.Clients.SettingsListResponse.Parser, new[]{ "Declarations", "Value", "Revision", "ResolvedAt" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.SettingsSetRequest), global::Harmos.Clients.SettingsSetRequest.Parser, new[]{ "Name", "Value", "ExpectedRevision", "RequestId" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.SettingsSetResponse), global::Harmos.Clients.SettingsSetResponse.Parser, new[]{ "Value", "Revision", "Receipt" }, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.SettingsSetRequest), global::Harmos.Clients.SettingsSetRequest.Parser, new[]{ "Name", "Value", "ExpectedRevision" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.SettingsSetResponse), global::Harmos.Clients.SettingsSetResponse.Parser, new[]{ "Value", "Revision" }, null, null, null, null)
           }));
     }
     #endregion
@@ -669,7 +667,6 @@ namespace Harmos.Clients;
       name_ = other.name_;
       value_ = other.value_ != null ? other.value_.Clone() : null;
       expectedRevision_ = other.expectedRevision_;
-      requestId_ = other.requestId_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -715,18 +712,6 @@ namespace Harmos.Clients;
       }
     }
 
-    /// <summary>Field number for the "request_id" field.</summary>
-    public const int RequestIdFieldNumber = 4;
-    private string requestId_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string RequestId {
-      get { return requestId_; }
-      set {
-        requestId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -745,7 +730,6 @@ namespace Harmos.Clients;
       if (Name != other.Name) return false;
       if (!object.Equals(Value, other.Value)) return false;
       if (ExpectedRevision != other.ExpectedRevision) return false;
-      if (RequestId != other.RequestId) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -756,7 +740,6 @@ namespace Harmos.Clients;
       if (Name.Length != 0) hash ^= Name.GetHashCode();
       if (value_ != null) hash ^= Value.GetHashCode();
       if (ExpectedRevision.Length != 0) hash ^= ExpectedRevision.GetHashCode();
-      if (RequestId.Length != 0) hash ^= RequestId.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -787,10 +770,6 @@ namespace Harmos.Clients;
         output.WriteRawTag(26);
         output.WriteBytes(ExpectedRevision);
       }
-      if (RequestId.Length != 0) {
-        output.WriteRawTag(34);
-        output.WriteString(RequestId);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -813,10 +792,6 @@ namespace Harmos.Clients;
         output.WriteRawTag(26);
         output.WriteBytes(ExpectedRevision);
       }
-      if (RequestId.Length != 0) {
-        output.WriteRawTag(34);
-        output.WriteString(RequestId);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -835,9 +810,6 @@ namespace Harmos.Clients;
       }
       if (ExpectedRevision.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeBytesSize(ExpectedRevision);
-      }
-      if (RequestId.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(RequestId);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -862,9 +834,6 @@ namespace Harmos.Clients;
       }
       if (other.ExpectedRevision.Length != 0) {
         ExpectedRevision = other.ExpectedRevision;
-      }
-      if (other.RequestId.Length != 0) {
-        RequestId = other.RequestId;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -900,10 +869,6 @@ namespace Harmos.Clients;
             ExpectedRevision = input.ReadBytes();
             break;
           }
-          case 34: {
-            RequestId = input.ReadString();
-            break;
-          }
         }
       }
     #endif
@@ -936,10 +901,6 @@ namespace Harmos.Clients;
           }
           case 26: {
             ExpectedRevision = input.ReadBytes();
-            break;
-          }
-          case 34: {
-            RequestId = input.ReadString();
             break;
           }
         }
@@ -986,7 +947,6 @@ namespace Harmos.Clients;
     public SettingsSetResponse(SettingsSetResponse other) : this() {
       value_ = other.value_ != null ? other.value_.Clone() : null;
       revision_ = other.revision_;
-      receipt_ = other.receipt_ != null ? other.receipt_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1020,18 +980,6 @@ namespace Harmos.Clients;
       }
     }
 
-    /// <summary>Field number for the "receipt" field.</summary>
-    public const int ReceiptFieldNumber = 3;
-    private global::Harmos.Receipt receipt_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Harmos.Receipt Receipt {
-      get { return receipt_; }
-      set {
-        receipt_ = value;
-      }
-    }
-
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -1049,7 +997,6 @@ namespace Harmos.Clients;
       }
       if (!object.Equals(Value, other.Value)) return false;
       if (Revision != other.Revision) return false;
-      if (!object.Equals(Receipt, other.Receipt)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1059,7 +1006,6 @@ namespace Harmos.Clients;
       int hash = 1;
       if (value_ != null) hash ^= Value.GetHashCode();
       if (Revision.Length != 0) hash ^= Revision.GetHashCode();
-      if (receipt_ != null) hash ^= Receipt.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1086,10 +1032,6 @@ namespace Harmos.Clients;
         output.WriteRawTag(18);
         output.WriteBytes(Revision);
       }
-      if (receipt_ != null) {
-        output.WriteRawTag(26);
-        output.WriteMessage(Receipt);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1108,10 +1050,6 @@ namespace Harmos.Clients;
         output.WriteRawTag(18);
         output.WriteBytes(Revision);
       }
-      if (receipt_ != null) {
-        output.WriteRawTag(26);
-        output.WriteMessage(Receipt);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1127,9 +1065,6 @@ namespace Harmos.Clients;
       }
       if (Revision.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeBytesSize(Revision);
-      }
-      if (receipt_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Receipt);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -1151,12 +1086,6 @@ namespace Harmos.Clients;
       }
       if (other.Revision.Length != 0) {
         Revision = other.Revision;
-      }
-      if (other.receipt_ != null) {
-        if (receipt_ == null) {
-          Receipt = new global::Harmos.Receipt();
-        }
-        Receipt.MergeFrom(other.Receipt);
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -1188,13 +1117,6 @@ namespace Harmos.Clients;
             Revision = input.ReadBytes();
             break;
           }
-          case 26: {
-            if (receipt_ == null) {
-              Receipt = new global::Harmos.Receipt();
-            }
-            input.ReadMessage(Receipt);
-            break;
-          }
         }
       }
     #endif
@@ -1223,13 +1145,6 @@ namespace Harmos.Clients;
           }
           case 18: {
             Revision = input.ReadBytes();
-            break;
-          }
-          case 26: {
-            if (receipt_ == null) {
-              Receipt = new global::Harmos.Receipt();
-            }
-            input.ReadMessage(Receipt);
             break;
           }
         }

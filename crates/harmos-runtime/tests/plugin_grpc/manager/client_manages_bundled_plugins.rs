@@ -28,7 +28,6 @@ use harmos_protocol::host::PluginState;
 use harmos_protocol::host::PluginsDeleteRequest;
 use harmos_protocol::host::PluginsRestartRequest;
 use harmos_protocol::host::PluginsWatchRequest;
-use harmos_protocol::host::{PluginPlacement, PluginsReplaceRequest, plugin_placement};
 use harmos_protocol::host::{PluginValue, PluginsSetRequest};
 use harmos_protocol::model::Failure;
 use harmos_runtime::plugin::manager::{Install, InstallSource};
@@ -67,21 +66,27 @@ async fn managed_bundle_version_survives_activation_replacement_and_reinstall() 
         };
         let replacement = bundle::build(replacement_identity.clone(), &sources, launch.as_deref(), Default::default()).unwrap();
 
-        // Upload Each Immutable Bundle Once per Launch Mode
+        // Install Each Bundle Version per Launch Mode
         let backends = Backends::new();
         let mut host = Host::start(root.path(), &backends).await;
-        let original = host.upload("original", original.bytes().to_vec()).await;
+        let original = original.bytes().to_vec();
         let reinstall = replacement.bytes().to_vec();
-        let replacement = host.upload("replacement", reinstall.clone()).await;
         let mut entries = Vec::new();
         let mut processes = Vec::new();
         for enabled in [true, false] {
             // Activation Publishes the Bundle Version While Retaining Live Metadata
             let name = if enabled { "frozen_enabled" } else { "frozen_disabled" };
             let mut watch = host.client.watch(PluginsWatchRequest { name: Some(name.into()), at: None }).await.unwrap().into_inner();
-            let mut request = support::managed(name, original.clone(), true);
-            request.origin = Some("installation".into());
-            host.client.create(request).await.unwrap();
+            host.manager
+                .install(Install {
+                    name: name.into(),
+                    source: InstallSource::Bundle(original.clone()),
+                    enabled: true,
+                    origin: "installation".into(),
+                    settings: Default::default(),
+                })
+                .await
+                .unwrap();
             let ready = support::state(&mut watch, name, PluginState::Ready, 1).await;
             let first = support::Process::observe(ready.process.as_ref().unwrap().id).await;
             let live = host.manager.activation(name).await.unwrap();
@@ -113,27 +118,29 @@ async fn managed_bundle_version_survives_activation_replacement_and_reinstall() 
                 (stopped, None)
             };
 
-            // Replacement Publishes Its Bundle Version and Reaps the Previous Child
-            let replaced = host
-                .client
-                .replace(PluginsReplaceRequest {
-                    name: ready.name,
-                    placement: Some(PluginPlacement {
-                        kind: Some(plugin_placement::Kind::Managed(replacement.clone())),
-                    }),
+            // Reinstalling Under the Same Name Publishes the New Bundle Version and Reaps the Previous Child
+            host.client
+                .delete(PluginsDeleteRequest {
+                    name: ready.name.clone(),
                     expected_revision: ready.revision,
-                    request_id: format!("replace-{name}"),
                 })
                 .await
-                .unwrap()
-                .into_inner()
-                .entry
+                .unwrap();
+            let replaced = host
+                .manager
+                .install(Install {
+                    name: ready.name,
+                    source: InstallSource::Bundle(reinstall.clone()),
+                    enabled,
+                    origin: "installation".into(),
+                    settings: Default::default(),
+                })
+                .await
                 .unwrap();
             if let Some(first) = first {
                 first.assert_exited().await;
             }
             assert_eq!(replaced.origin, "installation");
-            assert_eq!(replaced.description.as_ref().unwrap().version, replacement_identity.version.to_string());
 
             // Enable the Replaced Entry When Necessary and Observe Its Live Version
             let activating = if enabled {
@@ -216,11 +223,11 @@ async fn client_manages_bundled_plugins() {
     let root = tempfile::tempdir().unwrap();
     let backends = Backends::new();
     let mut host = Host::start(root.path(), &backends).await;
-    let content = host.upload("bundle", support::bundle(true)).await;
+    let content = support::bundle(true);
     let mut watch = host.client.watch(PluginsWatchRequest { name: Some("managed".into()), at: None }).await.unwrap().into_inner();
 
     // Create a Managed Entry and Observe Its Process Identity
-    host.client.create(support::managed("managed", content, true)).await.unwrap();
+    host.install("managed", content, true).await.unwrap();
     let ready = support::state(&mut watch, "managed", PluginState::Ready, 1).await;
     let process = ready.process.as_ref().unwrap();
     let first_id = process.id;
@@ -265,8 +272,8 @@ async fn cancelled_startup_is_reaped_before_immediate_delete() {
     let backends = Backends::new();
     let mut host = Host::start(root.path(), &backends).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let content = host.upload("starting", support::bundle_with_startup(true, Some(&listener.local_addr().unwrap().to_string()))).await;
-    let entry = host.client.create(support::managed("starting", content, true)).await.unwrap().into_inner().entry.unwrap();
+    let content = support::bundle_with_startup(true, Some(&listener.local_addr().unwrap().to_string()));
+    let entry = host.install("starting", content, true).await.unwrap();
     let (stream, _) = listener.accept().await.unwrap();
     let mut control = BufReader::new(stream);
     let mut id = String::new();
@@ -306,9 +313,9 @@ async fn failed_readiness_is_reaped_before_immediate_delete() {
     let backends = Backends::new();
     let mut host = Host::start(root.path(), &backends).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let content = host.upload("failing", support::bundle_with_startup(true, Some(&listener.local_addr().unwrap().to_string()))).await;
+    let content = support::bundle_with_startup(true, Some(&listener.local_addr().unwrap().to_string()));
     let mut watch = host.client.watch(PluginsWatchRequest { name: Some("failing".into()), at: None }).await.unwrap().into_inner();
-    host.client.create(support::managed("failing", content, true)).await.unwrap();
+    host.install("failing", content, true).await.unwrap();
     let (stream, _) = listener.accept().await.unwrap();
     let mut control = BufReader::new(stream);
     let mut id = String::new();
@@ -351,10 +358,10 @@ async fn shutdown_reaps_a_managed_child_during_startup() {
     // Observe a Native Child Held Before Readiness
     let root = tempfile::tempdir().unwrap();
     let backends = Backends::new();
-    let mut host = Host::start(root.path(), &backends).await;
+    let host = Host::start(root.path(), &backends).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let content = host.upload("starting", support::bundle_with_startup(true, Some(&listener.local_addr().unwrap().to_string()))).await;
-    host.client.create(support::managed("starting", content, true)).await.unwrap();
+    let content = support::bundle_with_startup(true, Some(&listener.local_addr().unwrap().to_string()));
+    host.install("starting", content, true).await.unwrap();
     let (stream, _) = listener.accept().await.unwrap();
     let mut control = BufReader::new(stream);
     let mut id = String::new();
@@ -373,8 +380,8 @@ async fn restart_during_startup_reaps_before_reusing_the_installation() {
     let backends = Backends::new();
     let mut host = Host::start(root.path(), &backends).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let content = host.upload("starting", support::bundle_with_startup(true, Some(&listener.local_addr().unwrap().to_string()))).await;
-    let first = host.client.create(support::managed("starting", content, true)).await.unwrap().into_inner().entry.unwrap();
+    let content = support::bundle_with_startup(true, Some(&listener.local_addr().unwrap().to_string()));
+    let first = host.install("starting", content, true).await.unwrap();
     let (stream, _) = listener.accept().await.unwrap();
     let mut control = BufReader::new(stream);
     let mut id = String::new();
@@ -420,9 +427,9 @@ async fn command_bundle_installs_starts_restarts_and_deletes() {
     let backends = Backends::new();
     let mut host = Host::start(root.path(), &backends).await;
     let program = format!("./bin/interpreter{}", env::consts::EXE_SUFFIX);
-    let content = host.upload("command", support::launch_bundle(&program, "serve conformance")).await;
+    let content = support::launch_bundle(&program, "serve conformance");
     let mut watch = host.client.watch(PluginsWatchRequest { name: Some("command".into()), at: None }).await.unwrap().into_inner();
-    host.client.create(support::managed("command", content, true)).await.unwrap();
+    host.install("command", content, true).await.unwrap();
     let ready = support::state(&mut watch, "command", PluginState::Ready, 1).await;
     let first = support::Process::observe(ready.process.as_ref().unwrap().id).await;
 
@@ -462,17 +469,16 @@ async fn command_bundle_reports_missing_program_at_install_and_activation() {
     let root = tempfile::tempdir().unwrap();
     let backends = Backends::new();
     let mut host = Host::start(root.path(), &backends).await;
-    let content = host.upload("missing-program", support::launch_bundle("./bin/missing-interpreter", "serve conformance")).await;
-    let error = host.client.create(support::managed("missing-program", content, false)).await.unwrap_err();
-    let failure = Failure::decode(error.details()).unwrap();
+    let content = support::launch_bundle("./bin/missing-interpreter", "serve conformance");
+    let failure = *host.install("missing-program", content, false).await.unwrap_err().0;
     assert!(failure.message.contains("missing-interpreter"), "{failure:?}");
     assert!(failure.action.contains("install ./bin/missing-interpreter"), "{failure:?}");
     assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
 
     // Removing an Installed Program Produces the Same Actionable Activation Error.
     let program = format!("./bin/interpreter{}", env::consts::EXE_SUFFIX);
-    let content = host.upload("removed-program", support::launch_bundle(&program, "serve conformance")).await;
-    let entry = host.client.create(support::managed("removed-program", content, false)).await.unwrap().into_inner().entry.unwrap();
+    let content = support::launch_bundle(&program, "serve conformance");
+    let entry = host.install("removed-program", content, false).await.unwrap();
     let directory = fs::read_dir(root.path().join("plugins")).unwrap().next().unwrap().unwrap().path();
     fs::remove_file(directory.join(program)).unwrap();
     let mut watch = host.client.watch(PluginsWatchRequest { name: Some(entry.name.clone()), at: None }).await.unwrap().into_inner();
@@ -505,7 +511,7 @@ async fn a_delete_that_cannot_move_the_installation_keeps_the_plugin() {
     let root = tempfile::tempdir().unwrap();
     let backends = Backends::new();
     let mut host = Host::start(root.path(), &backends).await;
-    let content = host.upload("bundle", support::bundle(true)).await;
+    let content = support::bundle(true);
     let mut watch = host
         .client
         .watch(PluginsWatchRequest {
@@ -515,7 +521,7 @@ async fn a_delete_that_cannot_move_the_installation_keeps_the_plugin() {
         .await
         .unwrap()
         .into_inner();
-    host.client.create(support::managed("example_plugin", content, true)).await.unwrap();
+    host.install("example_plugin", content, true).await.unwrap();
     let ready = support::state(&mut watch, "example_plugin", PluginState::Ready, 1).await;
     let installation = fs::read_dir(root.path().join("plugins")).unwrap().next().unwrap().unwrap().path();
     let folder = installation.file_name().unwrap().to_str().unwrap().to_owned();
@@ -565,7 +571,7 @@ async fn a_killed_launcher_takes_its_serving_child_and_delete_frees_the_installa
     let backends = Backends::new();
     let mut host = Host::start(root.path(), &backends).await;
     let program = format!("./bin/interpreter{}", env::consts::EXE_SUFFIX);
-    let content = host.upload("launcher", support::launch_bundle(&program, "launch conformance")).await;
+    let content = support::launch_bundle(&program, "launch conformance");
     let mut watch = host
         .client
         .watch(PluginsWatchRequest {
@@ -575,7 +581,7 @@ async fn a_killed_launcher_takes_its_serving_child_and_delete_frees_the_installa
         .await
         .unwrap()
         .into_inner();
-    host.client.create(support::managed("example_plugin", content, true)).await.unwrap();
+    host.install("example_plugin", content, true).await.unwrap();
     let ready = support::state(&mut watch, "example_plugin", PluginState::Ready, 1).await;
 
     // Killing Only the Launcher Ends the Activation and Its Child

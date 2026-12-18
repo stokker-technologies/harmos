@@ -3,9 +3,7 @@ import datetime
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from harmos._generated.proto.model.v1 import description_pb2 as _description_pb2
 from harmos._generated.proto.model.v1 import failure_pb2 as _failure_pb2
-from harmos._generated.proto.model.v1 import file_pb2 as _file_pb2
 from harmos._generated.proto.model.v1 import position_pb2 as _position_pb2
-from harmos._generated.proto.model.v1 import receipt_pb2 as _receipt_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -83,26 +81,22 @@ class PluginsWatchResponse(_message.Message):
     def __init__(self, resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., snapshot: _Optional[_Union[PluginSnapshot, _Mapping]] = ..., change: _Optional[_Union[PluginChange, _Mapping]] = ..., resync_required: _Optional[str] = ...) -> None: ...
 
 class PluginsCreateRequest(_message.Message):
-    __slots__ = ("request_id", "name", "placement", "value", "origin")
-    REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("name", "placement", "value", "origin")
     NAME_FIELD_NUMBER: _ClassVar[int]
     PLACEMENT_FIELD_NUMBER: _ClassVar[int]
     VALUE_FIELD_NUMBER: _ClassVar[int]
     ORIGIN_FIELD_NUMBER: _ClassVar[int]
-    request_id: str
     name: str
     placement: PluginPlacement
     value: PluginValue
     origin: str
-    def __init__(self, request_id: _Optional[str] = ..., name: _Optional[str] = ..., placement: _Optional[_Union[PluginPlacement, _Mapping]] = ..., value: _Optional[_Union[PluginValue, _Mapping]] = ..., origin: _Optional[str] = ...) -> None: ...
+    def __init__(self, name: _Optional[str] = ..., placement: _Optional[_Union[PluginPlacement, _Mapping]] = ..., value: _Optional[_Union[PluginValue, _Mapping]] = ..., origin: _Optional[str] = ...) -> None: ...
 
 class PluginsCreateResponse(_message.Message):
-    __slots__ = ("entry", "receipt")
+    __slots__ = ("entry",)
     ENTRY_FIELD_NUMBER: _ClassVar[int]
-    RECEIPT_FIELD_NUMBER: _ClassVar[int]
     entry: PluginEntry
-    receipt: _receipt_pb2.Receipt
-    def __init__(self, entry: _Optional[_Union[PluginEntry, _Mapping]] = ..., receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ...) -> None: ...
+    def __init__(self, entry: _Optional[_Union[PluginEntry, _Mapping]] = ...) -> None: ...
 
 class PluginsSetRequest(_message.Message):
     __slots__ = ("name", "value", "expected_revision")
@@ -115,12 +109,10 @@ class PluginsSetRequest(_message.Message):
     def __init__(self, name: _Optional[str] = ..., value: _Optional[_Union[PluginValue, _Mapping]] = ..., expected_revision: _Optional[bytes] = ...) -> None: ...
 
 class PluginsSetResponse(_message.Message):
-    __slots__ = ("entry", "receipt")
+    __slots__ = ("entry",)
     ENTRY_FIELD_NUMBER: _ClassVar[int]
-    RECEIPT_FIELD_NUMBER: _ClassVar[int]
     entry: PluginEntry
-    receipt: _receipt_pb2.Receipt
-    def __init__(self, entry: _Optional[_Union[PluginEntry, _Mapping]] = ..., receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ...) -> None: ...
+    def __init__(self, entry: _Optional[_Union[PluginEntry, _Mapping]] = ...) -> None: ...
 
 class PluginsDeleteRequest(_message.Message):
     __slots__ = ("name", "expected_revision")
@@ -131,10 +123,8 @@ class PluginsDeleteRequest(_message.Message):
     def __init__(self, name: _Optional[str] = ..., expected_revision: _Optional[bytes] = ...) -> None: ...
 
 class PluginsDeleteResponse(_message.Message):
-    __slots__ = ("receipt",)
-    RECEIPT_FIELD_NUMBER: _ClassVar[int]
-    receipt: _receipt_pb2.Receipt
-    def __init__(self, receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ...) -> None: ...
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
 class PluginsRestartRequest(_message.Message):
     __slots__ = ("name", "expected_revision")
@@ -149,26 +139,6 @@ class PluginsRestartResponse(_message.Message):
     ENTRY_FIELD_NUMBER: _ClassVar[int]
     entry: PluginEntry
     def __init__(self, entry: _Optional[_Union[PluginEntry, _Mapping]] = ...) -> None: ...
-
-class PluginsReplaceRequest(_message.Message):
-    __slots__ = ("name", "placement", "expected_revision", "request_id")
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    PLACEMENT_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
-    REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    placement: PluginPlacement
-    expected_revision: bytes
-    request_id: str
-    def __init__(self, name: _Optional[str] = ..., placement: _Optional[_Union[PluginPlacement, _Mapping]] = ..., expected_revision: _Optional[bytes] = ..., request_id: _Optional[str] = ...) -> None: ...
-
-class PluginsReplaceResponse(_message.Message):
-    __slots__ = ("entry", "receipt")
-    ENTRY_FIELD_NUMBER: _ClassVar[int]
-    RECEIPT_FIELD_NUMBER: _ClassVar[int]
-    entry: PluginEntry
-    receipt: _receipt_pb2.Receipt
-    def __init__(self, entry: _Optional[_Union[PluginEntry, _Mapping]] = ..., receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ...) -> None: ...
 
 class PluginValue(_message.Message):
     __slots__ = ("enabled",)
@@ -201,12 +171,10 @@ class PluginRemote(_message.Message):
     def __init__(self, url: _Optional[str] = ...) -> None: ...
 
 class PluginManaged(_message.Message):
-    __slots__ = ("content", "sha256")
-    CONTENT_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("sha256",)
     SHA256_FIELD_NUMBER: _ClassVar[int]
-    content: _file_pb2.FileReference
     sha256: bytes
-    def __init__(self, content: _Optional[_Union[_file_pb2.FileReference, _Mapping]] = ..., sha256: _Optional[bytes] = ...) -> None: ...
+    def __init__(self, sha256: _Optional[bytes] = ...) -> None: ...
 
 class PluginGuest(_message.Message):
     __slots__ = ()

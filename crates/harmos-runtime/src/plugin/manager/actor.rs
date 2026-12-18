@@ -39,11 +39,11 @@ use harmos_protocol::host::PluginDescription;
 use super::{
     Error, Install, InstallSource, PluginManagerSettings,
     content::Installation,
-    persistence::{Registry, SavedEntry, SavedMutation, problem},
+    persistence::{Registry, SavedEntry, problem},
 };
 use crate::bundle::{self, Manifest};
 use crate::clock::Activity;
-use crate::plugin::grpc::{self, Activation, Attached, Managed, Placement, PreparedPlugin, Status};
+use crate::plugin::grpc::{self, Activation, Attached, Managed, Placement, Status};
 use crate::runtime::StopParticipant;
 use crate::state::plugin::Persistence;
 use harmos_protocol::host;
@@ -60,8 +60,6 @@ use harmos_protocol::host::PluginsGetRequest;
 use harmos_protocol::host::PluginsGetResponse;
 use harmos_protocol::host::PluginsListRequest;
 use harmos_protocol::host::PluginsListResponse;
-use harmos_protocol::host::PluginsReplaceRequest;
-use harmos_protocol::host::PluginsReplaceResponse;
 use harmos_protocol::host::PluginsRestartRequest;
 use harmos_protocol::host::PluginsRestartResponse;
 use harmos_protocol::host::PluginsSetRequest;
@@ -69,7 +67,6 @@ use harmos_protocol::host::PluginsSetResponse;
 use harmos_protocol::host::PluginsWatchRequest;
 use harmos_protocol::host::PluginsWatchResponse;
 use harmos_protocol::model;
-use harmos_storage::StorageManager;
 
 /* === Constants === */
 
@@ -91,30 +88,15 @@ pub(super) type GuestControl = Arc<dyn Fn(String, GuestAction) -> Pin<Box<dyn Fu
 type Reply<T> = oneshot::Sender<Result<T, Error>>;
 type Attachment = Pin<Box<dyn Future<Output = Result<Attached, grpc::Error>> + Send>>;
 pub(super) type Attach = Arc<dyn Fn(String, Placement, Option<model::SettingValues>, oneshot::Receiver<()>) -> Attachment + Send + Sync>;
-pub(super) type Stage = Arc<
-    dyn Fn(String, Placement, Option<model::SettingValues>) -> Pin<Box<dyn Future<Output = Result<PreparedPlugin, grpc::Error>> + Send>>
-        + Send
-        + Sync,
->;
-pub(super) type Activate = Arc<dyn Fn(PreparedPlugin) -> Attachment + Send + Sync>;
 
 /* === Structs === */
 
-pub(super) struct Lifecycle {
-    pub(super) attach: Attach,
-    pub(super) stage: Stage,
-    pub(super) activate: Activate,
-}
-
 pub(super) struct Actor {
-    pub(super) storage: StorageManager,
     pub(super) states: Arc<dyn Persistence>,
     pub(super) guest_control: Option<GuestControl>,
     pub(super) registry: Registry,
     pub(super) settings: PluginManagerSettings,
     attach: Attach,
-    pub(super) stage: Stage,
-    pub(super) activate: Activate,
     commands: mpsc::Sender<Command>,
     participant: StopParticipant,
     queries: mpsc::Receiver<Command>,
@@ -175,7 +157,6 @@ pub(super) enum Command {
         activation: u64,
         failure: Option<String>,
     },
-    Replace(PluginsReplaceRequest, Reply<PluginsReplaceResponse>),
     SettingsList(host::plugins::SettingsListRequest, Reply<host::plugins::SettingsListResponse>),
     SettingsSet(host::plugins::SettingsSetRequest, Reply<host::plugins::SettingsSetResponse>),
     Get(PluginsGetRequest, Reply<PluginsGetResponse>),
@@ -213,10 +194,9 @@ impl Command {
 
 impl Actor {
     pub async fn open(
-        storage: StorageManager, settings: PluginManagerSettings, states: Arc<dyn Persistence>, lifecycle: Lifecycle,
+        settings: PluginManagerSettings, states: Arc<dyn Persistence>, attach: Attach,
         mailboxes: (mpsc::Sender<Command>, mpsc::Receiver<Command>), participant: StopParticipant,
     ) -> Result<Self, Error> {
-        let Lifecycle { attach, stage, activate } = lifecycle;
         let (commands, queries) = mailboxes;
         super::content::sweep(&settings);
         let mut epoch = [0_u8; 16];
@@ -227,14 +207,11 @@ impl Actor {
         };
         let changes = broadcast::channel(settings.watch_capacity.get()).0;
         let mut actor = Self {
-            storage,
             states,
             guest_control: None,
             registry: Registry::empty()?,
             settings,
             attach,
-            stage,
-            activate,
             commands,
             participant,
             queries,
@@ -281,10 +258,6 @@ impl Actor {
                     if !reply.is_closed() {
                         let _ = reply.send(self.admitted(*activation).await);
                     }
-                }
-                Command::Replace(request, reply) => {
-                    let name = request.name.clone();
-                    let _ = reply.send(attributed(&name, self.replace(request).await));
                 }
                 Command::SettingsSet(request, reply) => {
                     let name = request.name.clone();
@@ -567,38 +540,15 @@ impl Actor {
         self.publish(Some(change))
     }
 
-    pub(super) fn receipt(&mut self, request_id: String) -> model::Receipt {
-        let position = model::Position {
-            history: Some(self.history.clone()),
-            sequence: self.sequence + 1,
-        };
-        self.issued.insert(position.sequence);
-        model::Receipt {
-            request_id,
-            accepted_at: Some(position.clone()),
-            durable_at: Some(position),
-            completed: true,
-        }
-    }
-
     async fn create(&mut self, request: PluginsCreateRequest) -> Result<PluginsCreateResponse, Error> {
-        if request.request_id.is_empty() || request.name.is_empty() {
-            return Err(Error::new("identity_required", "Create Plugin", "supply a nonempty request identifier and entry name"));
-        }
-        let encoded = request.encode_to_vec();
-        if let Some(original) = self.registry.creates.get(&request.request_id) {
-            if original.request != encoded {
-                return Err(Error::new("request_conflict", "Create Plugin", "resend the original payload or use a new request identifier"));
-            }
-            return PluginsCreateResponse::decode(original.response.as_slice()).map_err(|error| problem("Replay Plugin Create", error));
+        if request.name.is_empty() {
+            return Err(Error::new("identity_required", "Create Plugin", "supply a nonempty entry name"));
         }
         if self.registry.entries.contains_key(&request.name) {
             return Err(Error::new("entry_exists", "Create Plugin", "choose an unused entry name"));
         }
-        let receipts = self.registry.creates.len()
-            + self.registry.entries.values().map(|entry| entry.settings_receipts.len() + entry.replacements.len()).sum::<usize>();
-        if self.registry.entries.len() >= self.settings.entries.get() || receipts >= self.settings.create_receipts.get() {
-            return Err(Error::new("manager_capacity", "Create Plugin", "configure capacity for entries and retained mutation receipts"));
+        if self.registry.entries.len() >= self.settings.entries.get() {
+            return Err(Error::new("manager_capacity", "Create Plugin", "configure capacity for every entry"));
         }
         let placement = request
             .placement
@@ -606,7 +556,7 @@ impl Actor {
             .and_then(|placement| placement.kind.as_ref())
             .ok_or_else(|| Error::new("placement_required", "Create Plugin", "choose remote or managed placement"))?;
         let value = request.value.ok_or_else(|| Error::new("value_required", "Create Plugin", "supply the complete writable value"))?;
-        let installation = match placement {
+        match placement {
             host::plugin_placement::Kind::Remote(remote) => {
                 let endpoint = Endpoint::from_shared(remote.url.clone()).map_err(|error| problem("Create Remote Plugin", error))?;
                 let uri = endpoint.uri();
@@ -616,7 +566,6 @@ impl Actor {
                 {
                     return Err(Error::new("invalid_endpoint", "Create Remote Plugin", "supply a plain gRPC URL without credentials"));
                 }
-                None
             }
             host::plugin_placement::Kind::Guest(_) => {
                 return Err(Error::new(
@@ -625,10 +574,14 @@ impl Actor {
                     "register the loaded module through PluginHost.register_guest",
                 ));
             }
-            host::plugin_placement::Kind::Managed(managed) => {
-                Some(Installation::upload(&request.name, &self.storage, managed, &self.settings).await?)
+            host::plugin_placement::Kind::Managed(_) => {
+                return Err(Error::new(
+                    "host_installation_required",
+                    "Create Managed Plugin",
+                    "install the bundle through Manager::install",
+                ));
             }
-        };
+        }
         let mut registry = self.registry.clone();
         let entry = PluginEntry {
             name: request.name.clone(),
@@ -643,35 +596,20 @@ impl Actor {
             process: None,
             activation: u64::from(value.enabled),
         };
-        let response = PluginsCreateResponse {
-            entry: Some(entry.clone()),
-            receipt: Some(self.receipt(request.request_id.clone())),
-        };
+        let response = PluginsCreateResponse { entry: Some(entry.clone()) };
         registry.entries.insert(
             entry.name.clone(),
             SavedEntry {
                 entry: entry.encode_to_vec(),
                 state_key: state_key(&entry.name),
-                executable: installation.as_ref().map(|installation| installation.executable().to_owned()),
-                executable_digest: installation.as_ref().map(Installation::digest),
+                executable: None,
+                executable_digest: None,
                 generation: entry.activation,
                 settings: Vec::new(),
                 settings_revision: Vec::new(),
-                settings_receipts: BTreeMap::new(),
-                replacements: BTreeMap::new(),
-            },
-        );
-        registry.creates.insert(
-            request.request_id,
-            SavedMutation {
-                request: encoded,
-                response: response.encode_to_vec(),
             },
         );
         self.commit(registry, changed(entry.clone())).await?;
-        if let Some(installation) = installation {
-            installation.commit();
-        }
         self.start(&entry.name);
         Ok(response)
     }
@@ -688,7 +626,7 @@ impl Actor {
             InstallSource::Bundle(_) => {
                 let Unpacked { installation, sha256 } = unpacked
                     .ok_or_else(|| Error::new("bundle_unpacked", "Install Plugin", "unpack the bundle through Manager::install"))?;
-                let managed = host::PluginManaged { content: None, sha256: sha256.to_vec() };
+                let managed = host::PluginManaged { sha256: sha256.to_vec() };
                 (host::plugin_placement::Kind::Managed(managed), Some(installation))
             }
             InstallSource::Remote(url) => (host::plugin_placement::Kind::Remote(host::PluginRemote { url: url.clone() }), None),
@@ -723,20 +661,7 @@ impl Actor {
         self.forget_revival(&entry.name);
         let value = request.value.ok_or_else(|| Error::new("value_required", "Set Plugin", "supply the complete writable value"))?;
         if entry.value.as_ref() == Some(&value) && entry.state != PluginState::Stopping as i32 {
-            let position = model::Position {
-                history: Some(self.history.clone()),
-                sequence: self.sequence,
-            };
-            self.issued.insert(position.sequence);
-            return Ok(PluginsSetResponse {
-                entry: Some(entry),
-                receipt: Some(model::Receipt {
-                    request_id: String::new(),
-                    accepted_at: Some(position.clone()),
-                    durable_at: Some(position),
-                    completed: true,
-                }),
-            });
+            return Ok(PluginsSetResponse { entry: Some(entry) });
         }
         let mut registry = self.registry.clone();
         entry.value = Some(value);
@@ -749,10 +674,7 @@ impl Actor {
         entry.state = if value.enabled { PluginState::Connecting } else { PluginState::Stopping } as i32;
         registry.entries.get_mut(&entry.name).expect("entry exists").generation = entry.activation;
         registry.entries.get_mut(&entry.name).expect("entry exists").entry = entry.encode_to_vec();
-        let mut response = PluginsSetResponse {
-            entry: Some(entry.clone()),
-            receipt: Some(self.receipt(String::new())),
-        };
+        let mut response = PluginsSetResponse { entry: Some(entry.clone()) };
         self.commit(registry, changed(entry.clone())).await?;
         let stopped = if is_guest(&entry) && !value.enabled {
             match &self.guest_control {
@@ -778,8 +700,6 @@ impl Actor {
             registry.entries.get_mut(&entry.name).expect("entry exists").entry = entry.encode_to_vec();
             self.commit(registry, changed(entry.clone())).await?;
             response.entry = Some(entry.clone());
-            response.receipt.as_mut().expect("mutation has a receipt").durable_at = self.cut().positions.into_iter().next();
-            self.issued.insert(self.sequence);
         }
         self.start(&entry.name);
         Ok(response)
@@ -867,9 +787,7 @@ impl Actor {
         self.forget_revival(&entry.name);
         let mut registry = self.registry.clone();
         let saved = registry.entries.remove(&entry.name).expect("entry exists");
-        let response = PluginsDeleteResponse {
-            receipt: Some(self.receipt(String::new())),
-        };
+        let response = PluginsDeleteResponse {};
         if is_guest(&entry) {
             if let Some(control) = &self.guest_control {
                 let task = tokio::spawn(control(entry.name.clone(), GuestAction::Remove));
@@ -1193,8 +1111,6 @@ fn restore(
             generation: activation,
             settings: settings.unwrap_or_default(),
             settings_revision: Vec::new(),
-            settings_receipts: BTreeMap::new(),
-            replacements: BTreeMap::new(),
         },
     );
     Ok(())

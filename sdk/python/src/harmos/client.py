@@ -50,7 +50,6 @@ PluginsCreateResponse = plugins_pb2.PluginsCreateResponse
 PluginsDeleteResponse = plugins_pb2.PluginsDeleteResponse
 PluginsGetResponse = plugins_pb2.PluginsGetResponse
 PluginsListResponse = plugins_pb2.PluginsListResponse
-PluginsReplaceResponse = plugins_pb2.PluginsReplaceResponse
 PluginsRestartResponse = plugins_pb2.PluginsRestartResponse
 PluginsSetResponse = plugins_pb2.PluginsSetResponse
 PluginsWatchResponse = plugins_pb2.PluginsWatchResponse

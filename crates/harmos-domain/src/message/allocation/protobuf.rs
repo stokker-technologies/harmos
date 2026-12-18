@@ -137,9 +137,7 @@ impl MemorySize for host::PluginGuest {
 
 impl MemorySize for host::PluginManaged {
     fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.content.memory_size().saturating_sub(mem::size_of_val(&self.content)))
-            .saturating_add(self.sha256.memory_size().saturating_sub(mem::size_of_val(&self.sha256)))
+        mem::size_of::<Self>().saturating_add(self.sha256.memory_size().saturating_sub(mem::size_of_val(&self.sha256)))
     }
 }
 
@@ -179,7 +177,6 @@ impl MemorySize for host::PluginValue {
 impl MemorySize for host::PluginsCreateRequest {
     fn memory_size(&self) -> usize {
         mem::size_of::<Self>()
-            .saturating_add(self.request_id.memory_size().saturating_sub(mem::size_of_val(&self.request_id)))
             .saturating_add(self.name.memory_size().saturating_sub(mem::size_of_val(&self.name)))
             .saturating_add(self.placement.memory_size().saturating_sub(mem::size_of_val(&self.placement)))
             .saturating_add(self.value.memory_size().saturating_sub(mem::size_of_val(&self.value)))
@@ -206,16 +203,6 @@ impl MemorySize for host::PluginsGetRequest {
 impl MemorySize for host::PluginsListRequest {
     fn memory_size(&self) -> usize {
         mem::size_of::<Self>().saturating_add(self.at.memory_size().saturating_sub(mem::size_of_val(&self.at)))
-    }
-}
-
-impl MemorySize for host::PluginsReplaceRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.name.memory_size().saturating_sub(mem::size_of_val(&self.name)))
-            .saturating_add(self.placement.memory_size().saturating_sub(mem::size_of_val(&self.placement)))
-            .saturating_add(self.expected_revision.memory_size().saturating_sub(mem::size_of_val(&self.expected_revision)))
-            .saturating_add(self.request_id.memory_size().saturating_sub(mem::size_of_val(&self.request_id)))
     }
 }
 
@@ -376,7 +363,6 @@ impl MemorySize for plugins::SettingsSetRequest {
             .saturating_add(self.name.memory_size().saturating_sub(mem::size_of_val(&self.name)))
             .saturating_add(self.value.memory_size().saturating_sub(mem::size_of_val(&self.value)))
             .saturating_add(self.expected_revision.memory_size().saturating_sub(mem::size_of_val(&self.expected_revision)))
-            .saturating_add(self.request_id.memory_size().saturating_sub(mem::size_of_val(&self.request_id)))
     }
 }
 
@@ -501,27 +487,6 @@ impl MemorySize for model::Failure {
             .saturating_add(self.details.memory_size().saturating_sub(mem::size_of_val(&self.details)))
             .saturating_add(self.diagnostics.memory_size().saturating_sub(mem::size_of_val(&self.diagnostics)))
             .saturating_add(self.retry.memory_size().saturating_sub(mem::size_of_val(&self.retry)))
-    }
-}
-
-impl MemorySize for model::FileMetadata {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.id.memory_size().saturating_sub(mem::size_of_val(&self.id)))
-            .saturating_add(self.scope.memory_size().saturating_sub(mem::size_of_val(&self.scope)))
-            .saturating_add(self.media_type.memory_size().saturating_sub(mem::size_of_val(&self.media_type)))
-            .saturating_add(self.expected_length.memory_size().saturating_sub(mem::size_of_val(&self.expected_length)))
-            .saturating_add(self.expected_sha256.memory_size().saturating_sub(mem::size_of_val(&self.expected_sha256)))
-    }
-}
-
-impl MemorySize for model::FileReference {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.position.memory_size().saturating_sub(mem::size_of_val(&self.position)))
-            .saturating_add(self.metadata.memory_size().saturating_sub(mem::size_of_val(&self.metadata)))
-            .saturating_add(self.length.memory_size().saturating_sub(mem::size_of_val(&self.length)))
-            .saturating_add(self.sha256.memory_size().saturating_sub(mem::size_of_val(&self.sha256)))
     }
 }
 

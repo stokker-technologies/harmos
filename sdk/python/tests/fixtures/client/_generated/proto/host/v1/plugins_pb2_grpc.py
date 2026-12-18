@@ -73,11 +73,6 @@ class PluginsStub:
                 request_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartRequest.SerializeToString,
                 response_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartResponse.FromString,
                 _registered_method=True)
-        self.Replace = channel.unary_unary(
-                '/application.host.v1.Plugins/Replace',
-                request_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceRequest.SerializeToString,
-                response_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceResponse.FromString,
-                _registered_method=True)
 
 
 class PluginsServicer:
@@ -135,13 +130,6 @@ class PluginsServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def Replace(self, request, context):
-        """Replace a managed bundle in place at its expected revision; failure leaves the previous bundle serving and preserves the name, settings and product data.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
 
 def add_PluginsServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -179,11 +167,6 @@ def add_PluginsServicer_to_server(servicer, server):
                     servicer.Restart,
                     request_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartRequest.FromString,
                     response_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartResponse.SerializeToString,
-            ),
-            'Replace': grpc.unary_unary_rpc_method_handler(
-                    servicer.Replace,
-                    request_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceRequest.FromString,
-                    response_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -378,33 +361,6 @@ class Plugins:
             '/application.host.v1.Plugins/Restart',
             harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartRequest.SerializeToString,
             harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def Replace(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/application.host.v1.Plugins/Replace',
-            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceRequest.SerializeToString,
-            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceResponse.FromString,
             options,
             channel_credentials,
             insecure,

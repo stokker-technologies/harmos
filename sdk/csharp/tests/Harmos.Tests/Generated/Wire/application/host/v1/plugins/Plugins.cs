@@ -26,7 +26,7 @@ namespace Application.Clients;
           string.Concat(
             "CiFhcHBsaWNhdGlvbi9ob3N0L3YxL3BsdWdpbnMucHJvdG8SE2FwcGxpY2F0",
             "aW9uLmhvc3QudjEaHGhhcm1vcy9ob3N0L3YxL3BsdWdpbnMucHJvdG8aHWhh",
-            "cm1vcy9tb2RlbC92MS9jYWxsZXJzLnByb3RvMt4FCgdQbHVnaW5zElIKA0dl",
+            "cm1vcy9tb2RlbC92MS9jYWxsZXJzLnByb3RvMv4ECgdQbHVnaW5zElIKA0dl",
             "dBIhLmhhcm1vcy5ob3N0LnYxLlBsdWdpbnNHZXRSZXF1ZXN0GiIuaGFybW9z",
             "Lmhvc3QudjEuUGx1Z2luc0dldFJlc3BvbnNlIgTI8xgBElUKBExpc3QSIi5o",
             "YXJtb3MuaG9zdC52MS5QbHVnaW5zTGlzdFJlcXVlc3QaIy5oYXJtb3MuaG9z",
@@ -40,10 +40,8 @@ namespace Application.Clients;
             "bW9zLmhvc3QudjEuUGx1Z2luc0RlbGV0ZVJlcXVlc3QaJS5oYXJtb3MuaG9z",
             "dC52MS5QbHVnaW5zRGVsZXRlUmVzcG9uc2UiBMjzGAESXgoHUmVzdGFydBIl",
             "Lmhhcm1vcy5ob3N0LnYxLlBsdWdpbnNSZXN0YXJ0UmVxdWVzdBomLmhhcm1v",
-            "cy5ob3N0LnYxLlBsdWdpbnNSZXN0YXJ0UmVzcG9uc2UiBMjzGAESXgoHUmVw",
-            "bGFjZRIlLmhhcm1vcy5ob3N0LnYxLlBsdWdpbnNSZXBsYWNlUmVxdWVzdBom",
-            "Lmhhcm1vcy5ob3N0LnYxLlBsdWdpbnNSZXBsYWNlUmVzcG9uc2UiBMjzGAFC",
-            "FqoCE0FwcGxpY2F0aW9uLkNsaWVudHNiBnByb3RvMw=="));
+            "cy5ob3N0LnYxLlBsdWdpbnNSZXN0YXJ0UmVzcG9uc2UiBMjzGAFCFqoCE0Fw",
+            "cGxpY2F0aW9uLkNsaWVudHNiBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Harmos.Clients.PluginsReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, null));

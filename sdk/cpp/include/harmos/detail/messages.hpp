@@ -59,7 +59,6 @@ inline constexpr auto VISIBILITY_PUBLIC = static_cast<::harmos::model::v1::Visib
 inline constexpr auto VISIBILITY_PROTECTED = static_cast<::harmos::model::v1::Visibility>(3);
 using ::harmos::model::v1::Declarations;
 using ::harmos::model::v1::LaneDeclaration;
-using ::harmos::model::v1::Receipt;
 using ::harmos::model::v1::Section;
 using ::harmos::model::v1::SettingDeclaration;
 using ::harmos::model::v1::SettingsDeclarations;
@@ -91,6 +90,7 @@ inline constexpr auto UPLOAD_STATE_PRODUCING = static_cast<::harmos::model::v1::
 inline constexpr auto UPLOAD_STATE_FINISHED = static_cast<::harmos::model::v1::UploadState>(2);
 inline constexpr auto UPLOAD_STATE_ABANDONED = static_cast<::harmos::model::v1::UploadState>(3);
 using ::harmos::model::v1::MessageSettings;
+using ::harmos::model::v1::Receipt;
 using ::harmos::model::v1::Source;
 using ::harmos::model::v1::SourceFile;
 using ::harmos::model::v1::SshLocation;
@@ -113,7 +113,6 @@ using ::harmos::host::v1::PluginsDeleteResponse;
 using ::harmos::host::v1::PluginsGetResponse;
 using ::harmos::host::v1::PluginsListResponse;
 using ::harmos::host::v1::PluginSnapshot;
-using ::harmos::host::v1::PluginsReplaceResponse;
 using ::harmos::host::v1::PluginsRestartResponse;
 using ::harmos::host::v1::PluginsSetResponse;
 using ::harmos::host::v1::PluginState;

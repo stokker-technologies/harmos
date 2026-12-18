@@ -26,7 +26,7 @@ from harmos._generated.proto.host.v1 import plugins_pb2 as harmos_dot_host_dot_v
 from harmos._generated.proto.model.v1 import callers_pb2 as harmos_dot_model_dot_v1_dot_callers__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n!application/host/v1/plugins.proto\x12\x13\x61pplication.host.v1\x1a\x1charmos/host/v1/plugins.proto\x1a\x1dharmos/model/v1/callers.proto2\xde\x05\n\x07Plugins\x12R\n\x03Get\x12!.harmos.host.v1.PluginsGetRequest\x1a\".harmos.host.v1.PluginsGetResponse\"\x04\xc8\xf3\x18\x01\x12U\n\x04List\x12\".harmos.host.v1.PluginsListRequest\x1a#.harmos.host.v1.PluginsListResponse\"\x04\xc8\xf3\x18\x01\x12Z\n\x05Watch\x12#.harmos.host.v1.PluginsWatchRequest\x1a$.harmos.host.v1.PluginsWatchResponse\"\x04\xc8\xf3\x18\x01\x30\x01\x12[\n\x06\x43reate\x12$.harmos.host.v1.PluginsCreateRequest\x1a%.harmos.host.v1.PluginsCreateResponse\"\x04\xc8\xf3\x18\x01\x12R\n\x03Set\x12!.harmos.host.v1.PluginsSetRequest\x1a\".harmos.host.v1.PluginsSetResponse\"\x04\xc8\xf3\x18\x01\x12[\n\x06\x44\x65lete\x12$.harmos.host.v1.PluginsDeleteRequest\x1a%.harmos.host.v1.PluginsDeleteResponse\"\x04\xc8\xf3\x18\x01\x12^\n\x07Restart\x12%.harmos.host.v1.PluginsRestartRequest\x1a&.harmos.host.v1.PluginsRestartResponse\"\x04\xc8\xf3\x18\x01\x12^\n\x07Replace\x12%.harmos.host.v1.PluginsReplaceRequest\x1a&.harmos.host.v1.PluginsReplaceResponse\"\x04\xc8\xf3\x18\x01\x42\x16\xaa\x02\x13\x41pplication.Clientsb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n!application/host/v1/plugins.proto\x12\x13\x61pplication.host.v1\x1a\x1charmos/host/v1/plugins.proto\x1a\x1dharmos/model/v1/callers.proto2\xfe\x04\n\x07Plugins\x12R\n\x03Get\x12!.harmos.host.v1.PluginsGetRequest\x1a\".harmos.host.v1.PluginsGetResponse\"\x04\xc8\xf3\x18\x01\x12U\n\x04List\x12\".harmos.host.v1.PluginsListRequest\x1a#.harmos.host.v1.PluginsListResponse\"\x04\xc8\xf3\x18\x01\x12Z\n\x05Watch\x12#.harmos.host.v1.PluginsWatchRequest\x1a$.harmos.host.v1.PluginsWatchResponse\"\x04\xc8\xf3\x18\x01\x30\x01\x12[\n\x06\x43reate\x12$.harmos.host.v1.PluginsCreateRequest\x1a%.harmos.host.v1.PluginsCreateResponse\"\x04\xc8\xf3\x18\x01\x12R\n\x03Set\x12!.harmos.host.v1.PluginsSetRequest\x1a\".harmos.host.v1.PluginsSetResponse\"\x04\xc8\xf3\x18\x01\x12[\n\x06\x44\x65lete\x12$.harmos.host.v1.PluginsDeleteRequest\x1a%.harmos.host.v1.PluginsDeleteResponse\"\x04\xc8\xf3\x18\x01\x12^\n\x07Restart\x12%.harmos.host.v1.PluginsRestartRequest\x1a&.harmos.host.v1.PluginsRestartResponse\"\x04\xc8\xf3\x18\x01\x42\x16\xaa\x02\x13\x41pplication.Clientsb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -48,8 +48,6 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_PLUGINS'].methods_by_name['Delete']._serialized_options = b'\310\363\030\001'
   _globals['_PLUGINS'].methods_by_name['Restart']._loaded_options = None
   _globals['_PLUGINS'].methods_by_name['Restart']._serialized_options = b'\310\363\030\001'
-  _globals['_PLUGINS'].methods_by_name['Replace']._loaded_options = None
-  _globals['_PLUGINS'].methods_by_name['Replace']._serialized_options = b'\310\363\030\001'
   _globals['_PLUGINS']._serialized_start=120
-  _globals['_PLUGINS']._serialized_end=854
+  _globals['_PLUGINS']._serialized_end=758
 # @@protoc_insertion_point(module_scope)

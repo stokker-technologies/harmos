@@ -23,7 +23,6 @@ use futures_core::Stream;
 use tonic::{Request, Response, Status};
 
 // Local Imports
-use super::client::PluginsSettingsSetOptions;
 use super::client::{AnnotationsGetResponse, JobsStartResponse, ProgressWatchResponse, Root};
 use harmos::{Client, ClientSettings, SettingValues};
 use harmos_protocol::{host, model::StorageTransferSettings};
@@ -114,7 +113,7 @@ impl super::host::plugins::settings_server::Settings for Endpoint {
         &self, request: Request<host::plugins::SettingsSetRequest>,
     ) -> Result<Response<host::plugins::SettingsSetResponse>, Status> {
         Ok(Response::new(host::plugins::SettingsSetResponse {
-            revision: request.into_inner().request_id.into_bytes(),
+            revision: request.into_inner().name.into_bytes(),
             ..Default::default()
         }))
     }
@@ -168,23 +167,8 @@ async fn product_resources_share_parents_and_preserve_unary_and_watch_calls() {
     assert!(progress.next().await.unwrap().is_none());
     assert_eq!(client.plugins.annotations.get("example").await.unwrap(), "example");
     assert_eq!(client.plugins.settings.list("example").await.unwrap().revision, b"example");
-    let generated = client.plugins.settings.set("example", SettingValues::default(), Vec::new()).await.unwrap();
-    assert!(!generated.revision.is_empty());
-    let replayed = client
-        .plugins
-        .settings
-        .set_with(
-            "example",
-            SettingValues::default(),
-            Vec::new(),
-            PluginsSettingsSetOptions {
-                request_id: Some("replay".into()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(replayed.revision, b"replay");
+    let set = client.plugins.settings.set("example", SettingValues::default(), Vec::new()).await.unwrap();
+    assert_eq!(set.revision, b"example");
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

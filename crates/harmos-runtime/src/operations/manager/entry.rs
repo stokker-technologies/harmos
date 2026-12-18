@@ -38,12 +38,6 @@ use harmos_protocol::model::Callers;
 /* === Implementations === */
 
 impl Entry {
-    pub(in crate::operations) fn managed_by(&self, name: &str) -> bool {
-        self.binding
-            .downcast_ref::<crate::plugin::grpc::invoke::Binding>()
-            .is_some_and(|binding| binding.caller.name.as_deref() == Some(name))
-    }
-
     pub(super) fn callers(&self) -> Callers {
         self.contract.as_ref().map_or(Callers::All, crate::operations::Contract::callers)
     }

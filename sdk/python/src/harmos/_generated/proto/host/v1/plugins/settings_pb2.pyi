@@ -1,5 +1,4 @@
 from harmos._generated.proto.model.v1 import position_pb2 as _position_pb2
-from harmos._generated.proto.model.v1 import receipt_pb2 as _receipt_pb2
 from harmos._generated.proto.model.v1 import setting_pb2 as _setting_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf import descriptor as _descriptor
@@ -30,23 +29,19 @@ class SettingsListResponse(_message.Message):
     def __init__(self, declarations: _Optional[_Iterable[_Union[_setting_pb2.SettingDeclaration, _Mapping]]] = ..., value: _Optional[_Union[_setting_pb2.SettingValues, _Mapping]] = ..., revision: _Optional[bytes] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
 
 class SettingsSetRequest(_message.Message):
-    __slots__ = ("name", "value", "expected_revision", "request_id")
+    __slots__ = ("name", "value", "expected_revision")
     NAME_FIELD_NUMBER: _ClassVar[int]
     VALUE_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
-    REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
     name: str
     value: _setting_pb2.SettingValues
     expected_revision: bytes
-    request_id: str
-    def __init__(self, name: _Optional[str] = ..., value: _Optional[_Union[_setting_pb2.SettingValues, _Mapping]] = ..., expected_revision: _Optional[bytes] = ..., request_id: _Optional[str] = ...) -> None: ...
+    def __init__(self, name: _Optional[str] = ..., value: _Optional[_Union[_setting_pb2.SettingValues, _Mapping]] = ..., expected_revision: _Optional[bytes] = ...) -> None: ...
 
 class SettingsSetResponse(_message.Message):
-    __slots__ = ("value", "revision", "receipt")
+    __slots__ = ("value", "revision")
     VALUE_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
-    RECEIPT_FIELD_NUMBER: _ClassVar[int]
     value: _setting_pb2.SettingValues
     revision: bytes
-    receipt: _receipt_pb2.Receipt
-    def __init__(self, value: _Optional[_Union[_setting_pb2.SettingValues, _Mapping]] = ..., revision: _Optional[bytes] = ..., receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ...) -> None: ...
+    def __init__(self, value: _Optional[_Union[_setting_pb2.SettingValues, _Mapping]] = ..., revision: _Optional[bytes] = ...) -> None: ...

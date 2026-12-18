@@ -7,6 +7,7 @@ pub mod invocations_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -213,6 +214,7 @@ pub mod invocations_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with InvocationsServer.
@@ -587,6 +589,7 @@ pub mod jobs_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -706,6 +709,7 @@ pub mod jobs_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with JobsServer.
@@ -888,6 +892,7 @@ pub mod operations_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -1036,6 +1041,7 @@ pub mod operations_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with OperationsServer.
@@ -1279,6 +1285,7 @@ pub mod plugins_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -1548,33 +1555,6 @@ pub mod plugins_client {
                 .insert(GrpcMethod::new("application.host.v1.Plugins", "Restart"));
             self.inner.unary(req, path, codec).await
         }
-        /// Replace a managed bundle in place at its expected revision; failure leaves the previous bundle serving and preserves the name, settings and product data.
-        pub async fn replace(
-            &mut self,
-            request: impl tonic::IntoRequest<
-                ::harmos_protocol::host::PluginsReplaceRequest,
-            >,
-        ) -> std::result::Result<
-            tonic::Response<::harmos_protocol::host::PluginsReplaceResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/application.host.v1.Plugins/Replace",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("application.host.v1.Plugins", "Replace"));
-            self.inner.unary(req, path, codec).await
-        }
     }
 }
 /// Generated server implementations.
@@ -1585,6 +1565,7 @@ pub mod plugins_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with PluginsServer.
@@ -1650,14 +1631,6 @@ pub mod plugins_server {
             request: tonic::Request<::harmos_protocol::host::PluginsRestartRequest>,
         ) -> std::result::Result<
             tonic::Response<::harmos_protocol::host::PluginsRestartResponse>,
-            tonic::Status,
-        >;
-        /// Replace a managed bundle in place at its expected revision; failure leaves the previous bundle serving and preserves the name, settings and product data.
-        async fn replace(
-            &self,
-            request: tonic::Request<::harmos_protocol::host::PluginsReplaceRequest>,
-        ) -> std::result::Result<
-            tonic::Response<::harmos_protocol::host::PluginsReplaceResponse>,
             tonic::Status,
         >;
     }
@@ -2075,54 +2048,6 @@ pub mod plugins_server {
                     };
                     Box::pin(fut)
                 }
-                "/application.host.v1.Plugins/Replace" => {
-                    #[allow(non_camel_case_types)]
-                    struct ReplaceSvc<T: Plugins>(pub Arc<T>);
-                    impl<
-                        T: Plugins,
-                    > tonic::server::UnaryService<
-                        ::harmos_protocol::host::PluginsReplaceRequest,
-                    > for ReplaceSvc<T> {
-                        type Response = ::harmos_protocol::host::PluginsReplaceResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<
-                                ::harmos_protocol::host::PluginsReplaceRequest,
-                            >,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as Plugins>::replace(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = ReplaceSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
                 _ => {
                     Box::pin(async move {
                         let mut response = http::Response::new(
@@ -2171,6 +2096,7 @@ pub mod schemas_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -2290,6 +2216,7 @@ pub mod schemas_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with SchemasServer.
@@ -2477,6 +2404,7 @@ pub mod status_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -2623,6 +2551,7 @@ pub mod status_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with StatusServer.
@@ -2873,6 +2802,7 @@ pub mod streams_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -2992,6 +2922,7 @@ pub mod streams_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with StreamsServer.
@@ -3179,6 +3110,7 @@ pub mod time_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -3323,6 +3255,7 @@ pub mod time_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with TimeServer.
