@@ -107,9 +107,7 @@ impl AggregateExecution for Aggregate {
                 crate::Aggregate::Min | crate::Aggregate::Max | crate::Aggregate::First | crate::Aggregate::Last => {
                     field.data_type().clone()
                 }
-                crate::Aggregate::Sum | crate::Aggregate::Mean | crate::Aggregate::Median
-                    if !matches!(field.data_type(), DataType::Float32 | DataType::Float64) =>
-                {
+                crate::Aggregate::Sum | crate::Aggregate::Mean if !matches!(field.data_type(), DataType::Float32 | DataType::Float64) => {
                     exact_type()
                 }
                 _ => DataType::Float64,
@@ -340,7 +338,7 @@ mod tests {
     }
 
     #[test]
-    fn integer_median_and_percentiles_share_one_typed_spool() {
+    fn integer_median_and_percentiles_share_one_spool() {
         let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::UInt64, true)]));
         let input = RecordBatch::try_new(
             schema.clone(),
@@ -364,13 +362,9 @@ mod tests {
         assert_eq!(groups.groups[0].ranks.len(), 1);
         assert!(groups.groups[0].accumulators.iter().all(Option::is_none));
         let output = groups.finish(&mut || Ok(())).unwrap();
-        let median = transform::scalar(output.column(0).as_ref(), 0).unwrap();
-        let ScalarValue::Exact(median) = median else {
-            panic!("integer aggregate median must use exact output");
-        };
-        assert_eq!(median.numerator, 9_007_199_254_740_994);
-        assert_eq!(median.denominator.get(), 1);
-        assert_eq!(output.column(1).as_any().downcast_ref::<Float64Array>().unwrap().value(0), 9_007_199_254_740_996.0);
+        let floats = |column: usize| output.column(column).as_any().downcast_ref::<Float64Array>().unwrap().value(0);
+        assert_eq!(floats(0), 9_007_199_254_740_994.0);
+        assert_eq!(floats(1), 9_007_199_254_740_996.0);
     }
 
     #[test]

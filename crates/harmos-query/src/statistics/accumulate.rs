@@ -19,13 +19,16 @@ use std::{cmp::Ordering, num::NonZeroU128};
 // Third Party Imports
 
 // Local Imports
-use super::order_stats::Values;
+use super::Quantiles;
 use crate::config::QueryAccumulatorSettings;
 use crate::scalar::{self, Agg, ExactNumber, ScalarKind, ScalarValue};
 use crate::statistics::Summary;
 use crate::{Aggregate, Error, Result};
 
 /* === Constants === */
+
+// Rank Selection Scratch; Percentiles Beyond It Are Selected in Further Passes.
+const RANK_SCRATCH: usize = 64 * 1024;
 
 /* === Macros === */
 
@@ -42,7 +45,7 @@ pub struct Accumulator {
     selected: Option<(u64, ScalarValue)>,
     total: ExactNumber,
     running: Summary,
-    scratch: Values,
+    scratch: Quantiles,
 }
 
 /* === Enums === */
@@ -70,7 +73,7 @@ impl Accumulator {
             selected: None,
             total: ExactNumber::new(false, 0, NonZeroU128::MIN),
             running: Summary::new(),
-            scratch: Values::new(settings),
+            scratch: Quantiles::new(settings.memory_bytes),
         }
     }
 
@@ -140,16 +143,15 @@ impl Accumulator {
                 if !numeric_kind(value_kind) {
                     return Err(invalid("order statistic requires numbers"));
                 }
-                self.scratch.push(value)?;
+                self.scratch.push(approximate(value).expect("numeric rank"))?;
             }
             Aggregate::Count => unreachable!("handled before type checks"),
         }
         Ok(())
     }
 
-    /// Finish Several Order Statistics From One Accumulation.
-    /// Integer Medians Retain Exact Arithmetic; Percentiles Use Floating Interpolation.
-    pub fn finish_ranks(mut self, statistics: &[Aggregate], check: &mut impl FnMut() -> Result<()>) -> Result<Vec<ScalarValue>> {
+    /// Finish Several Order Statistics From One Accumulation as Floating Interpolations.
+    pub fn finish_ranks(self, statistics: &[Aggregate], check: &mut impl FnMut() -> Result<()>) -> Result<Vec<ScalarValue>> {
         check()?;
         if !matches!(self.agg, Agg::Of(Aggregate::Median | Aggregate::Percentile(_)))
             || statistics.iter().any(|statistic| !matches!(statistic, Aggregate::Median | Aggregate::Percentile(0..=100)))
@@ -159,41 +161,10 @@ impl Accumulator {
         if self.count == 0 {
             return Ok(vec![ScalarValue::Missing; statistics.len()]);
         }
-        let mut ranks = Vec::with_capacity(statistics.len() * 2);
-        for statistic in statistics {
-            let rank = if let Aggregate::Percentile(rank) = statistic { *rank } else { 50 };
-            let numerator = (self.scratch.length - 1) as u128 * u128::from(rank);
-            let lower = (numerator / 100) as usize;
-            ranks.push(lower);
-            ranks.push(lower + usize::from(!numerator.is_multiple_of(100)));
-        }
-        let values = self.scratch.ranks(&ranks, check)?;
-        statistics
-            .iter()
-            .zip(values.as_chunks::<2>().0)
-            .map(|(statistic, values)| {
-                if *statistic == Aggregate::Median && self.kind != Some(ScalarKind::Float) {
-                    let midpoint = scalar::exact(&values[0])
-                        .expect("numeric median")
-                        .checked_add(scalar::exact(&values[1]).expect("numeric median"))?
-                        .divide(NonZeroU128::new(2).unwrap())?;
-                    return Ok(integral(midpoint, self.kind));
-                }
-                let rank = if let Aggregate::Percentile(rank) = statistic { *rank } else { 50 };
-                let numerator = (self.scratch.length - 1) as u128 * u128::from(rank);
-                let fraction = (numerator % 100) as f64 / 100.0;
-                let low = approximate(&values[0]).expect("numeric rank");
-                let high = approximate(&values[1]).expect("numeric rank");
-                let answer = if low == high {
-                    low
-                } else if low.signum() == high.signum() {
-                    low + (high - low) * fraction
-                } else {
-                    low * (1.0 - fraction) + high * fraction
-                };
-                Ok(ScalarValue::Float(finite(Some(answer))?))
-            })
-            .collect()
+        let rank = |statistic: &Aggregate| if let Aggregate::Percentile(rank) = statistic { *rank } else { 50 };
+        let percentiles: Vec<u8> = statistics.iter().map(rank).collect();
+        let values = self.scratch.values(&percentiles, RANK_SCRATCH, check)?;
+        percentiles.iter().map(|percentile| Ok(ScalarValue::Float(finite(values.get(percentile).copied())?))).collect()
     }
 
     pub fn finish(self, check: &mut impl FnMut() -> Result<()>) -> Result<ScalarValue> {
