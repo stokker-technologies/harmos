@@ -27,6 +27,9 @@ use harmos_domain::config::SchemaSettings;
 
 /* === Constants === */
 
+/// Stream Schemas Kept for Sample Appends; Each Live Stream Needs One, and Past This Many the Oldest Is Looked Up Again.
+const SAMPLE_SCHEMAS: usize = 64;
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -76,13 +79,15 @@ impl StorageManager {
                 reason: "register a backend implementing columnar appends",
             });
         }
-        // Reuse One Immutable Schema Without Opening a Read Cut per Stream Window.
-        let cached = self.inner.sample_schema.lock().unwrap().as_ref().filter(|schema| schema.key == batch.schema).cloned();
+        // Reuse Each Stream's Immutable Schema Without Opening a Read Cut per Stream Window.
+        let cached = self.inner.sample_schemas.lock().unwrap().iter().find(|schema| schema.key == batch.schema).cloned();
         let schema = if let Some(schema) = cached {
             schema
         } else {
             let schema = self.lookup_schema(&batch.schema).await?;
-            *self.inner.sample_schema.lock().unwrap() = Some(schema.clone());
+            let mut schemas = self.inner.sample_schemas.lock().unwrap();
+            schemas.insert(0, schema.clone());
+            schemas.truncate(SAMPLE_SCHEMAS);
             schema
         };
         SampleAppend::validate(scope, batch, &schema)?;
