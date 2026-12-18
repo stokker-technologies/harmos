@@ -48,10 +48,14 @@ use harmos_query::{Accumulator, Aggregate};
 fn spilled_statistics_preserve_exact_values_and_percentiles() {
     let settings = QueryAccumulatorSettings { memory_bytes: 0 };
     let mut median = Accumulator::with_settings(Agg::Of(Aggregate::Median), settings);
-    median.push(0, &ScalarValue::Unsigned(9_007_199_254_740_993)).unwrap();
-    median.push(1, &ScalarValue::Unsigned(9_007_199_254_740_995)).unwrap();
-    median.push(2, &ScalarValue::Unsigned(9_007_199_254_740_997)).unwrap();
-    assert_eq!(median.finish(&mut || Ok(())).unwrap(), ScalarValue::Unsigned(9_007_199_254_740_995));
+    let mut maximum = Accumulator::with_settings(Agg::Of(Aggregate::Max), settings);
+    for (capture, value) in [9_007_199_254_740_993, 9_007_199_254_740_995, 9_007_199_254_740_997].into_iter().enumerate() {
+        median.push(capture as u64, &ScalarValue::Unsigned(value)).unwrap();
+        maximum.push(capture as u64, &ScalarValue::Unsigned(value)).unwrap();
+    }
+    // Ranks Select Among Float64 Neighbours; Extremes Stay Exact.
+    assert_eq!(median.finish(&mut || Ok(())).unwrap(), ScalarValue::Float(9_007_199_254_740_996.0));
+    assert_eq!(maximum.finish(&mut || Ok(())).unwrap(), ScalarValue::Unsigned(9_007_199_254_740_997));
     let values = vec![-7.0, 3.0, 1.0, -0.0, 9.0, -2.0, 3.0, 0.0];
     let mut sorted = values.clone();
     sorted.sort_by(f64::total_cmp);
@@ -73,7 +77,7 @@ fn spilled_statistics_preserve_exact_values_and_percentiles() {
 }
 
 #[test]
-fn one_accumulation_returns_typed_median_and_all_float_percentiles() {
+fn one_accumulation_returns_float_medians_and_percentiles() {
     let statistics = [
         Aggregate::Median,
         Aggregate::Percentile(0),
@@ -102,14 +106,13 @@ fn one_accumulation_returns_typed_median_and_all_float_percentiles() {
             let expected = separate.into_iter().map(|single| single.finish(&mut || Ok(())).unwrap()).collect::<Vec<_>>();
             let shared = accumulator.finish_ranks(&statistics, &mut || Ok(())).unwrap();
             assert_eq!(shared, expected);
-            assert!(matches!(&shared[0], ScalarValue::Signed(_) | ScalarValue::Unsigned(_)));
-            assert!(shared[1..7].iter().all(|value| matches!(value, ScalarValue::Float(_))));
+            assert!(shared.iter().all(|value| matches!(value, ScalarValue::Float(_))));
         }
     }
     let mut singleton = Accumulator::with_settings(Agg::Of(Aggregate::Median), QueryAccumulatorSettings { memory_bytes: 0 });
     singleton.push(0, &ScalarValue::Unsigned(9_007_199_254_740_993)).unwrap();
     let values = singleton.finish_ranks(&[Aggregate::Median, Aggregate::Percentile(95)], &mut || Ok(())).unwrap();
-    assert_eq!(values, vec![ScalarValue::Unsigned(9_007_199_254_740_993), ScalarValue::Float(9_007_199_254_740_992.0)]);
+    assert_eq!(values, vec![ScalarValue::Float(9_007_199_254_740_992.0); 2]);
     let empty = Accumulator::new(Agg::Of(Aggregate::Median));
     assert_eq!(empty.finish_ranks(&statistics, &mut || Ok(())).unwrap(), vec![ScalarValue::Missing; statistics.len()]);
     assert!(Accumulator::new(Agg::Of(Aggregate::Median)).finish_ranks(&[Aggregate::Percentile(101)], &mut || Ok(())).is_err());

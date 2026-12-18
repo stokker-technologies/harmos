@@ -62,7 +62,7 @@ fn public_scalar_fold() {
     let unsigned = [1u64, 2, 3, 4].map(ScalarValue::Unsigned);
     assert_eq!(fold(Agg::Of(Aggregate::Sum), &unsigned), ScalarValue::Unsigned(10));
     assert_eq!(fold(Agg::Of(Aggregate::Mean), &unsigned), ratio(false, 5, 2));
-    assert_eq!(fold(Agg::Of(Aggregate::Median), &unsigned), ratio(false, 5, 2));
+    assert_eq!(fold(Agg::Of(Aggregate::Median), &unsigned), ScalarValue::Float(2.5));
     let signed = [ScalarValue::Signed(-3), ScalarValue::Signed(1)];
     assert_eq!(fold(Agg::Of(Aggregate::Mean), &signed), ScalarValue::Signed(-1));
     let text = ["b", "c", "a"].map(|value| ScalarValue::Text(value.into()));

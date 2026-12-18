@@ -50,7 +50,6 @@ pub struct Quantiles {
 }
 
 struct Rank {
-    key: u64,
     ordinal: u64,
     prefix: u64,
     bins: [u64; 256],
@@ -118,10 +117,15 @@ impl Quantiles {
             requested[usize::from(*percentile)] = true;
         }
         let results = requested.into_iter().filter(|requested| *requested).count();
-        // Reserve Node Slack For The Result Map And Exact Vector Capacity For Rank Scratch.
+        // Reserve Node Slack For The Result Map And Exact Vector Capacity For Ordinals And Their Selections.
         let mut scratch = (results + 10).saturating_mul(std::mem::size_of::<(u8, f64)>() + 128);
-        scratch = scratch.saturating_add(results * 2 * std::mem::size_of::<u64>());
-        if scratch > scratch_bytes {
+        scratch = scratch.saturating_add(results * 2 * (std::mem::size_of::<u64>() + std::mem::size_of::<(u64, u64)>()));
+        // A Spilled Spool Reads Through Up To Half The Remaining Scratch; Ranks That Do Not All Fit
+        // The Rest Are Selected In Groups, Each With Its Own Passes.
+        let remaining = scratch_bytes.saturating_sub(scratch);
+        let buffer = if self.file.is_some() { (remaining / 2).min(65536) } else { 0 };
+        let width = (remaining - buffer) / std::mem::size_of::<Rank>();
+        if width == 0 {
             return Err(invalid("increase the numeric rank scratch budget or request fewer percentiles"));
         }
         let mut ordinals = Vec::with_capacity(results * 2);
@@ -138,26 +142,50 @@ impl Quantiles {
         }
         ordinals.sort_unstable();
         ordinals.dedup();
-        scratch = scratch.saturating_add(ordinals.len().saturating_mul(std::mem::size_of::<Rank>()));
-        if scratch > scratch_bytes {
-            return Err(invalid("increase the numeric rank scratch budget or request fewer percentiles"));
-        }
-        let mut ranks = Vec::with_capacity(ordinals.len());
-        for ordinal in &ordinals {
-            ranks.push(Rank {
-                key: *ordinal,
-                ordinal: *ordinal,
-                prefix: 0,
-                bins: [0; 256],
-            });
-        }
         if let Some(file) = &mut self.file {
             file.flush().map_err(failure)?;
         }
+        let mut selected = Vec::with_capacity(ordinals.len());
+        for group in ordinals.chunks(width) {
+            let mut ranks: Vec<_> = group
+                .iter()
+                .map(|ordinal| Rank {
+                    ordinal: *ordinal,
+                    prefix: 0,
+                    bins: [0; 256],
+                })
+                .collect();
+            self.select(&mut ranks, buffer, check)?;
+            selected.extend(group.iter().zip(&ranks).map(|(ordinal, rank)| (*ordinal, rank.prefix)));
+        }
+        check()?;
+        let mut result = BTreeMap::new();
+        for percentile in percentiles {
+            let numerator = u128::from(self.count - 1) * u128::from(*percentile);
+            let lower = (numerator / 100) as u64;
+            let upper = lower + u64::from(!numerator.is_multiple_of(100));
+            let at =
+                |ordinal: u64| unordered(selected[selected.binary_search_by_key(&ordinal, |(key, _)| *key).expect("requested rank")].1);
+            let (low, high) = (at(lower), at(upper));
+            let fraction = (numerator % 100) as f64 / 100.0;
+            let value = if low == high {
+                low
+            } else if low.signum() == high.signum() {
+                low + (high - low) * fraction
+            } else {
+                low * (1.0 - fraction) + high * fraction
+            };
+            result.insert(*percentile, value);
+        }
+        Ok(result)
+    }
+
+    // Narrows Each Rank's Ordered Bits One Byte Per Pass Over The Spool.
+    fn select(&mut self, ranks: &mut [Rank], buffer: usize, check: &mut impl FnMut() -> Result<()>) -> Result<()> {
         for depth in 0..8 {
             check()?;
             let mut push = |bits: u64| {
-                for rank in &mut ranks {
+                for rank in ranks.iter_mut() {
                     if depth == 0 || bits >> (64 - depth * 8) == rank.prefix {
                         rank.bins[((bits >> (56 - depth * 8)) & 255) as usize] += 1;
                     }
@@ -165,7 +193,7 @@ impl Quantiles {
             };
             if let Some(file) = &mut self.file {
                 file.get_mut().seek(SeekFrom::Start(0)).map_err(failure)?;
-                let mut reader = BufReader::with_capacity(scratch_bytes.saturating_sub(scratch).min(65536), file.get_mut());
+                let mut reader = BufReader::with_capacity(buffer, file.get_mut());
                 for index in 0..self.count {
                     if index.is_multiple_of(1024) {
                         check()?;
@@ -182,7 +210,7 @@ impl Quantiles {
                     push(*bits);
                 }
             }
-            for rank in &mut ranks {
+            for rank in ranks.iter_mut() {
                 let child = rank
                     .bins
                     .iter()
@@ -195,33 +223,12 @@ impl Quantiles {
                             None
                         }
                     })
-                    .ok_or_else(|| Error::InvalidInput {
-                        field: "percentile",
-                        reason: "recreate the numeric spool to select an available exact rank",
-                    })?;
+                    .ok_or_else(|| invalid("recreate the numeric spool to select an available exact rank"))?;
                 rank.prefix = (rank.prefix << 8) | child as u64;
                 rank.bins.fill(0);
             }
         }
-        check()?;
-        let mut result = BTreeMap::new();
-        for percentile in percentiles {
-            let numerator = u128::from(self.count - 1) * u128::from(*percentile);
-            let lower = (numerator / 100) as u64;
-            let upper = lower + u64::from(!numerator.is_multiple_of(100));
-            let low = unordered(ranks[ranks.binary_search_by_key(&lower, |rank| rank.key).expect("requested lower rank")].prefix);
-            let high = unordered(ranks[ranks.binary_search_by_key(&upper, |rank| rank.key).expect("requested upper rank")].prefix);
-            let fraction = (numerator % 100) as f64 / 100.0;
-            let value = if low == high {
-                low
-            } else if low.signum() == high.signum() {
-                low + (high - low) * fraction
-            } else {
-                low * (1.0 - fraction) + high * fraction
-            };
-            result.insert(*percentile, value);
-        }
-        Ok(result)
+        Ok(())
     }
 }
 
