@@ -523,13 +523,76 @@ fn outcome<O>(answer: &Result<O>) -> Outcome {
 /// Every request, nested ones included, completes through `execute` exactly once, so no other layer logs the same failure.
 /// Sample rows travel inside a window's answer, never as requests, so a high-rate stream adds no records per sample.
 /// A cancellation is the caller's own decision and writes none.
+///
+/// The record carries the whole cause chain, and an operation repeating the same failure writes it once per
+/// `FAILURE_REPEAT_WINDOW`, counting the repeats it held back, so a polled failure cannot flood the log.
 fn record_failure(operation: &str, error: &Error, declared: FailureKind) {
     let Some((code, caller_correctable)) = classify(error, declared) else { return };
+    let message = cause_chain(error);
+    let Some(repeated) = failure_repeats().admit(operation, code, &message, std::time::Instant::now()) else { return };
     if caller_correctable {
-        tracing::warn!(target: "harmos::operations", %operation, code, message = %error, "operation request failed");
+        tracing::warn!(target: "harmos::operations", %operation, code, %message, repeated, "operation request failed");
     } else {
-        tracing::error!(target: "harmos::operations", %operation, code, message = %error, "operation request failed");
+        tracing::error!(target: "harmos::operations", %operation, code, %message, repeated, "operation request failed");
     }
+}
+
+/// How Long an Operation's Identical Failure Stays Folded Into Its Last Record.
+const FAILURE_REPEAT_WINDOW: Duration = Duration::from_secs(60);
+
+/// The Last Recorded Failure per Operation, and the Identical Repeats Held Back Since.
+#[derive(Default)]
+struct FailureRepeats(std::sync::Mutex<std::collections::HashMap<String, RecordedFailure>>);
+
+struct RecordedFailure {
+    code: &'static str,
+    message: String,
+    recorded: std::time::Instant,
+    held: u64,
+}
+
+impl FailureRepeats {
+    /// The Repeats Held Back Before This Record, or None When This Failure Folds Into the Last One.
+    fn admit(&self, operation: &str, code: &'static str, message: &str, now: std::time::Instant) -> Option<u64> {
+        let mut recorded = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(last) = recorded.get_mut(operation)
+            && last.code == code
+            && last.message == message
+            && now.duration_since(last.recorded) < FAILURE_REPEAT_WINDOW
+        {
+            last.held += 1;
+            return None;
+        }
+        let held = recorded.get(operation).filter(|last| last.code == code && last.message == message).map_or(0, |last| last.held);
+        let failure = RecordedFailure {
+            code,
+            message: message.to_owned(),
+            recorded: now,
+            held: 0,
+        };
+        recorded.insert(operation.to_owned(), failure);
+        Some(held)
+    }
+}
+
+fn failure_repeats() -> &'static FailureRepeats {
+    static REPEATS: std::sync::OnceLock<FailureRepeats> = std::sync::OnceLock::new();
+    REPEATS.get_or_init(FailureRepeats::default)
+}
+
+/// The Error and Each Distinct Cause Beneath It, Joined as One Line.
+fn cause_chain(error: &Error) -> String {
+    let mut message = error.to_string();
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !message.ends_with(&text) {
+            message.push_str(": ");
+            message.push_str(&text);
+        }
+        source = cause.source();
+    }
+    message
 }
 
 /// The Failure's Code and Whether the Caller Can Correct It; None for a Cancellation.
@@ -567,6 +630,31 @@ fn failure_outcome(error: &Error) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_identical_failure_is_recorded_once_per_window_with_its_held_repeats() {
+        let repeats = FailureRepeats::default();
+        let start = std::time::Instant::now();
+        assert_eq!(repeats.admit("unit.poll", "permanent", "device offline", start), Some(0));
+        assert_eq!(repeats.admit("unit.poll", "permanent", "device offline", start + Duration::from_secs(5)), None);
+        assert_eq!(repeats.admit("unit.poll", "permanent", "device offline", start + Duration::from_secs(10)), None);
+        assert_eq!(repeats.admit("unit.other", "permanent", "device offline", start), Some(0), "Keep Operations Apart");
+        assert_eq!(repeats.admit("unit.poll", "permanent", "device offline", start + FAILURE_REPEAT_WINDOW), Some(2));
+        assert_eq!(
+            repeats.admit("unit.poll", "transient", "timed out", start + FAILURE_REPEAT_WINDOW),
+            Some(0),
+            "Record a Changed Failure"
+        );
+    }
+
+    #[test]
+    fn a_failure_record_carries_its_cause() {
+        let error = Error::OperationFailed {
+            operation: "unit.read".into(),
+            source: Arc::new(std::io::Error::other("Connect FTP Server: no answer within 10s")),
+        };
+        assert_eq!(cause_chain(&error), "operation `unit.read` failed: Connect FTP Server: no answer within 10s");
+    }
 
     #[tokio::test(start_paused = true)]
     async fn cancel_final_response_grace_is_bounded_by_attempt() {
