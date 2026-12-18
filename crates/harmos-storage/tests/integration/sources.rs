@@ -100,7 +100,16 @@ async fn ftp_sources_select_read_and_follow_served_files() {
     fs::create_dir(&logs).unwrap();
     let (address, connections) = ftp_server::start_counted(directory.path()).await;
     let (_fixture, sources) = sources().await;
-    story(&sources, PLUGIN, Source::ftp(format!("ftp://reader@{address}/logs")).secret("lab"), &logs).await;
+    story(
+        &sources,
+        PLUGIN,
+        Source {
+            secret: "lab".into(),
+            ..Source::ftp(format!("ftp://reader@{address}/logs"))
+        },
+        &logs,
+    )
+    .await;
     // Every Call, Partial Reads Included, Shares One Logged-In Session With the Small Device Server.
     assert_eq!(connections.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
@@ -113,7 +122,16 @@ async fn ftp_sources_list_servers_without_mlsd() {
     fs::create_dir(&logs).unwrap();
     let address = ftp_server::start_without_machine_listings(directory.path()).await;
     let (_fixture, sources) = sources().await;
-    story(&sources, PLUGIN, Source::ftp(format!("ftp://reader@{address}/logs")).secret("lab"), &logs).await;
+    story(
+        &sources,
+        PLUGIN,
+        Source {
+            secret: "lab".into(),
+            ..Source::ftp(format!("ftp://reader@{address}/logs"))
+        },
+        &logs,
+    )
+    .await;
 }
 
 #[cfg(feature = "ssh")]
@@ -125,12 +143,30 @@ async fn ssh_sources_select_read_and_follow_served_files() {
     let server = ssh_server::start(directory.path()).await;
     let (_fixture, sources) = sources().await;
     let sources = sources.known_hosts(&server.known_hosts);
-    story(&sources, PLUGIN, Source::ssh(format!("reader@{}", server.address), "/logs").secret("lab"), &logs).await;
+    story(
+        &sources,
+        PLUGIN,
+        Source {
+            secret: "lab".into(),
+            ..Source::ssh(format!("reader@{}", server.address), "/logs")
+        },
+        &logs,
+    )
+    .await;
 
     // An Unrecorded Host Key Is Refused With the Action That Trusts It
     let (_fixture, untrusted) = self::sources().await;
     let untrusted = untrusted.known_hosts(directory.path().join("absent_known_hosts"));
-    let error = untrusted.list(PLUGIN, &Source::ssh(format!("reader@{}", server.address), "/logs").include("*.log")).await.unwrap_err();
+    let error = untrusted
+        .list(
+            PLUGIN,
+            &Source {
+                include: vec!["*.log".into()],
+                ..Source::ssh(format!("reader@{}", server.address), "/logs")
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(format!("{error:?}").contains("ssh-keyscan"), "{error:?}");
 }
 
@@ -138,6 +174,15 @@ async fn ssh_sources_select_read_and_follow_served_files() {
 #[tokio::test]
 async fn ssh_sources_need_a_host_built_with_ssh() {
     let (_fixture, sources) = sources().await;
-    let error = sources.list(PLUGIN, &Source::ssh("reader@lab", "/logs").include("*.log")).await.unwrap_err();
+    let error = sources
+        .list(
+            PLUGIN,
+            &Source {
+                include: vec!["*.log".into()],
+                ..Source::ssh("reader@lab", "/logs")
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(format!("{error:?}").contains("Build the Host With the `ssh` Feature"), "{error:?}");
 }

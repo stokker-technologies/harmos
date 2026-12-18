@@ -106,8 +106,8 @@ class Source:
 
 
 async def list_files(_: object, request: FilesListRequest) -> FilesListResponse:
-    """Select Files Under a Root; Globs Match Slash-Relative Paths and Links Are Never Followed."""
-    files = await asyncio.to_thread(_select, Path(request.root), list(request.include), list(request.exclude), request.newest)
+    """List the Files an Include Matches Under a Root; the Host Applies Excludes and Newest. Links Are Never Followed."""
+    files = await asyncio.to_thread(_select, Path(request.root), list(request.include))
     return FilesListResponse(files=files)
 
 
@@ -129,16 +129,13 @@ def _globs(include: Iterable[str], exclude: Iterable[str]) -> tuple[list[str], l
     return include, exclude
 
 
-def _select(root: Path, include: list[str], exclude: list[str], newest: bool) -> list[SourceFile]:
-    # Mirrors harmos_protocol::source::Selection: Any Include Selects, Any Exclude Wins, Newest per Include.
+def _select(root: Path, include: list[str]) -> list[SourceFile]:
+    # Candidates for harmos_protocol::source::Selection: Any Include Selects; the Host Chooses.
     if not include:
-        if exclude:
-            raise ValueError(EXCLUDE_WITHOUT_INCLUDE)
         file = _file(root, "")
         return [] if file is None else [file]
     recursive = any("/" in glob or "**" in glob for glob in include)
-    includes = [_alternatives(glob) for glob in include]
-    excludes = [alternative for glob in exclude for alternative in _alternatives(glob)]
+    includes = [alternative for glob in include for alternative in _alternatives(glob)]
     files = []
     directories = [""]
     while directories:
@@ -152,22 +149,11 @@ def _select(root: Path, include: list[str], exclude: list[str], newest: bool) ->
             if entry.is_dir(follow_symlinks=False) and not entry.is_junction():
                 if recursive:
                     directories.append(path)
-            elif (
-                entry.is_file(follow_symlinks=False)
-                and any(_matches(path, patterns) for patterns in includes)
-                and not _matches(path, excludes)
-            ):
+            elif entry.is_file(follow_symlinks=False) and _matches(path, includes):
                 file = _file(Path(entry.path), path)
                 if file is not None:
                     files.append(file)
-    if newest:
-        kept = set()
-        for patterns in includes:
-            matching = [file for file in files if _matches(file.path, patterns)]
-            if matching:
-                kept.add(max(matching, key=lambda file: (file.modified.ToNanoseconds(), file.path)).path)
-        files = [file for file in files if file.path in kept]
-    return sorted(files, key=lambda file: file.path)
+    return files
 
 
 def _matches(path: str, patterns: list[str]) -> bool:

@@ -25,18 +25,18 @@ namespace Harmos.Internal.Plugin;
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
             "ChxoYXJtb3MvcGx1Z2luL3YxL2ZpbGVzLnByb3RvEhBoYXJtb3MucGx1Z2lu",
-            "LnYxGhxoYXJtb3MvbW9kZWwvdjEvc291cmNlLnByb3RvInIKEEZpbGVzTGlz",
+            "LnYxGhxoYXJtb3MvbW9kZWwvdjEvc291cmNlLnByb3RvIl0KEEZpbGVzTGlz",
             "dFJlcXVlc3QSEgoEcm9vdBgBIAEoCVIEcm9vdBIYCgdpbmNsdWRlGAIgAygJ",
-            "UgdpbmNsdWRlEhgKB2V4Y2x1ZGUYAyADKAlSB2V4Y2x1ZGUSFgoGbmV3ZXN0",
-            "GAQgASgIUgZuZXdlc3QiRgoRRmlsZXNMaXN0UmVzcG9uc2USMQoFZmlsZXMY",
-            "ASADKAsyGy5oYXJtb3MubW9kZWwudjEuU291cmNlRmlsZVIFZmlsZXMiVgoQ",
-            "RmlsZXNSZWFkUmVxdWVzdBISCgRwYXRoGAEgASgJUgRwYXRoEhYKBm9mZnNl",
-            "dBgCIAEoBFIGb2Zmc2V0EhYKBmxlbmd0aBgDIAEoBFIGbGVuZ3RoIicKEUZp",
-            "bGVzUmVhZFJlc3BvbnNlEhIKBGRhdGEYASABKAxSBGRhdGFiBnByb3RvMw=="));
+            "UgdpbmNsdWRlSgQIAxAESgQIBBAFUgdleGNsdWRlUgZuZXdlc3QiRgoRRmls",
+            "ZXNMaXN0UmVzcG9uc2USMQoFZmlsZXMYASADKAsyGy5oYXJtb3MubW9kZWwu",
+            "djEuU291cmNlRmlsZVIFZmlsZXMiVgoQRmlsZXNSZWFkUmVxdWVzdBISCgRw",
+            "YXRoGAEgASgJUgRwYXRoEhYKBm9mZnNldBgCIAEoBFIGb2Zmc2V0EhYKBmxl",
+            "bmd0aBgDIAEoBFIGbGVuZ3RoIicKEUZpbGVzUmVhZFJlc3BvbnNlEhIKBGRh",
+            "dGEYASABKAxSBGRhdGFiBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Harmos.SourceReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.FilesListRequest), global::Harmos.Internal.Plugin.FilesListRequest.Parser, new[]{ "Root", "Include", "Exclude", "Newest" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.FilesListRequest), global::Harmos.Internal.Plugin.FilesListRequest.Parser, new[]{ "Root", "Include" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.FilesListResponse), global::Harmos.Internal.Plugin.FilesListResponse.Parser, new[]{ "Files" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.FilesReadRequest), global::Harmos.Internal.Plugin.FilesReadRequest.Parser, new[]{ "Path", "Offset", "Length" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Internal.Plugin.FilesReadResponse), global::Harmos.Internal.Plugin.FilesReadResponse.Parser, new[]{ "Data" }, null, null, null, null)
@@ -83,8 +83,6 @@ namespace Harmos.Internal.Plugin;
     public FilesListRequest(FilesListRequest other) : this() {
       root_ = other.root_;
       include_ = other.include_.Clone();
-      exclude_ = other.exclude_.Clone();
-      newest_ = other.newest_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -117,29 +115,6 @@ namespace Harmos.Internal.Plugin;
       get { return include_; }
     }
 
-    /// <summary>Field number for the "exclude" field.</summary>
-    public const int ExcludeFieldNumber = 3;
-    private static readonly pb::FieldCodec<string> _repeated_exclude_codec
-        = pb::FieldCodec.ForString(26);
-    private readonly pbc::RepeatedField<string> exclude_ = new pbc::RepeatedField<string>();
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pbc::RepeatedField<string> Exclude {
-      get { return exclude_; }
-    }
-
-    /// <summary>Field number for the "newest" field.</summary>
-    public const int NewestFieldNumber = 4;
-    private bool newest_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Newest {
-      get { return newest_; }
-      set {
-        newest_ = value;
-      }
-    }
-
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -157,8 +132,6 @@ namespace Harmos.Internal.Plugin;
       }
       if (Root != other.Root) return false;
       if(!include_.Equals(other.include_)) return false;
-      if(!exclude_.Equals(other.exclude_)) return false;
-      if (Newest != other.Newest) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -168,8 +141,6 @@ namespace Harmos.Internal.Plugin;
       int hash = 1;
       if (Root.Length != 0) hash ^= Root.GetHashCode();
       hash ^= include_.GetHashCode();
-      hash ^= exclude_.GetHashCode();
-      if (Newest != false) hash ^= Newest.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -193,11 +164,6 @@ namespace Harmos.Internal.Plugin;
         output.WriteString(Root);
       }
       include_.WriteTo(output, _repeated_include_codec);
-      exclude_.WriteTo(output, _repeated_exclude_codec);
-      if (Newest != false) {
-        output.WriteRawTag(32);
-        output.WriteBool(Newest);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -213,11 +179,6 @@ namespace Harmos.Internal.Plugin;
         output.WriteString(Root);
       }
       include_.WriteTo(ref output, _repeated_include_codec);
-      exclude_.WriteTo(ref output, _repeated_exclude_codec);
-      if (Newest != false) {
-        output.WriteRawTag(32);
-        output.WriteBool(Newest);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -232,10 +193,6 @@ namespace Harmos.Internal.Plugin;
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Root);
       }
       size += include_.CalculateSize(_repeated_include_codec);
-      size += exclude_.CalculateSize(_repeated_exclude_codec);
-      if (Newest != false) {
-        size += 1 + 1;
-      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -252,10 +209,6 @@ namespace Harmos.Internal.Plugin;
         Root = other.Root;
       }
       include_.Add(other.include_);
-      exclude_.Add(other.exclude_);
-      if (other.Newest != false) {
-        Newest = other.Newest;
-      }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -283,14 +236,6 @@ namespace Harmos.Internal.Plugin;
             include_.AddEntriesFrom(input, _repeated_include_codec);
             break;
           }
-          case 26: {
-            exclude_.AddEntriesFrom(input, _repeated_exclude_codec);
-            break;
-          }
-          case 32: {
-            Newest = input.ReadBool();
-            break;
-          }
         }
       }
     #endif
@@ -316,14 +261,6 @@ namespace Harmos.Internal.Plugin;
           }
           case 18: {
             include_.AddEntriesFrom(ref input, _repeated_include_codec);
-            break;
-          }
-          case 26: {
-            exclude_.AddEntriesFrom(ref input, _repeated_exclude_codec);
-            break;
-          }
-          case 32: {
-            Newest = input.ReadBool();
             break;
           }
         }

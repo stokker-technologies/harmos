@@ -87,10 +87,11 @@ async fn read(_: &Context, request: FilesReadRequest) -> Result<FilesReadRespons
     Ok(FilesReadResponse { data })
 }
 
-/// The Files the Source Selection Chooses, Matched Before Any Is Opened; Links Are Never Followed and a Missing Root Selects Nothing.
+/// The Files an Include Matches, Before Any Is Opened; the Host Applies Excludes and Newest. Links Are Never Followed and a
+/// Missing Root Selects Nothing.
 fn select(request: &FilesListRequest) -> io::Result<Vec<SourceFile>> {
     let root = Path::new(&request.root);
-    let selection = Selection::new(&request.include, &request.exclude, request.newest);
+    let selection = Selection::new(&request.include, &[], false);
     let Some(selection) = selection.map_err(|error| io::Error::new(ErrorKind::InvalidInput, error))? else {
         return Ok(file(root, String::new())?.into_iter().collect());
     };
@@ -123,7 +124,7 @@ fn select(request: &FilesListRequest) -> io::Result<Vec<SourceFile>> {
             }
         }
     }
-    Ok(selection.choose(files))
+    Ok(files)
 }
 
 /// One Regular File's Row; Missing Paths, Directories and Links Have None.
@@ -153,46 +154,35 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> io::Result<T> + Send
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, SystemTime};
 
     #[test]
-    fn listing_applies_excludes_and_newest_per_include_without_following_links() {
+    fn listing_returns_included_candidates_without_following_links() {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir_all(root.path().join("nested/deeper")).unwrap();
-        for (path, year) in [("a.log", 2021), ("notes.txt", 2020), ("old.txt", 2019), ("nested/b.log", 2022), ("nested/deeper/c.log", 2023)]
-        {
+        for path in ["a.log", "notes.txt", "old.txt", "nested/b.log", "nested/deeper/c.log"] {
             fs::write(root.path().join(path), path).unwrap();
-            let modified = SystemTime::UNIX_EPOCH + Duration::from_secs((year - 1970) * 365 * 86_400);
-            File::options().write(true).open(root.path().join(path)).unwrap().set_modified(modified).unwrap();
         }
-        let list = |root: &Path, include: &[&str], exclude: &[&str], newest: bool| {
-            let globs = |globs: &[&str]| globs.iter().map(|glob| glob.to_string()).collect();
+        let list = |root: &Path, include: &[&str]| {
             let request = FilesListRequest {
                 root: root.to_str().unwrap().into(),
-                include: globs(include),
-                exclude: globs(exclude),
-                newest,
+                include: include.iter().map(|glob| glob.to_string()).collect(),
             };
             select(&request)
         };
-        let paths = |include: &[&str], exclude: &[&str], newest: bool| {
-            list(root.path(), include, exclude, newest).unwrap().into_iter().map(|file| file.path).collect::<Vec<_>>()
+        let paths = |include: &[&str]| {
+            let mut paths = list(root.path(), include).unwrap().into_iter().map(|file| file.path).collect::<Vec<_>>();
+            paths.sort();
+            paths
         };
-        assert_eq!(paths(&["*.log"], &[], false), ["a.log"]);
-        assert_eq!(paths(&["**/*.log"], &[], false), ["a.log", "nested/b.log", "nested/deeper/c.log"]);
-        assert_eq!(paths(&["nested/*.log", "notes.txt"], &[], false), ["nested/b.log", "notes.txt"]);
-        assert_eq!(paths(&["*.{log,txt}"], &[], false), ["a.log", "notes.txt", "old.txt"]);
-        assert!(paths(&["A.log"], &[], false).is_empty());
-
-        // Excludes Win Over Includes, and Newest Keeps the Newest Non-Excluded File of Each Include
-        assert_eq!(paths(&["**/*.log"], &["nested/deeper/**"], false), ["a.log", "nested/b.log"]);
-        assert_eq!(paths(&["**/*.log", "*.txt"], &["nested/deeper/**"], true), ["nested/b.log", "notes.txt"]);
-        let refused = list(root.path(), &[], &["*.log"], false).unwrap_err();
-        assert_eq!(refused.kind(), ErrorKind::InvalidInput);
+        assert_eq!(paths(&["*.log"]), ["a.log"]);
+        assert_eq!(paths(&["**/*.log"]), ["a.log", "nested/b.log", "nested/deeper/c.log"]);
+        assert_eq!(paths(&["nested/*.log", "notes.txt"]), ["nested/b.log", "notes.txt"]);
+        assert_eq!(paths(&["*.{log,txt}"]), ["a.log", "notes.txt", "old.txt"]);
+        assert!(paths(&["A.log"]).is_empty());
 
         // Without Includes the Root Is One File
-        let file = list(&root.path().join("a.log"), &[], &[], false).unwrap().remove(0);
+        let file = list(&root.path().join("a.log"), &[]).unwrap().remove(0);
         assert_eq!((file.path.as_str(), file.size, file.identity.len()), ("", 5, 16));
-        assert!(list(&root.path().join("missing"), &["*.log"], &[], false).unwrap().is_empty());
+        assert!(list(&root.path().join("missing"), &["*.log"]).unwrap().is_empty());
     }
 }
