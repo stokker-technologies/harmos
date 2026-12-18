@@ -54,14 +54,6 @@ jobs:
       with:
         key: ${{ steps.setup.outputs.vcpkg-cache-primary-key }}
         path: .cache/vcpkg/archives
-    - name: Test C++ SDK Units
-      if: github.event_name != 'push'
-      run: mise -C sdk/cpp run test -- --layer unit --profile ${{ env.PROFILE }}
-    - name: Build Installed C++ SDK Consumer
-      run: mise -C sdk/cpp run consumer -- --profile ${{ env.PROFILE }}
-    - name: Test C++ SDK Integration Stories
-      if: github.event_name != 'push'
-      run: mise -C sdk/cpp run test -- --layer integration --profile ${{ env.PROFILE }}
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: build-csharp-${{ env.PROFILE }}-${{ matrix.platform }}
@@ -129,3 +121,56 @@ jobs:
           # A Cold vcpkg Cache Builds gRPC From Source, Which Alone Takes About 80 Minutes on Windows.
           minutes: 180
           container: ''
+  cpp_sdk:
+    # The C++ SDK Stories Rebuild the Library From Source; Running Them Beside the Test Archive Keeps Them Off Every Test Lane's Path.
+    name: C++ SDK (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
+        sdk-tools: cpp
+        cache-backend: disk
+        cache-mode: READ_ONLY
+    - name: Install Linux C++ Prerequisites
+      if: runner.os == 'Linux'
+      run: mise run ci -- native-dependencies
+    - name: Build C++ SDK
+      run: mise run build -- --language cpp --profile ${{ env.PROFILE }}
+    - name: Test C++ SDK Units
+      if: github.event_name != 'push'
+      run: mise -C sdk/cpp run test -- --layer unit --profile ${{ env.PROFILE }}
+    - name: Build Installed C++ SDK Consumer
+      run: mise -C sdk/cpp run consumer -- --profile ${{ env.PROFILE }}
+    - name: Build Conformance Host
+      if: github.event_name != 'push'
+      run: mise run build -- --package harmos-conformance --profile ${{ env.PROFILE }}
+    - name: Test C++ SDK Integration Stories
+      if: github.event_name != 'push'
+      run: mise -C sdk/cpp run test -- --layer integration --profile ${{ env.PROFILE }}
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.cache/vcpkg/archives
+      MISE_ENABLE_TOOLS: cmake,ninja,python,rust,uv,sccache
+      COMPILER_CACHE_BACKEND: disk
+      SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
+      SCCACHE_CACHE_SIZE: 8G
+      COMPILER_CACHE_MODE: READ_ONLY
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+        - unix
+        - windows
+        include:
+        - platform: unix
+          runner: ubuntu-24.04
+          minutes: 120
+        - platform: windows
+          runner: windows-2022
+          # A Cold vcpkg Cache Builds gRPC From Source, Which Alone Takes About 80 Minutes on Windows.
+          minutes: 180
