@@ -226,7 +226,7 @@ async fn close_ends_live_followers_and_open_producers() {
     resumed.write_all(b" bytes".to_vec()).await.unwrap();
     let reference = resumed.finish().await.unwrap();
     reopened.close().await.unwrap();
-    assert_eq!(data.blobs.lock().unwrap()[reference.metadata.id.as_str()].1, b"retained bytes");
+    assert_eq!(&*data.blobs.lock().unwrap()[reference.metadata.id.as_str()].1, b"retained bytes");
 }
 
 #[tokio::test(start_paused = true)]

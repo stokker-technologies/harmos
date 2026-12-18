@@ -46,8 +46,12 @@ use crate::statistics::sort_values;
 /* === Public Functions === */
 
 pub(super) fn sort(input: Spool, plan: &Sort, check: &mut impl FnMut() -> Result<()>) -> Result<Spool> {
-    let mut key = |batch: &RecordBatch, row| plan.keys.iter().map(|key| key.field.value(batch, row)).collect::<Result<Vec<_>>>();
-    ordered(input, &mut key, &mut |left, right| compare(plan, left, right), check)
+    ordered(input, &mut |batch, row| sort_key(plan, batch, row), &mut |left, right| compare(plan, left, right), check)
+}
+
+// The Eager Sort Orders a Batch Exactly as One Spilled Run Does.
+pub(super) fn sort_batch(batch: &RecordBatch, plan: &Sort, check: &mut impl FnMut() -> Result<()>) -> Result<RecordBatch> {
+    sorted_batch(batch, &mut |batch, row| sort_key(plan, batch, row), &mut |left, right| compare(plan, left, right), check)
 }
 
 // Each Row's Key Is Read Once Per Page Or Merge Step; Comparisons Never Revisit The Batch.
@@ -96,6 +100,17 @@ fn sorted_run<K>(
     input: &Spool, batch: &RecordBatch, key: &mut impl FnMut(&RecordBatch, usize) -> Result<K>,
     compare: &mut impl FnMut(&K, &K) -> Result<Ordering>, check: &mut impl FnMut() -> Result<()>,
 ) -> Result<Spool> {
+    let sorted = sorted_batch(batch, key, compare, check)?;
+    let mut writer = Builder::new(input.schema.clone())?;
+    writer.push(&sorted, check)?;
+    writer.finish()
+}
+
+// Keys Are Read Once Per Row; the Original Row Order Breaks Ties Whatever the Direction.
+fn sorted_batch<K>(
+    batch: &RecordBatch, key: &mut impl FnMut(&RecordBatch, usize) -> Result<K>, compare: &mut impl FnMut(&K, &K) -> Result<Ordering>,
+    check: &mut impl FnMut() -> Result<()>,
+) -> Result<RecordBatch> {
     let mut keys = Vec::new();
     keys.try_reserve_exact(batch.num_rows()).map_err(|_| invalid("sort key allocation failed"))?;
     for row in 0..batch.num_rows() {
@@ -108,11 +123,7 @@ fn sorted_run<K>(
         Ok(compare(&keys[a as usize], &keys[b as usize])?.then(a.cmp(&b)))
     })?;
     drop(keys);
-
-    let sorted = super::transform::take(batch, indices)?;
-    let mut writer = Builder::new(input.schema.clone())?;
-    writer.push(&sorted, check)?;
-    writer.finish()
+    super::transform::take(batch, indices)
 }
 
 fn merge<K>(
@@ -147,6 +158,10 @@ fn merge<K>(
 
 fn current_key<K>(cursor: &Cursor, key: &mut impl FnMut(&RecordBatch, usize) -> Result<K>) -> Result<Option<K>> {
     cursor.batch.as_ref().map(|batch| key(batch, cursor.row)).transpose()
+}
+
+fn sort_key(plan: &Sort, batch: &RecordBatch, row: usize) -> Result<Vec<ScalarValue>> {
+    plan.keys.iter().map(|key| key.field.value(batch, row)).collect()
 }
 
 fn compare(plan: &Sort, left: &[ScalarValue], right: &[ScalarValue]) -> Result<Ordering> {

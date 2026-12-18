@@ -155,6 +155,9 @@ impl TransformExecution for Transform {
 }
 
 pub(super) fn array_at<'a>(field: &FieldPath, batch: &'a RecordBatch, row: usize) -> Result<Option<&'a ArrayRef>> {
+    if row >= batch.num_rows() {
+        return Err(invalid("select a row inside the query batch"));
+    }
     let first = field.fields.first().ok_or_else(|| invalid("supply a nonempty query field path"))?;
     let mut array = batch.column_by_name(first).ok_or_else(|| invalid("select a field present in the query schema"))?;
     if array.is_null(row) {

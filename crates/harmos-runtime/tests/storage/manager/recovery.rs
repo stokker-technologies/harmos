@@ -106,7 +106,7 @@ async fn restart_resumes_prefix() {
     let reference = resumed.finish().await.unwrap();
     let mut expected = prefix;
     expected.extend_from_slice(b"new suffix");
-    assert_eq!(recovered.data.blobs.lock().unwrap()[reference.metadata.id.as_str()].1, expected);
+    assert_eq!(&*recovered.data.blobs.lock().unwrap()[reference.metadata.id.as_str()].1, expected.as_slice());
     recovered.finish().await;
     f.finish().await;
 }

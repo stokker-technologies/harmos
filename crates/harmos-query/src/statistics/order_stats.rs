@@ -7,7 +7,7 @@
  * ***
  */
 
-// Budgeted Exact Order Statistics with Independent Clone Prefixes
+// Budgeted Exact Order Statistics
 
 /* === Modules === */
 
@@ -18,9 +18,8 @@
 // Standard Library Imports
 use std::cmp::Ordering;
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::num::NonZeroU128;
-use std::sync::{Arc, Mutex};
 
 // Third Party Imports
 
@@ -42,9 +41,9 @@ const BUFFER: usize = 65536;
 
 /* === Structs === */
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct Values {
-    file: Option<Arc<Mutex<BufWriter<File>>>>,
+    file: Option<BufWriter<File>>,
     memory: Vec<[u8; SLOT]>,
     capacity: usize,
     pub length: usize,
@@ -80,24 +79,17 @@ impl Values {
             self.length = length;
             return Ok(());
         }
-        if self.file.as_ref().is_some_and(|file| Arc::strong_count(file) > 1) {
-            let mut source = self.file.as_ref().unwrap().lock().map_err(|_| invalid("recreate the poisoned order statistic spool"))?;
-            source.flush().map_err(spill::io)?;
-            source.get_mut().seek(SeekFrom::Start(0)).map_err(spill::io)?;
-            let mut replacement = BufWriter::with_capacity(self.buffer_capacity(), crate::config::spill_file().map_err(spill::io)?);
-            io::copy(source.get_mut(), &mut replacement).map_err(spill::io)?;
-            drop(source);
-            self.file = Some(Arc::new(Mutex::new(replacement)));
-        }
-        if self.file.is_none() {
-            let mut file = BufWriter::with_capacity(self.buffer_capacity(), crate::config::spill_file().map_err(spill::io)?);
-            for slot in &self.memory {
-                file.write_all(slot).map_err(spill::io)?;
+        let file = match &mut self.file {
+            Some(file) => file,
+            None => {
+                let mut file = BufWriter::with_capacity(self.buffer_capacity(), crate::config::spill_file().map_err(spill::io)?);
+                for slot in &self.memory {
+                    file.write_all(slot).map_err(spill::io)?;
+                }
+                self.memory = Vec::new();
+                self.file.insert(file)
             }
-            self.file = Some(Arc::new(Mutex::new(file)));
-            self.memory = Vec::new();
-        }
-        let mut file = self.file.as_ref().unwrap().lock().map_err(|_| invalid("recreate the poisoned order statistic spool"))?;
+        };
         file.write_all(&slot).map_err(spill::io)?;
         self.length = length;
         Ok(())
@@ -115,16 +107,15 @@ impl Values {
         if ranks.is_empty() {
             return Ok(Vec::new());
         }
-        if self.file.is_none() {
+        let buffer_capacity = self.buffer_capacity();
+        let Some(original) = &mut self.file else {
             sort(&mut self.memory, check)?;
             return ranks.iter().map(|rank| decode(&self.memory[*rank])).collect();
-        }
+        };
 
         // Sort Budget-Sized Runs Before Merging Sequentially.
-        let buffer_capacity = self.buffer_capacity();
         let width = ((self.memory_bytes - 3 * buffer_capacity) / SLOT).max(1);
         let mut source = crate::config::named_spill_file().map_err(spill::io)?;
-        let mut original = self.file.as_ref().unwrap().lock().map_err(|_| invalid("recreate the poisoned order statistic spool"))?;
         original.flush().map_err(spill::io)?;
         original.get_mut().seek(SeekFrom::Start(0)).map_err(spill::io)?;
         let mut reader = BufReader::with_capacity(buffer_capacity, original.get_mut());
@@ -146,7 +137,6 @@ impl Values {
         writer.flush().map_err(spill::io)?;
         drop(writer);
         drop(reader);
-        drop(original);
         drop(chunk);
 
         let mut width = width;

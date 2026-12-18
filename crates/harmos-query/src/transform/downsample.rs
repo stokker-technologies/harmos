@@ -65,14 +65,8 @@ impl DownsampleExecution for Downsample {
                 return Err(invalid("downsampling output bound is below algorithm minimum"));
             }
         }
-        if matches!(self.algorithm, Algorithm::LttbLog) && self.axis.is_none() {
-            return Err(invalid("logarithmic LTTB requires an explicit positive numeric axis"));
-        }
         if let Some(axis) = &self.axis {
             let field = axis.field(input)?;
-            if matches!(self.algorithm, Algorithm::LttbLog) && !numeric_type(field.data_type()) {
-                return Err(invalid("logarithmic LTTB requires a numeric axis"));
-            }
             if !numeric_type(field.data_type()) && !matches!(field.data_type(), DataType::Timestamp(TimeUnit::Nanosecond, _)) {
                 return Err(invalid("downsample axis must be numeric or a timestamp"));
             }
@@ -81,6 +75,7 @@ impl DownsampleExecution for Downsample {
     }
 
     fn apply(&self, input: &RecordBatch, check: &mut impl FnMut() -> Result<()>) -> Result<RecordBatch> {
+        self.output_schema(input.schema().as_ref())?;
         if input.num_rows() <= self.max_rows {
             return Ok(input.clone());
         }
