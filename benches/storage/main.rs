@@ -16,6 +16,7 @@ mod carrier;
 mod durable_lag;
 mod files;
 mod model;
+mod opened;
 
 /* === Re-Exports === */
 
@@ -135,6 +136,7 @@ fn main() {
     }
     if selected("files") {
         files::run(&runtime);
+        opened::run(&runtime);
     }
 }
 
