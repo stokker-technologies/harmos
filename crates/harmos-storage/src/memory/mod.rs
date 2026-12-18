@@ -244,6 +244,9 @@ pub struct Release {
     pub through: StorageCursor,
 }
 
+/// A Published File's Reference and Its Immutable Bytes.
+pub type PublishedFile = (FileReference, Arc<[u8]>);
+
 #[derive(Clone, Default)]
 struct Conditional {
     floor: u64,
@@ -275,7 +278,7 @@ pub struct Backend {
     file_io: Mutex<()>,
     pub files: Mutex<BTreeMap<u64, FileReference>>,
     // Published Bytes Are Immutable, So Snapshots Share Them Instead of Copying.
-    pub blobs: Mutex<BTreeMap<String, (FileReference, Arc<[u8]>)>>,
+    pub blobs: Mutex<BTreeMap<String, PublishedFile>>,
     snapshots: Mutex<BTreeMap<Vec<u8>, Arc<Snapshot>>>,
     retained_snapshots: Mutex<BTreeMap<Vec<u8>, RetainedImage>>,
     next_snapshot: AtomicUsize,

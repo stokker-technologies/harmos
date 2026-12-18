@@ -65,7 +65,7 @@ async fn resume_continues_offset() {
     assert_eq!(resumed.length(), 11);
     let result = resumed.finish().await.unwrap();
     assert_eq!(result.length, 11);
-    assert_eq!(f.data.blobs.lock().unwrap()[result.metadata.id.as_str()].1, b"firstsecond");
+    assert_eq!(&*f.data.blobs.lock().unwrap()[result.metadata.id.as_str()].1, b"firstsecond");
     assert!(f.storage.resume_file(&token).await.is_err());
     f.finish().await;
 }
@@ -102,7 +102,7 @@ async fn resume_reconciles_write() {
     assert_eq!(resumed.length(), 8);
     resumed.write_all((b" bytes").to_vec()).await.unwrap();
     let reference = resumed.finish().await.unwrap();
-    assert_eq!(f.data.blobs.lock().unwrap()[reference.metadata.id.as_str()].1, b"retained bytes");
+    assert_eq!(&*f.data.blobs.lock().unwrap()[reference.metadata.id.as_str()].1, b"retained bytes");
     f.finish().await;
 }
 
