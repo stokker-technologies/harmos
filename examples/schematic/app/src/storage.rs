@@ -86,9 +86,13 @@ impl StreamConsumer<SchematicEditor> for Recordings {
                         source: Arc::new(source),
                     })?;
                     self.storage.write_schema(voltage_schema(), schema).await?;
+                    // Columnar Appends Read Their Schema at the Saved Position.
+                    self.storage.flush().await?;
                     self.schema_written = true;
                 }
-                self.storage.append_samples(values).await?;
+                let schema = self.storage.lookup_schema(&voltage_schema()).await?;
+                let batch = harmos_storage::writes::convert::samples(&schema, values)?;
+                self.storage.append_sample_batch(None, None, &batch).await?;
                 self.storage.flush().await?;
                 Ok::<(), harmos_runtime::Error>(())
             }
