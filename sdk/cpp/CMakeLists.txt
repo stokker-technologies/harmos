@@ -14,6 +14,10 @@ if(MSVC)
     set(HARMOS_CXX_WARNINGS /W4 /WX /EHsc /Zc:preprocessor /permissive-)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         list(APPEND HARMOS_CXX_WARNINGS /clang:-Wshadow-all)
+    else()
+        # gRPC 1.86 Deprecates Types Its Own Headers Still Instantiate Through the STL, So Angle-Bracket
+        # Headers Count as External and Only Authored Code Is Held to /W4 /WX.
+        list(APPEND HARMOS_CXX_WARNINGS /external:anglebrackets /external:W0)
     endif()
 else()
     set(HARMOS_CXX_WARNINGS -Wall -Wextra -Wshadow -Werror)
