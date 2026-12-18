@@ -24,13 +24,11 @@ use std::{env, error, fs, io};
 use crate::app::Runtime;
 use harmos_packaging::bundle::{self, Identity, Source};
 use harmos_protocol::host::{
-    PluginManaged, PluginPlacement, PluginState, PluginValue, PluginsCreateRequest, PluginsDeleteRequest, PluginsGetRequest,
-    PluginsWatchRequest, plugin_change::Kind, plugin_placement, plugins_watch_response::Event,
+    PluginState, PluginsDeleteRequest, PluginsGetRequest, PluginsWatchRequest, plugin_change::Kind, plugins_watch_response::Event,
 };
 use harmos_runtime::operations::{Lane, Registration};
-use harmos_runtime::plugin::manager::{Management, Manager};
-use harmos_runtime::{Error, Identifier, Result};
-use harmos_storage::{FileMetadata, StorageManager};
+use harmos_runtime::plugin::manager::{Install, InstallSource, Management, Manager};
+use harmos_runtime::{Error, Result};
 use schematic_operations::schematic::upload::AnalysisResources;
 use schematic_operations::{AnalyzeExchange, AnalyzeSchematic, AnalyzeUpload, transfer};
 
@@ -116,35 +114,16 @@ pub async fn start(runtime: &Runtime, path: &Path, directory: &Path) -> Result<R
     )
     .map_err(failed)?;
 
-    // Publish Immutable Content Through the Host's Storage Owner
-    let storage = runtime.operations.context().resource::<StorageManager>()?;
-    let mut production = storage
-        .produce_file(FileMetadata {
-            id: Identifier::new("schematic-tools").map_err(failed)?,
-            scope: None,
-            media_type: "application/x-tar".into(),
-            expected_length: Some(bundle.bytes().len() as u64),
-            expected_sha256: None,
-        })
-        .await
-        .map_err(failed)?;
-    production.write_all(bundle.bytes().to_vec()).await.map_err(failed)?;
-    let file = production.finish().await.map_err(failed)?;
-    storage.flush_until(&file.position).await.map_err(failed)?;
-    let sha256 = file.sha256.to_vec();
-
     // Let the Registry Own Launch, Settings and Process Settlement
     let manager = runtime.operations.context().resource::<Manager>()?;
     let mut watch = manager.watch(PluginsWatchRequest { name: Some(NAME.into()), at: None }).await.map_err(failed)?;
     manager
-        .create(PluginsCreateRequest {
-            origin: None,
-            request_id: "schematic-tools".into(),
+        .install(Install {
             name: NAME.into(),
-            placement: Some(PluginPlacement {
-                kind: Some(plugin_placement::Kind::Managed(PluginManaged { content: Some(file.into()), sha256 })),
-            }),
-            value: Some(PluginValue { enabled: true }),
+            source: InstallSource::Bundle(bundle.bytes().to_vec()),
+            enabled: true,
+            origin: String::new(),
+            settings: Default::default(),
         })
         .await
         .map_err(failed)?;

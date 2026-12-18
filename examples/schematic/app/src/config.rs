@@ -106,7 +106,6 @@ impl Settings {
             },
             bundle: Default::default(),
             entries: NonZeroUsize::new(16).unwrap(),
-            create_receipts: NonZeroUsize::new(1024).unwrap(),
             command_capacity: NonZeroUsize::new(16).unwrap(),
             retained_cuts: NonZeroUsize::new(64).unwrap(),
             watch_capacity: NonZeroUsize::new(64).unwrap(),
