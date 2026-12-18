@@ -44,11 +44,11 @@ use super::state::{RecoveryEntry, RecoveryPage, RecoverySnapshot, StateBackend};
 use super::worker::Worker;
 use super::{
     ReadLimits, RecoveryPosition, SchemaKey, StorageBackend, StorageBackends, StorageBatch, StorageCursor, StorageFuture, StorageSchema,
-    StorageSettings, StoredRecord, StoredRow,
+    StorageSettings, StoredRecord,
 };
 use crate::execution::Execution;
 use crate::{Error, Identifier, Result};
-use harmos_domain::model::storage::{RecordInput, RecordWrite, StreamInput};
+use harmos_domain::model::storage::{RecordInput, RecordWrite};
 
 /* === Constants === */
 
@@ -207,7 +207,6 @@ pub(super) enum Operation {
     File(StorageBatch<super::FileReference>),
     Records(StorageBatch<StoredRecord>),
     ObjectGroup { schemas: StorageBatch<StorageSchema>, objects: StorageBatch<super::ObjectEntry>, bytes: usize },
-    Stream(StorageBatch<StoredRow>),
     // Admission Holds One Append; Group Commit Joins Contiguous Appends From Every Stream.
     SampleColumns(Vec<Arc<crate::writes::SampleAppend>>),
     Recovery(StorageBatch<RecoveryEntry>),

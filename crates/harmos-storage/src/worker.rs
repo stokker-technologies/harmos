@@ -616,7 +616,6 @@ impl Operation {
                 })
             }
             Self::Records(values) => sum(values.as_slice()),
-            Self::Stream(values) => sum(values.as_slice()),
             Self::SampleColumns(appends) => Ok(appends.iter().map(|append| append.batch.data.ipc_bytes().len()).sum()),
             Self::File(values) => sum(values.as_slice()),
             Self::Recovery(_) | Self::Snapshot(_) => Ok(0),
@@ -660,7 +659,6 @@ impl Operation {
             Self::File(file) => file.as_slice().last().unwrap().position.sequence,
             Self::ObjectGroup { objects, .. } => objects.as_slice().last().unwrap().position.sequence,
             Self::Records(records) => records.as_slice().last().unwrap().position.sequence,
-            Self::Stream(rows) => rows.as_slice().last().unwrap().record.position.sequence,
             Self::SampleColumns(appends) => appends.last().unwrap().through.sequence,
             Self::Recovery(entries) => entries.as_slice().last().unwrap().position.sequence,
             Self::Snapshot(snapshot) => snapshot.as_slice()[0].through.sequence,

@@ -92,6 +92,7 @@ impl Load {
 pub async fn run(storage: &StorageManager, schema: &SchemaKey, load: Load) -> Result<Measurement> {
     storage.inner.state.lock().unwrap().persistence = crate::PersistenceWork::default();
     let batches = if matches!(load, Load::MultiMegabyte) { 128 } else { 1000 };
+    let stored = storage.lookup_schema(schema).await?;
     let (accepted, mut admitted) = tokio::sync::mpsc::unbounded_channel();
     let producer = async {
         let mut maximum_backlog_bytes = 0;
@@ -121,16 +122,12 @@ pub async fn run(storage: &StorageManager, schema: &SchemaKey, load: Load) -> Re
                     }
                 })
                 .collect::<Vec<_>>();
-            // Honor Existing Admission Bounds Without Changing The Offered Logical Batch.
-            let mut remaining = input.as_slice();
-            while !remaining.is_empty() {
-                let length = storage.stream_batch_len(remaining)?;
-                let admitted = Instant::now();
-                let position = storage.append_samples(remaining[..length].to_vec()).await?;
-                admission_wait += admitted.elapsed();
-                accepted.send((position, Instant::now())).expect("live lag observer");
-                remaining = &remaining[length..];
-            }
+            // Each Offered Logical Batch Is One Columnar Append.
+            let batch = crate::writes::convert::samples(&stored, input)?;
+            let admitted = Instant::now();
+            let position = storage.append_sample_batch(None, None, &batch).await?;
+            admission_wait += admitted.elapsed();
+            accepted.send((position, Instant::now())).expect("live lag observer");
             bytes += (rows * payload_bytes) as u64;
             let status = storage.status();
             maximum_backlog_bytes = maximum_backlog_bytes.max(status.pending_bytes);

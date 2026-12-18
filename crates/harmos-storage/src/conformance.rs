@@ -76,6 +76,32 @@ pub struct RetainedScope {
 
 /* === Public Functions === */
 
+/// Append Typed Sample Rows as Columnar Batches, One per Run of Rows Sharing a Schema and Stream, as Tests Seed Samples.
+///
+/// Returns the accepted position of the last batch; each run's sequences must be consecutive.
+pub async fn append_rows(storage: &StorageManager, rows: Vec<StreamInput>) -> Result<StorageCursor> {
+    let mut accepted = storage.status().accepted;
+    let mut rows = rows.into_iter().peekable();
+    while let Some(first) = rows.next() {
+        let (key, destination) = (first.record.schema.clone(), first.stream.clone());
+        let mut run = vec![first];
+        while let Some(next) = rows.next_if(|row| row.record.schema == key && row.stream == destination) {
+            run.push(next);
+        }
+        // Columnar Appends Read Their Schema at the Saved Position, So a Schema Still Pending Is Saved First.
+        let schema = match storage.lookup_schema(&key).await {
+            Ok(schema) => schema,
+            Err(_) => {
+                storage.flush().await?;
+                storage.lookup_schema(&key).await?
+            }
+        };
+        let batch = convert::samples(&schema, run)?;
+        accepted = storage.append_sample_batch(None, None, &batch).await?;
+    }
+    Ok(accepted)
+}
+
 /// Exercise ordered commits, late conflicts, retained cuts and receipt replay.
 /// Start the manager with the product backend before running this proof.
 pub async fn compound_mutations(storage: &StorageManager, fixture: CompoundFixture) -> Result<()> {
@@ -240,7 +266,7 @@ pub async fn scoped_deletion(storage: &StorageManager, fixture: ScopeFixture) ->
     storage
         .mutate_once(&mutation, vec![MutationItem::Create(fixture.object.clone()), MutationItem::Append(fixture.record.clone())])
         .await?;
-    storage.append_samples(vec![fixture.sample.clone()]).await?;
+    append_rows(storage, vec![fixture.sample.clone()]).await?;
     let mut file = storage.produce_file(fixture.file).await?;
     file.write_all(fixture.bytes.clone()).await?;
     let file = file.finish().await?;
@@ -314,7 +340,7 @@ pub async fn retain_scope(storage: &StorageManager, fixture: ScopeFixture) -> Re
     storage
         .mutate_once(&mutation, vec![MutationItem::Create(fixture.object.clone()), MutationItem::Append(fixture.record.clone())])
         .await?;
-    storage.append_samples(vec![fixture.sample.clone()]).await?;
+    append_rows(storage, vec![fixture.sample.clone()]).await?;
     let mut writer = storage.produce_file(fixture.file.clone()).await?;
     writer.write_all(fixture.bytes.clone()).await?;
     let file = writer.finish().await?;

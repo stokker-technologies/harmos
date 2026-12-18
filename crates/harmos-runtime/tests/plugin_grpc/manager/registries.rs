@@ -72,8 +72,9 @@ async fn typed_registries_preserve_models_and_hide_private_operations() {
     let key = crate::storage::fixture::schema();
     let graph = Schema::from_declaration(u64::DEFINITION, &Default::default()).unwrap();
     let position = host.storage.write_schema(key.clone(), graph.clone()).await.unwrap();
-    host.storage
-        .append_samples(vec![StreamInput {
+    harmos_runtime::storage::conformance::append_rows(
+        &host.storage,
+        vec![StreamInput {
             record: RecordInput {
                 schema: key.clone(),
                 scope: Some(Identifier::new("scope").unwrap()),
@@ -84,9 +85,10 @@ async fn typed_registries_preserve_models_and_hide_private_operations() {
             },
             stream: Identifier::new("stream").unwrap(),
             sequence: 1,
-        }])
-        .await
-        .unwrap();
+        }],
+    )
+    .await
+    .unwrap();
     host.storage.flush().await.unwrap();
 
     // The Client Receives Typed Inventories and the Exact Discovered Operation.
@@ -153,7 +155,9 @@ async fn stream_listings_grow_until_one_response_cannot_hold_them() {
                 payload: vec![7],
             };
             let stream = Identifier::new(format!("stream{index}")).unwrap();
-            host.storage.append_samples(vec![StreamInput { record, stream, sequence: 1 }]).await.unwrap();
+            harmos_runtime::storage::conformance::append_rows(&host.storage, vec![StreamInput { record, stream, sequence: 1 }])
+                .await
+                .unwrap();
         }
         host.storage.flush().await.unwrap();
     };

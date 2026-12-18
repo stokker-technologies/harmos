@@ -28,7 +28,7 @@ use crate::schema::{
     graph::{Field, Kind, Schema},
 };
 use crate::{Error, Identifier, Result};
-use crate::{ObjectKey, ObjectValue, RecordInput};
+use crate::{ObjectKey, ObjectValue, RecordInput, StorageSchema, StoredRow, StreamInput};
 
 /* === Constants === */
 
@@ -65,6 +65,24 @@ pub fn encode_payloads(schema: &Schema, payload: &StructArray, max_bytes: NonZer
     })();
     tracing::Span::current().record("outcome", if result.is_ok() { "completed" } else { "failed" });
     result
+}
+
+/// One Columnar Sample Batch of Typed Rows That Share `schema` and a Stream, With Consecutive Sequences.
+pub fn samples(schema: &StorageSchema, rows: Vec<StreamInput>) -> Result<DecodedBatch> {
+    let destination = rows.first().ok_or_else(invalid)?.stream.clone();
+    let rows = rows
+        .into_iter()
+        .map(|row| StoredRow {
+            record: row.record.stored(schema.position.clone()),
+            stream: row.stream,
+            sequence: row.sequence,
+        })
+        .collect::<Vec<_>>();
+    Ok(DecodedBatch {
+        destination,
+        schema: schema.key.clone(),
+        data: harmos_query::arrow::ArrowBatch::try_new(harmos_query::source::stream(schema, &rows)?)?,
+    })
 }
 
 pub fn records(scope: Option<&Identifier>, batch: &DecodedBatch, schema: &Schema) -> Result<Vec<RecordInput>> {

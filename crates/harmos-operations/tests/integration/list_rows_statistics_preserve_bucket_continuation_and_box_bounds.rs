@@ -171,7 +171,7 @@ async fn append(storage: &StorageManager, key: &SchemaKey, start: u64, end: u64)
             sequence: index + 1,
         })
         .collect();
-    storage.append_samples(rows).await.unwrap();
+    harmos_storage::conformance::append_rows(storage, rows).await.unwrap();
     storage.flush().await.unwrap();
 }
 

@@ -173,8 +173,9 @@ async fn scoped_delete_reclaims_after_cut_release() {
         )
         .await
         .unwrap();
-    storage
-        .append_samples(vec![
+    harmos_storage::conformance::append_rows(
+        &storage,
+        vec![
             StreamInput {
                 record,
                 stream: Identifier::new("samples").unwrap(),
@@ -185,9 +186,10 @@ async fn scoped_delete_reclaims_after_cut_release() {
                 stream: Identifier::new("samples").unwrap(),
                 sequence: 2,
             },
-        ])
-        .await
-        .unwrap();
+        ],
+    )
+    .await
+    .unwrap();
 
     // Finish a Scoped File and Pin the Complete Original Cut.
     let metadata = FileMetadata {
