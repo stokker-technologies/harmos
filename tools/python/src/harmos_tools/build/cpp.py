@@ -55,8 +55,9 @@ def environment(root: Path) -> dict[str, str]:
         checkout.parent.mkdir(parents=True, exist_ok=True)
         # Run the Native Command
         # The Baseline Is a Commit, Not Always a Release Tag, So Clone Without Checkout and Then Check It Out.
+        # A Full Clone (About 130 MiB) Lets vcpkg Read Older Port Versions Without Lazy Fetches.
         for command in (
-            ["git", "clone", "--filter=blob:none", "--no-checkout", "https://github.com/microsoft/vcpkg.git", str(checkout)],
+            ["git", "clone", "--no-checkout", "https://github.com/microsoft/vcpkg.git", str(checkout)],
             ["git", "-C", str(checkout), "checkout", "--detach", revision],
         ):
             subprocess.run(
