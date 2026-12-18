@@ -74,6 +74,21 @@ pub struct GrpcSettings {
     pub calls_per_connection: NonZeroUsize,
     pub request_timeout: Duration,
     pub shutdown_timeout: Duration,
+    // Browser Access Through gRPC-Web; None Serves Native gRPC Only.
+    pub web: Option<GrpcWebSettings>,
+}
+
+// Browser Origins Admitted By CORS; gRPC-Web Request And Response Headers Are Always Allowed.
+#[cfg(feature = "grpc")]
+#[derive(Clone, Debug)]
+pub struct GrpcWebSettings {
+    // Exact Origins Such As https://app.example.com; Other Origins Receive No CORS Grant.
+    pub origins: Vec<String>,
+    // Extra Request Metadata Browsers May Send Beyond The gRPC-Web And Authorization Headers.
+    pub request_headers: Vec<String>,
+    // Extra Response Metadata Browsers May Read Beyond The gRPC Status Headers.
+    pub response_headers: Vec<String>,
+    pub preflight_max_age: Duration,
 }
 
 #[derive(Clone, Debug)]
@@ -250,6 +265,7 @@ impl Default for GrpcSettings {
             calls_per_connection: NonZeroUsize::new(32).unwrap(),
             request_timeout: Duration::from_secs(60),
             shutdown_timeout: Duration::from_secs(10),
+            web: None,
         }
     }
 }

@@ -80,8 +80,14 @@ impl ServerCertificate {
         Ok(())
     }
 
-    pub(super) fn acceptor(&self) -> tokio_rustls::TlsAcceptor {
-        tokio_rustls::TlsAcceptor::from(self.config.clone())
+    // HTTP/1.1 Is Offered Only To Listeners That Serve Browsers Or Plain HTTP Routes; The Resolver Stays Shared For Reloads.
+    pub(super) fn acceptor(&self, http1: bool) -> tokio_rustls::TlsAcceptor {
+        if !http1 {
+            return tokio_rustls::TlsAcceptor::from(self.config.clone());
+        }
+        let mut config = (*self.config).clone();
+        config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        tokio_rustls::TlsAcceptor::from(Arc::new(config))
     }
 }
 

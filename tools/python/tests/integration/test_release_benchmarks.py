@@ -139,12 +139,19 @@ class BenchmarkRelease(unittest.TestCase):
         finally:
             temporary_directory.cleanup()
 
-    def test_baselines_survive_runner_replacement_but_not_platform_or_toolchain_changes(self) -> None:
-        identity = {"platform": ["linux", "x86_64", "image-1", "cpu-1"], "runner": "one", "profile": "bench", "arguments": [], "rustc": "1"}
+    def test_baselines_survive_runner_replacement_but_not_platform_toolchain_or_codegen_changes(self) -> None:
+        identity = {
+            "platform": ["linux", "x86_64", "image-1", "cpu-1"],
+            "runner": "one",
+            "profile": "bench",
+            "codegen": {"release": {}, "bench": {"codegen-units": 1}},
+            "arguments": [],
+            "rustc": "1",
+        }
         same = harmos_tools.test.benchmark.baseline_identity(identity)
         replaced = {**identity, "platform": ["linux", "x86_64", "image-2", "cpu-2"], "runner": "two"}
         self.assertEqual(harmos_tools.test.benchmark.baseline_identity(replaced), same)
-        for changed in ({"platform": ["windows", "x86_64"]}, {"rustc": "2"}):
+        for changed in ({"platform": ["windows", "x86_64"]}, {"rustc": "2"}, {"codegen": {"release": {}, "bench": {}}}):
             self.assertNotEqual(harmos_tools.test.benchmark.baseline_identity({**identity, **changed}), same)
 
     def test_native_measurements_survive_runner_failure_and_stay_finite(self) -> None:
@@ -158,6 +165,7 @@ class BenchmarkRelease(unittest.TestCase):
                 patch.object(harmos_tools.test.policy, "load", return_value=rules),
                 patch.object(harmos_tools.test.evidence, "preflight"),
                 patch.object(harmos_tools.test.archive, "_toolchain", return_value={}),
+                patch.object(harmos_tools.test.benchmark, "_codegen", return_value={}),
                 patch.object(harmos_tools.test.benchmark, "rust", return_value=(rows, 1)),
             ):
                 self.assertEqual(harmos_tools.test.benchmark.run(directory, "micro", True, []), 1)
@@ -170,6 +178,7 @@ class BenchmarkRelease(unittest.TestCase):
                     patch.object(harmos_tools.test.policy, "load", return_value=rules),
                     patch.object(harmos_tools.test.evidence, "preflight"),
                     patch.object(harmos_tools.test.archive, "_toolchain", return_value={}),
+                    patch.object(harmos_tools.test.benchmark, "_codegen", return_value={}),
                     patch.object(harmos_tools.test.benchmark, "rust", return_value=([], 1)),
                 ):
                     harmos_tools.test.benchmark.run(directory, "micro", False, [])
@@ -217,6 +226,7 @@ class BenchmarkRelease(unittest.TestCase):
                     patch.object(harmos_tools.test.policy, "load", return_value=rules),
                     patch.object(harmos_tools.test.evidence, "preflight"),
                     patch.object(harmos_tools.test.archive, "_toolchain", return_value={}),
+                    patch.object(harmos_tools.test.benchmark, "_codegen", return_value={}),
                     patch.object(harmos_tools.test.benchmark, "rust", return_value=(rows, 0)),
                 ):
                     self.assertEqual(harmos_tools.test.benchmark.run(directory, "micro", refresh, []), expected)

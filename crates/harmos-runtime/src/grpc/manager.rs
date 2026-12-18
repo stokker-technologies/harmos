@@ -31,7 +31,7 @@ use tonic::{
 };
 
 // Local Imports
-use super::{listener, middleware::Middleware};
+use super::{front, listener, middleware::Middleware};
 use crate::{Application, Error, Result};
 
 /* === Constants === */
@@ -68,6 +68,7 @@ struct State {
     services: BTreeSet<String>,
     middleware: Vec<Arc<dyn Middleware>>,
     connection_end: Option<Arc<dyn super::ConnectionEnd>>,
+    http: Option<front::Http>,
     closed: bool,
 }
 
@@ -87,6 +88,7 @@ impl GrpcManager {
                 services: BTreeSet::new(),
                 middleware: Vec::new(),
                 connection_end: None,
+                http: None,
                 closed: false,
             })),
             host: Arc::new(listener::Owner::<A>::new(operations.clone())),
@@ -127,6 +129,30 @@ impl GrpcManager {
         Ok(())
     }
 
+    /// Register the Sole Plain HTTP Service Served Beside gRPC, Such As Health Checks Or Sign-In Callbacks.
+    ///
+    /// Requests Whose Content Type Is Not gRPC Reach It Without gRPC Middleware, So It Owns Its Own Authentication.
+    /// Application Listeners Serve It Over HTTP/1.1 And HTTP/2; The Access Listener Does Not Serve It.
+    pub fn register_http_service<S, B>(&self, service: S) -> Result<()>
+    where
+        S: Service<http::Request<Body>, Response = http::Response<B>, Error = Infallible> + Clone + Send + Sync + 'static,
+        S::Future: Send + 'static,
+        B: http_body::Body<Data = bytes::Bytes> + Send + 'static,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        let mut state = self.state.lock().expect("gRPC configuration lock is healthy");
+        state.configurable(self.host.attached())?;
+        if state.http.is_some() {
+            return Err(Error::AlreadyRegistered {
+                domain: "HTTP service",
+                name: "HttpService".into(),
+            });
+        }
+        state.http =
+            Some(front::Http::new(tower::ServiceExt::map_response(service, |response: http::Response<B>| response.map(Body::new))));
+        Ok(())
+    }
+
     pub fn register_middleware(&self, middleware: Arc<dyn Middleware>) -> Result<()> {
         let mut state = self.state.lock().expect("gRPC configuration lock is healthy");
         state.configurable(self.host.attached())?;
@@ -135,7 +161,7 @@ impl GrpcManager {
     }
 
     pub async fn attach(&self, settings: Settings) -> Result<Attached> {
-        self.attach_inner(settings, None, Vec::new()).await
+        self.attach_inner(settings, None, Vec::new(), true).await
     }
 
     pub async fn attach_with_certificate(
@@ -147,14 +173,15 @@ impl GrpcManager {
                 reason: "requires no fixed TLS configuration and a positive supported handshake timeout",
             });
         }
-        self.attach_inner(settings, Some((certificate, handshake_timeout)), Vec::new()).await
+        self.attach_inner(settings, Some((certificate, handshake_timeout)), Vec::new(), true).await
     }
 
     async fn attach_inner(
         &self, settings: Settings, certificate: Option<(super::ServerCertificate, std::time::Duration)>,
-        extra_middleware: Vec<Arc<dyn Middleware>>,
+        extra_middleware: Vec<Arc<dyn Middleware>>, plain: bool,
     ) -> Result<Attached> {
         settings.validate(self.operations.clock())?;
+        let cors = settings.web.as_ref().map(front::cors).transpose()?;
         if let Ok(storage) = self.operations.resources().resource::<harmos_storage::StorageManager>() {
             let required = harmos_protocol::transfer::required_message_bytes(&storage.settings().transfer)
                 .expect("validated StorageSettings.transfer.chunk_bytes")
@@ -214,6 +241,10 @@ impl GrpcManager {
                 middleware,
                 certificate,
                 state.connection_end.clone(),
+                front::Entry {
+                    http: state.http.clone().filter(|_| plain),
+                    cors,
+                },
             ))
         };
         let (generation, address) = self.host.attach(resources).await?;
@@ -267,7 +298,7 @@ impl GrpcManager {
         &self, settings: Settings, certificate: super::ServerCertificate, handshake_timeout: std::time::Duration,
         middleware: Arc<dyn Middleware>,
     ) -> Result<Attached> {
-        self.attach_inner(settings, Some((certificate, handshake_timeout)), vec![middleware]).await
+        self.attach_inner(settings, Some((certificate, handshake_timeout)), vec![middleware], false).await
     }
 
     pub fn methods(&self) -> Vec<crate::operations::GrpcMethod> {

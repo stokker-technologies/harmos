@@ -30,6 +30,8 @@ grpc = [
   "dep:heck",
   "harmos-operations/grpc",
   "dep:tonic-reflection",
+  "dep:tonic-web",
+  "dep:tower-http",
   "dep:http-body",
   "dep:bytes",
   "tonic/tls-ring",
@@ -97,7 +99,9 @@ rustls = { workspace = true, features = ["ring", "std"], optional = true }
 tokio-rustls = { workspace = true, features = ["ring"], optional = true }
 tonic = { workspace = true, default-features = true }
 tonic-reflection = { workspace = true, features = ["server"], optional = true }
+tonic-web = { workspace = true, optional = true }
 tower = { workspace = true }
+tower-http = { workspace = true, features = ["cors"], optional = true }
 
 # Storage
 
