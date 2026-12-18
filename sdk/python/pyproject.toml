@@ -20,7 +20,7 @@ Source = "https://github.com/stokker-technologies/harmos"
 Changelog = "https://github.com/stokker-technologies/harmos/releases"
 
 [dependency-groups]
-dev = ["harmos-tools", "types-protobuf==7.35.1.20260906"]
+dev = ["harmos-tools", "types-protobuf==7.37.0.20261218"]
 
 [tool.uv.sources]
 # Integration tests reuse repository host discovery and process handling.
