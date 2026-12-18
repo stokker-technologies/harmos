@@ -18,19 +18,17 @@ import "harmos/model/v1/source.proto";
 
 // === Requests and Responses === //
 
-// Selects the files under one root on the plugin's machine.
+// Lists the candidate files under one root on the plugin's machine; the host applies excludes and newest.
 message FilesListRequest {
+  reserved 3, 4;
+  reserved "exclude", "newest";
   // Absolute path on the plugin's machine.
   string root = 1;
-  // Globs relative to the root that select files; none: the root is one file.
+  // Globs relative to the root that select candidates; none: the root is one file.
   repeated string include = 2;
-  // Globs relative to the root whose files are never listed, even when included; they need an include.
-  repeated string exclude = 3;
-  // Keep only the newest selected file of each include by modification time.
-  bool newest = 4;
 }
 
-// The selected files in path order; empty when nothing matches or the root is missing.
+// The candidate files in any order; empty when nothing matches or the root is missing.
 message FilesListResponse {
   repeated harmos.model.v1.SourceFile files = 1;
 }

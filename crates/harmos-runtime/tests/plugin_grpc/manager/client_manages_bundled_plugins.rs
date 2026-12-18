@@ -164,7 +164,10 @@ async fn managed_bundle_version_survives_activation_replacement_and_reinstall() 
         let files = tempfile::tempdir().unwrap();
         fs::write(files.path().join("a.log"), b"entry").unwrap();
         let sources = host.runtime.sources(std::sync::Arc::new(crate::plugin_grpc::sources::NoSecrets)).unwrap();
-        let source = harmos_runtime::storage::sources::Source::plugin(files.path().to_str().unwrap()).include("*.log");
+        let source = harmos_runtime::storage::sources::Source {
+            include: vec!["*.log".into()],
+            ..harmos_runtime::storage::sources::Source::plugin(files.path().to_str().unwrap())
+        };
         assert_eq!(sources.list("frozen_enabled", &source).await.unwrap()[0].size, 5);
         let plugin = host.manager.activation("frozen_enabled").await.unwrap().description.id;
         assert!(format!("{:?}", sources.list(&plugin, &source).await.unwrap_err()).contains("several entries"));

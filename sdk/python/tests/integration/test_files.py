@@ -68,9 +68,9 @@ class Files(IsolatedAsyncioTestCase):
             invocation = await calls.invoke(client, operation, request)
             return (await invocation.read()).response.payload
 
-        async def paths(*include: str, exclude: tuple[str, ...] = (), newest: bool = False) -> list[str]:
-            payload = await call("reader.files.list", FilesListRequest(root=str(root), include=include, exclude=exclude, newest=newest))
-            return [file.path for file in FilesListResponse.FromString(payload).files]
+        async def paths(*include: str) -> list[str]:
+            payload = await call("reader.files.list", FilesListRequest(root=str(root), include=include))
+            return sorted(file.path for file in FilesListResponse.FromString(payload).files)
 
         # Globs Match Slash-Relative Paths Case-Sensitively, as globset Does
         self.assertEqual(await paths("*.json"), ["Data.json", "a.json"])
@@ -78,15 +78,6 @@ class Files(IsolatedAsyncioTestCase):
         self.assertEqual(await paths("data/**/sample.*"), ["data/deeper/sample.txt", "data/sample.bin"])
         self.assertEqual(await paths("data.json", "**/a.json/extra"), [])
         self.assertEqual(await paths("data/**/*.{bin,txt}"), ["data/deeper/sample.txt", "data/sample.bin"])
-
-        # Excludes Win Over Includes, and Newest Keeps the Newest Non-Excluded File of Each Include
-        self.assertEqual(await paths("**/*.json", exclude=("data/**",)), ["Data.json", "a.json"])
-        self.assertEqual(
-            await paths("**/*.json", "data/**/sample.*", exclude=("data/deeper/b.json",), newest=True),
-            ["Data.json", "data/deeper/sample.txt"],
-        )
-        refused = await calls.invoke(client, "reader.files.list", FilesListRequest(root=str(root), exclude=("*.json",)))
-        self.assertIn("Add an Include Glob", (await refused.read()).response.failure.message)
 
         # Without Includes the Root Is One File With Its Size, Time and Identity
         payload = await call("reader.files.list", FilesListRequest(root=str(root / "a.json")))
