@@ -7,7 +7,7 @@
  * ***
  */
 
-// Source Builders and the File Rules Plugins and Hosts Share.
+// Source Constructors and the File Rules Plugins and Hosts Share.
 
 /* === Modules === */
 
@@ -83,30 +83,6 @@ impl Source {
     /// A Root on an SSH Server: `user@host` or `user@host:port`, and an Absolute Path; Read by a Host Built With `ssh`.
     pub fn ssh(host: impl Into<String>, path: impl Into<String>) -> Self {
         Self::at(Location::Ssh(SshLocation { host: host.into(), path: path.into() }))
-    }
-
-    /// Select Files Matching a Glob Relative to the Root; Without Includes the Root Is One File.
-    pub fn include(mut self, glob: impl Into<String>) -> Self {
-        self.include.push(glob.into());
-        self
-    }
-
-    /// Never List or Read Files Matching a Glob Relative to the Root, Even When Included.
-    pub fn exclude(mut self, glob: impl Into<String>) -> Self {
-        self.exclude.push(glob.into());
-        self
-    }
-
-    /// Name the Credential the Product Resolves.
-    pub fn secret(mut self, secret: impl Into<String>) -> Self {
-        self.secret = secret.into();
-        self
-    }
-
-    /// Keep Only the Newest Selected File of Each Include, Chosen After Excludes on Every Listing.
-    pub fn newest(mut self) -> Self {
-        self.newest = true;
-        self
     }
 
     fn at(location: Location) -> Self {
@@ -209,8 +185,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builders_fill_the_source_value() {
-        let source = Source::ssh("reader@lab:2222", "/var/log").include("**/*.log").exclude("archive/**").secret("lab").newest();
+    fn constructors_place_the_source_location() {
+        let source = Source::ssh("reader@lab:2222", "/var/log");
         assert_eq!(
             source.location,
             Some(Location::Ssh(SshLocation {
@@ -218,8 +194,7 @@ mod tests {
                 path: "/var/log".into(),
             }))
         );
-        assert_eq!((&source.include[..], &source.exclude[..]), (&["**/*.log".to_owned()][..], &["archive/**".to_owned()][..]));
-        assert_eq!((source.newest, source.secret.as_str()), (true, "lab"));
+        assert!(source.include.is_empty() && source.exclude.is_empty() && !source.newest && source.secret.is_empty());
         assert_eq!(Source::plugin("/data").location, Some(Location::Plugin("/data".into())));
         let types = types("harmos.plugin.v1.FilesListResponse");
         let files = types.file.iter().map(|file| file.name()).collect::<Vec<_>>();

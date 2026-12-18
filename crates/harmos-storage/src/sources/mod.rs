@@ -175,7 +175,7 @@ impl Sources {
         let selection = selection(source)?;
         let (mut session, root) = self.open(plugin, source).await?;
         let files = match selection {
-            // Plugin Listings Pass Through the Same Selection: a Plugin Never Widens It.
+            // Every Transport Returns Candidates; the Selection Applies Excludes and Newest Here, Once, and a Plugin Never Widens It.
             Some(selection) => selection.choose(session.list(&root, source, &selection).await?),
             None => session.file(&root).await?.into_iter().collect(),
         };
@@ -323,8 +323,6 @@ impl Session<'_> {
                 let request = FilesListRequest {
                     root: root.into(),
                     include: source.include.clone(),
-                    exclude: source.exclude.clone(),
-                    newest: source.newest,
                 };
                 files.list(plugin, request).await?
             }

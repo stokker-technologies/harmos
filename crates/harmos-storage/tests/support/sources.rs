@@ -54,27 +54,34 @@ pub async fn story(sources: &Sources, plugin: &str, root: Source, directory: &Pa
 
     // Globs Select Within or Below the Top Level, and Newest Keeps the Newest File of Each Include
     let list = async |source: Source| sources.list(plugin, &source).await.unwrap().into_iter().map(|file| file.path).collect::<Vec<_>>();
-    assert_eq!(list(root.clone().include("*.log")).await, ["a.log", "b.log"]);
-    assert_eq!(list(root.clone().include("**/*.log")).await, ["a.log", "b.log", "nested/c.log"]);
-    assert_eq!(list(root.clone().include("*.log").newest()).await, ["b.log"]);
-    assert_eq!(list(root.clone().include("**/*.log").newest()).await, ["nested/c.log"]);
-    assert_eq!(list(root.clone().include("*.log").include("*.txt").newest()).await, ["b.log", "notes.txt"]);
-    assert!(list(root.clone().include("*.csv")).await.is_empty());
+    let globs = |globs: &[&str]| globs.iter().map(|glob| glob.to_string()).collect::<Vec<_>>();
+    let select = |include: &[&str], exclude: &[&str], newest: bool| Source {
+        include: globs(include),
+        exclude: globs(exclude),
+        newest,
+        ..root.clone()
+    };
+    assert_eq!(list(select(&["*.log"], &[], false)).await, ["a.log", "b.log"]);
+    assert_eq!(list(select(&["**/*.log"], &[], false)).await, ["a.log", "b.log", "nested/c.log"]);
+    assert_eq!(list(select(&["*.log"], &[], true)).await, ["b.log"]);
+    assert_eq!(list(select(&["**/*.log"], &[], true)).await, ["nested/c.log"]);
+    assert_eq!(list(select(&["*.log", "*.txt"], &[], true)).await, ["b.log", "notes.txt"]);
+    assert!(list(select(&["*.csv"], &[], false)).await.is_empty());
 
     // Excludes Win Over Includes, Apply Before Newest and Are Never Read; Without an Include They Are Refused
-    let logs = root.clone().include("**/*.log").exclude("nested/**");
+    let logs = select(&["**/*.log"], &["nested/**"], false);
     assert_eq!(list(logs.clone()).await, ["a.log", "b.log"]);
-    assert_eq!(list(logs.clone().newest()).await, ["b.log"]);
+    assert_eq!(list(select(&["**/*.log"], &["nested/**"], true)).await, ["b.log"]);
     let excluded = SourceFile {
         path: "nested/c.log".into(),
         ..Default::default()
     };
     assert!(sources.read(plugin, &logs, &excluded, 0, 1).await.is_err());
-    let refused = sources.list(plugin, &root.clone().exclude("*.log")).await.unwrap_err();
+    let refused = sources.list(plugin, &select(&[], &["*.log"], false)).await.unwrap_err();
     assert!(format!("{refused:?}").contains("Add an Include Glob"), "{refused:?}");
 
     // A Range Read Stops at the End of the File
-    let source = root.clone().include("a.log");
+    let source = select(&["a.log"], &[], false);
     let file = sources.list(plugin, &source).await.unwrap().remove(0);
     assert_eq!(file.size, 6);
     assert_eq!(&sources.read(plugin, &source, &file, 1, 3).await.unwrap()[..], b"bcd");
