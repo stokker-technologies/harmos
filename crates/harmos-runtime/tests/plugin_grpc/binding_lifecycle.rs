@@ -240,15 +240,7 @@ fn settings() -> PlacementSettings {
 }
 
 fn rows(host: &HostFixture, scope: &str) -> usize {
-    host.rows()
-        .iter()
-        .filter(|row| {
-            row.context
-                .as_ref()
-                .and_then(|context| serde_json::from_str::<serde_json::Value>(context).ok())
-                .is_some_and(|context| context["scope"] == scope)
-        })
-        .count()
+    host.rows().iter().filter(|row| row.scope.as_deref() == Some(scope)).count()
 }
 
 /* === Tests === */

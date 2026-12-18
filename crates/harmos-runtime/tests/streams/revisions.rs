@@ -104,6 +104,8 @@ impl PluginLifecycle for Host {
                     payload: row,
                     published_unix_micros: None,
                     context: None,
+                    scope: None,
+                    source_unix_nanos: None,
                 },
                 0,
             )
@@ -216,6 +218,8 @@ async fn delayed_batch_preserves_publication_identity_after_restart() {
         payload: Number { value: 11 }.encode(),
         published_unix_micros: Some(17),
         context: Some("fixture".into()),
+        scope: None,
+        source_unix_nanos: None,
     };
     let original = host.lease.as_ref().unwrap().admit_row(row.clone(), 2, 0).unwrap();
     let original_cursor = host.streams.frontier();

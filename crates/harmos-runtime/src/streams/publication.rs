@@ -123,6 +123,7 @@ impl Pool {
             .payload
             .capacity()
             .checked_add(row.context.as_ref().map_or(0, String::capacity))
+            .and_then(|bytes| bytes.checked_add(row.scope.as_ref().map_or(0, String::capacity)))
             .and_then(|bytes| bytes.checked_add(OWNER_BYTES))
             .filter(|bytes| *bytes <= RETAINED_BYTES)
             .ok_or(StreamPublicationError::Capacity)?;
@@ -214,6 +215,14 @@ impl ManagedPublication {
 
     pub fn context(&self) -> Option<&str> {
         self.0.row.context.as_deref()
+    }
+
+    pub fn scope(&self) -> Option<&str> {
+        self.0.row.scope.as_deref()
+    }
+
+    pub fn source_unix_nanos(&self) -> Option<i64> {
+        self.0.row.source_unix_nanos
     }
 
     pub fn row(&self) -> &PublicationRow {

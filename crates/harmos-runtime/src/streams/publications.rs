@@ -41,8 +41,15 @@ pub struct PublicationRow {
     pub payload: Vec<u8>,
     pub published_unix_micros: Option<i64>,
 
+    /// Opaque Product Context Carried With the Row.
     #[serde(default)]
     pub context: Option<String>,
+    /// The Trusted Scope of the Scoped Unit That Published the Row, if Any.
+    #[serde(default)]
+    pub scope: Option<String>,
+    /// The Device's Own Sample Time in Unix Nanoseconds, When It Differs From Publication Time.
+    #[serde(default)]
+    pub source_unix_nanos: Option<i64>,
 }
 
 #[derive(Clone)]
@@ -178,6 +185,8 @@ impl StreamWriter {
                 payload,
                 published_unix_micros: None,
                 context: None,
+                scope: None,
+                source_unix_nanos: None,
             },
             missed,
         )
@@ -585,6 +594,8 @@ mod tests {
                     payload: vec![0],
                     published_unix_micros: None,
                     context: None,
+                    scope: None,
+                    source_unix_nanos: None,
                 },
                 1,
                 missed,
