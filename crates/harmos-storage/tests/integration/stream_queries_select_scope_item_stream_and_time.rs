@@ -115,7 +115,7 @@ async fn setup() -> Fixture {
             }
         })
         .collect();
-    fixture.storage.append_samples(rows).await.unwrap();
+    harmos_storage::conformance::append_rows(&fixture.storage, rows).await.unwrap();
     fixture.storage.flush().await.unwrap();
     fixture
 }
@@ -318,7 +318,7 @@ async fn stream_queries_read_rows_that_leave_a_nested_message_unset() {
             sequence: value as u64,
         })
         .collect();
-    fixture.storage.append_samples(rows).await.unwrap();
+    harmos_storage::conformance::append_rows(&fixture.storage, rows).await.unwrap();
     fixture.storage.flush().await.unwrap();
 
     // Whole Rows and a Projection of the Message Both Read Every Row

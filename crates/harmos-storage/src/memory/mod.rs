@@ -864,15 +864,6 @@ impl StorageBackend for Backend {
     fn append_sample_columns<'a>(&'a self, appends: &'a [Arc<SampleAppend>]) -> StorageFuture<'a, StorageCursor> {
         self.commit_sample_columns(appends)
     }
-    fn append_samples(&self, batch: StorageBatch<StoredRow>) -> StorageFuture<'_, StorageCursor> {
-        let bytes = batch.as_slice().iter().map(|value| encoded_size(value).unwrap()).sum();
-        let committing = self.persist(batch, &self.rows, |value| &value.record.position, |_| Ok(()));
-        Box::pin(async move {
-            let saved = committing.await?;
-            self.control.committed_bytes.lock().unwrap().push(bytes);
-            Ok(saved)
-        })
-    }
     fn append_file_references(&self, batch: StorageBatch<FileReference>) -> StorageFuture<'_, StorageCursor> {
         self.persist(
             batch,

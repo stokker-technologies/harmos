@@ -115,7 +115,7 @@ async fn setup(records: &[Reading], primary: &[Reading], samples: &[Reading]) ->
                 sequence: sequence as u64,
             })
             .collect();
-        fixture.storage.append_samples(rows).await.unwrap();
+        harmos_storage::conformance::append_rows(&fixture.storage, rows).await.unwrap();
     }
     fixture.storage.flush().await.unwrap();
     fixture

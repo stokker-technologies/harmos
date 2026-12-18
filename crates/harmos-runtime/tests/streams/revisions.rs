@@ -187,8 +187,9 @@ async fn capture(storage: &StorageManager, feed: &mut StreamFeed<Bank>) -> Schem
         payload_encoding: PayloadEncoding::PostcardV1,
     };
     storage.write_schema(key.clone(), definition.schema().clone()).await.unwrap();
-    storage
-        .append_samples(vec![StreamInput {
+    harmos_runtime::storage::conformance::append_rows(
+        storage,
+        vec![StreamInput {
             record: RecordInput {
                 schema: key.clone(),
                 scope: None,
@@ -199,9 +200,10 @@ async fn capture(storage: &StorageManager, feed: &mut StreamFeed<Bank>) -> Schem
             },
             stream: Identifier::new("samples").unwrap(),
             sequence: 1,
-        }])
-        .await
-        .unwrap();
+        }],
+    )
+    .await
+    .unwrap();
     storage.flush().await.unwrap();
     key
 }

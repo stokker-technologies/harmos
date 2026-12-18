@@ -235,7 +235,6 @@ pub trait StorageBackend: crate::StorageLayout + Any + Send + Sync + 'static {
     fn append_schemas(&self, write: SchemaWrite) -> StorageFuture<'_, SchemaWriteReceipt>;
     fn append_object_revisions(&self, batch: StorageBatch<ObjectEntry>) -> StorageFuture<'_, StorageCursor>;
     fn append_records(&self, batch: StorageBatch<StoredRecord>) -> StorageFuture<'_, StorageCursor>;
-    fn append_samples(&self, batch: StorageBatch<StoredRow>) -> StorageFuture<'_, StorageCursor>;
     fn append_file_references(&self, batch: StorageBatch<FileReference>) -> StorageFuture<'_, StorageCursor>;
 
     /// Commit Contiguous Arrow Sample Appends in One Atomic Transaction, With the Receipt of Each
