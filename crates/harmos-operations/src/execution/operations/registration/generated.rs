@@ -14,6 +14,8 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::{any::TypeId, error::Error, future::Future, marker::PhantomData, mem::size_of, ops::Deref, sync::Arc, time::Duration};
 
 // Third Party Imports
@@ -487,16 +489,28 @@ fn decode_response<O: ProtobufOperation>(bytes: &[u8]) -> Result<ErasedResponse,
     Ok(Response::new(response).into_erased())
 }
 
+/// Each Operation's Contract Is Projected Once per Schema Setting; Registration and Validation Ask for It Repeatedly.
 fn contract<O: ProtobufOperation>(settings: &SchemaSettings) -> Result<Contract, ContractError> {
+    type Projected = Mutex<HashMap<(TypeId, usize, usize), Contract>>;
+    static CONTRACTS: OnceLock<Projected> = OnceLock::new();
+    let key = (TypeId::of::<O>(), settings.preparation_bytes.get(), settings.preparation_work.get());
+    let contracts = CONTRACTS.get_or_init(Projected::default);
+    if let Some(contract) = contracts.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
+        return Ok(contract.clone());
+    }
+    let contract = project::<O>(settings)?;
+    contracts.lock().unwrap_or_else(PoisonError::into_inner).insert(key, contract.clone());
+    Ok(contract)
+}
+
+fn project<O: ProtobufOperation>(settings: &SchemaSettings) -> Result<Contract, ContractError> {
     let request = O::Request::default().descriptor();
     let response = O::Response::default().descriptor();
     let (input, output) = O::Endpoints::descriptors();
     let mut descriptors = FileDescriptorSet::default();
     for message in [Some(&request), Some(&response), input.as_ref(), output.as_ref()].into_iter().flatten() {
-        let types = FileDescriptorSet {
-            file: message.parent_pool().files().map(|file| file.file_descriptor_proto().clone()).collect(),
-        };
-        let projected = schema::message_types(&types, message.full_name()).map_err(|error| ContractError::Protobuf(error.to_string()))?;
+        let projected = schema::pool_message_types(message.parent_pool(), message.full_name())
+            .map_err(|error| ContractError::Protobuf(error.to_string()))?;
         schema::merge_message_types(&mut descriptors, projected).map_err(|error| ContractError::Protobuf(error.to_string()))?;
     }
     let protobuf = Protobuf {

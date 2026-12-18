@@ -19,7 +19,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 // Third Party Imports
-use prost_types::{DescriptorProto, FileDescriptorSet};
+use prost_reflect::DescriptorPool;
+use prost_types::{DescriptorProto, FileDescriptorProto, FileDescriptorSet};
 
 // Local Imports
 use super::Error;
@@ -55,102 +56,12 @@ enum Declaration {
 
 /// Project a message's descriptor graph into the canonical data-only set.
 pub fn message_types(types: &FileDescriptorSet, root: &str) -> Result<FileDescriptorSet, Error> {
-    let mut symbols = BTreeMap::new();
-    let mut messages = BTreeSet::new();
-    let mut files = BTreeSet::new();
-    for (file_index, file) in types.file.iter().enumerate() {
-        let name = file.name.as_ref().ok_or_else(|| Error("Project Message Types: Name Every Descriptor File".into()))?;
-        if !files.insert(name) {
-            return Err(Error(format!("Project Message Types: Declare File {name} Only Once")));
-        }
-        let package = file.package.as_deref().unwrap_or_default();
-        for (index, message) in file.message_type.iter().enumerate() {
-            let owner = Owner {
-                file: file_index,
-                declaration: Declaration::Message(index),
-            };
-            index_message(message, package, owner, &mut symbols, &mut messages)?;
-        }
-        for (index, enumeration) in file.enum_type.iter().enumerate() {
-            let name = qualified(package, enumeration.name.as_deref())?;
-            let owner = Owner {
-                file: file_index,
-                declaration: Declaration::Enum(index),
-            };
-            if symbols.insert(name.clone(), owner).is_some() {
-                return Err(Error(format!("Project Message Types: Declare Type {name} Only Once")));
-            }
-        }
-    }
-    let root = root.strip_prefix('.').unwrap_or(root);
-    if !messages.contains(root) {
-        return Err(Error(format!("Project Message Types: Declare Root Message {root}")));
-    }
+    project(&types.file.iter().collect::<Vec<_>>(), root)
+}
 
-    let mut pending = vec![root.to_owned()];
-    let mut selected = BTreeSet::new();
-    while let Some(name) = pending.pop() {
-        let symbol = name.strip_prefix('.').unwrap_or(&name);
-        let owner = *symbols.get(symbol).ok_or_else(|| Error(format!("Project Message Types: Include Referenced Type {name}")))?;
-        if !selected.insert(owner) {
-            continue;
-        }
-        if let Declaration::Message(index) = owner.declaration {
-            references(&types.file[owner.file].message_type[index], &mut pending)?;
-        }
-    }
-
-    let mut result = FileDescriptorSet::default();
-    for (file_index, original) in types.file.iter().enumerate() {
-        let mut file = original.clone();
-        file.message_type = original
-            .message_type
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| {
-                selected.contains(&Owner {
-                    file: file_index,
-                    declaration: Declaration::Message(*index),
-                })
-            })
-            .map(|(_, message)| message.clone())
-            .collect();
-        file.enum_type = original
-            .enum_type
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| {
-                selected.contains(&Owner {
-                    file: file_index,
-                    declaration: Declaration::Enum(*index),
-                })
-            })
-            .map(|(_, enumeration)| enumeration.clone())
-            .collect();
-        if file.message_type.is_empty() && file.enum_type.is_empty() {
-            continue;
-        }
-        file.message_type.sort_by(|left, right| left.name.cmp(&right.name));
-        file.enum_type.sort_by(|left, right| left.name.cmp(&right.name));
-        file.source_code_info = None;
-        file.options = None;
-        file.service.clear();
-        file.extension.clear();
-        file.public_dependency.clear();
-        file.weak_dependency.clear();
-        for message in &mut file.message_type {
-            normalize_message(message);
-        }
-        result.file.push(file);
-    }
-    let selected_files: BTreeSet<_> = result.file.iter().filter_map(|file| file.name.clone()).collect();
-    for file in &mut result.file {
-        file.dependency.retain(|name| selected_files.contains(name));
-        file.dependency.sort();
-        file.dependency.dedup();
-    }
-    result.file.sort_by(|left, right| left.name.cmp(&right.name));
-    Ok(result)
+/// Project a message's descriptor graph out of a descriptor pool, reading its files in place.
+pub fn pool_message_types(pool: &DescriptorPool, root: &str) -> Result<FileDescriptorSet, Error> {
+    project(&pool.file_descriptor_protos().collect::<Vec<_>>(), root)
 }
 
 /// Retain Exactly the Descriptor Graphs Reachable from These Message Roots.
@@ -205,6 +116,110 @@ pub fn merge_message_types(target: &mut FileDescriptorSet, source: FileDescripto
 }
 
 /* === Private Functions === */
+
+/// The Canonical Data-Only Set Reachable From `root`, Copying Only the Declarations It Selects.
+fn project(files: &[&FileDescriptorProto], root: &str) -> Result<FileDescriptorSet, Error> {
+    let mut symbols = BTreeMap::new();
+    let mut messages = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    for (file_index, file) in files.iter().enumerate() {
+        let name = file.name.as_ref().ok_or_else(|| Error("Project Message Types: Name Every Descriptor File".into()))?;
+        if !names.insert(name) {
+            return Err(Error(format!("Project Message Types: Declare File {name} Only Once")));
+        }
+        let package = file.package.as_deref().unwrap_or_default();
+        for (index, message) in file.message_type.iter().enumerate() {
+            let owner = Owner {
+                file: file_index,
+                declaration: Declaration::Message(index),
+            };
+            index_message(message, package, owner, &mut symbols, &mut messages)?;
+        }
+        for (index, enumeration) in file.enum_type.iter().enumerate() {
+            let name = qualified(package, enumeration.name.as_deref())?;
+            let owner = Owner {
+                file: file_index,
+                declaration: Declaration::Enum(index),
+            };
+            if symbols.insert(name.clone(), owner).is_some() {
+                return Err(Error(format!("Project Message Types: Declare Type {name} Only Once")));
+            }
+        }
+    }
+    let root = root.strip_prefix('.').unwrap_or(root);
+    if !messages.contains(root) {
+        return Err(Error(format!("Project Message Types: Declare Root Message {root}")));
+    }
+
+    let mut pending = vec![root.to_owned()];
+    let mut selected = BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        let symbol = name.strip_prefix('.').unwrap_or(&name);
+        let owner = *symbols.get(symbol).ok_or_else(|| Error(format!("Project Message Types: Include Referenced Type {name}")))?;
+        if !selected.insert(owner) {
+            continue;
+        }
+        if let Declaration::Message(index) = owner.declaration {
+            references(&files[owner.file].message_type[index], &mut pending)?;
+        }
+    }
+
+    let mut result = FileDescriptorSet::default();
+    // Only Selected Declarations Are Copied: a Projection Reads a Large Pool Without Cloning It.
+    for (file_index, original) in files.iter().enumerate() {
+        let message_type: Vec<_> = original
+            .message_type
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| {
+                selected.contains(&Owner {
+                    file: file_index,
+                    declaration: Declaration::Message(*index),
+                })
+            })
+            .map(|(_, message)| message.clone())
+            .collect();
+        let enum_type: Vec<_> = original
+            .enum_type
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| {
+                selected.contains(&Owner {
+                    file: file_index,
+                    declaration: Declaration::Enum(*index),
+                })
+            })
+            .map(|(_, enumeration)| enumeration.clone())
+            .collect();
+        if message_type.is_empty() && enum_type.is_empty() {
+            continue;
+        }
+        // Services, Extensions, Options and Source Info Never Enter the Data-Only Set.
+        let mut file = FileDescriptorProto {
+            name: original.name.clone(),
+            package: original.package.clone(),
+            dependency: original.dependency.clone(),
+            message_type,
+            enum_type,
+            syntax: original.syntax.clone(),
+            ..Default::default()
+        };
+        file.message_type.sort_by(|left, right| left.name.cmp(&right.name));
+        file.enum_type.sort_by(|left, right| left.name.cmp(&right.name));
+        for message in &mut file.message_type {
+            normalize_message(message);
+        }
+        result.file.push(file);
+    }
+    let selected_files: BTreeSet<_> = result.file.iter().filter_map(|file| file.name.clone()).collect();
+    for file in &mut result.file {
+        file.dependency.retain(|name| selected_files.contains(name));
+        file.dependency.sort();
+        file.dependency.dedup();
+    }
+    result.file.sort_by(|left, right| left.name.cmp(&right.name));
+    Ok(result)
+}
 
 fn qualified(parent: &str, name: Option<&str>) -> Result<String, Error> {
     let name = name.filter(|name| !name.is_empty()).ok_or_else(|| Error("Project Message Types: Name Every Type".into()))?;
