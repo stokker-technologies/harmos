@@ -40,7 +40,7 @@ def run_managed(*, host: Path | None = None, plugin: Path | None = None, timeout
     suffix = ".exe" if os.name == "nt" else ""
     if host is None:
         exported = output(ROOT, "build", profile) / "bin" / f"harmos-conformance{suffix}"
-        local = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "debug" / f"harmos-conformance{suffix}"
+        local = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / ("debug" if profile == "dev" else profile) / f"harmos-conformance{suffix}"
         host = Path(os.environ.get("HARMOS_CONFORMANCE_HOST", exported if exported.is_file() else local))
     if plugin is None:
         directory = ROOT / "target/cpp" / ("tests" if profile == "dev" else "release")

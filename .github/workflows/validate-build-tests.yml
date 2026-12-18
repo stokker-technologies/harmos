@@ -147,6 +147,9 @@ jobs:
       run: mise -C sdk/cpp run test -- --layer unit --profile ${{ env.PROFILE }}
     - name: Build Installed C++ SDK Consumer
       run: mise -C sdk/cpp run consumer -- --profile ${{ env.PROFILE }}
+    - name: Build Conformance Host
+      if: github.event_name != 'push'
+      run: mise run build -- --package harmos-conformance --profile ${{ env.PROFILE }}
     - name: Test C++ SDK Integration Stories
       if: github.event_name != 'push'
       run: mise -C sdk/cpp run test -- --layer integration --profile ${{ env.PROFILE }}
