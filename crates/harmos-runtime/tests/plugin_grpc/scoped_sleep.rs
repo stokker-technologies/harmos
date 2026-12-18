@@ -648,12 +648,7 @@ async fn concurrent_units_register_and_cancel_only_their_own_sleepers() {
     right_source.advance_by(Duration::from_secs(10));
     let rows = host.rows();
     for (scope, requested) in [("unit/left", 1024), ("unit/right", 1025)] {
-        let retained = rows
-            .iter()
-            .filter(|row| {
-                row.context.as_ref().is_some_and(|context| serde_json::from_str::<serde_json::Value>(context).unwrap()["scope"] == scope)
-            })
-            .count();
+        let retained = rows.iter().filter(|row| row.scope.as_deref() == Some(scope)).count();
         assert_eq!(retained, requested, "Retain Each Unit's Exact Row Count");
     }
     assert_eq!(right_source.pending(), 0, "Remove Right's Timers on Close");

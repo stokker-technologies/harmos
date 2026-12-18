@@ -72,17 +72,7 @@ async fn concurrent_units_retain_their_clocks_samples_and_close_boundary() {
     let left_id = left_call.id();
     let right_id = right_call.id();
     tokio::pin!(left_call, right_call);
-    let rows_for = |scope: &str| {
-        host.rows()
-            .into_iter()
-            .filter(|row| {
-                row.context
-                    .as_ref()
-                    .and_then(|context| serde_json::from_str::<serde_json::Value>(context).ok())
-                    .is_some_and(|context| context["scope"] == scope)
-            })
-            .collect::<Vec<_>>()
-    };
+    let rows_for = |scope: &str| host.rows().into_iter().filter(|row| row.scope.as_deref() == Some(scope)).collect::<Vec<_>>();
 
     // Keep Left Time Still Until Its Accepted Sample Is Ingested.
     host.signals.storage_hold.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -154,7 +144,7 @@ async fn concurrent_units_retain_their_clocks_samples_and_close_boundary() {
     right.close().await.unwrap();
 
     // The Original Unscoped Demand Continues on the Runtime Clock.
-    controller.advance_until(Duration::from_secs(5), || host.rows().iter().any(|row| row.context.is_none())).await.unwrap();
+    controller.advance_until(Duration::from_secs(5), || host.rows().iter().any(|row| row.scope.is_none())).await.unwrap();
     assert!(activation.is_connected());
     let dropped = host.runtime.bind_grpc(&activation, "unit/dropped", left_clock.clone(), &CallContext::default()).await.unwrap();
     dropped.start_samples(["fixture.scoped_samples"]).await.unwrap();

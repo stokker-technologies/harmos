@@ -484,6 +484,8 @@ fn publication_row(value: u32) -> harmos_runtime::streams::PublicationRow {
         payload: WireFact { value }.encode(),
         published_unix_micros: None,
         context: None,
+        scope: None,
+        source_unix_nanos: None,
     }
 }
 
