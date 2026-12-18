@@ -94,6 +94,7 @@ async fn private_calls_use_host_admission_and_retry_scheduling() {
             calls_per_connection: NonZeroUsize::new(8).unwrap(),
             request_timeout: Duration::from_secs(2),
             shutdown_timeout: Duration::from_secs(2),
+            web: None,
         })
         .await
         .unwrap();

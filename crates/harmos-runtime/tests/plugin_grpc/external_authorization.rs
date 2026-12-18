@@ -191,6 +191,7 @@ async fn external_request_grants() {
         calls_per_connection: std::num::NonZeroUsize::new(8).unwrap(),
         request_timeout: Duration::from_secs(2),
         shutdown_timeout: Duration::from_secs(2),
+        web: None,
     };
     let attached = runtime.grpc().attach(settings).await.unwrap();
     let channel = tonic::transport::Endpoint::from_shared(format!("http://{}", attached.local_addr())).unwrap().connect().await.unwrap();

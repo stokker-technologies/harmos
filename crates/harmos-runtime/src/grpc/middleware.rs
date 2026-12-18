@@ -163,6 +163,14 @@ impl Drop for Session {
 
 /* === Public Functions === */
 
+/// The Call Context Middleware Produced For A Call Served By A Host Service Registered With `register_service`.
+///
+/// Authenticated Principals Are Read From It, Such As `context(&request).and_then(CallContext::get::<Principal>)`.
+/// Returns None For Requests That Did Not Pass Through A Harmos Listener.
+pub fn context<T>(request: &tonic::Request<T>) -> Option<&CallContext> {
+    request.extensions().get::<super::inbound::TrustedContext>().map(|trusted| &trusted.0)
+}
+
 /* === Private Functions === */
 
 async fn guarded(mut future: Enter<'_>) -> Result<()> {

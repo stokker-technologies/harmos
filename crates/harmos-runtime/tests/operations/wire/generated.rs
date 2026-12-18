@@ -261,6 +261,7 @@ async fn generated_messages_are_registered_reflected_and_admitted() {
         calls_per_connection: NonZeroUsize::new(8).unwrap(),
         request_timeout: Duration::from_secs(5),
         shutdown_timeout: Duration::from_secs(5),
+        web: None,
         operations: GrpcServerSettings {
             decode: harmos_runtime::grpc::DecodeSettings {
                 message_bytes: NonZeroUsize::new(128 * 1024).unwrap(),

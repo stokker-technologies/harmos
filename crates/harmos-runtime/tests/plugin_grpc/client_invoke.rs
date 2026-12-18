@@ -72,6 +72,7 @@ async fn client_invokes_public_plugin_through_the_host_and_protected_is_refused(
             calls_per_connection: NonZeroUsize::new(8).unwrap(),
             request_timeout: Duration::from_secs(2),
             shutdown_timeout: Duration::from_secs(2),
+            web: None,
         })
         .await
         .unwrap();

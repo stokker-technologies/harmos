@@ -47,6 +47,7 @@ use tonic::{
 // Local Imports
 use super::{
     connection::{Connections, Info, Scope},
+    front::{Entry, Front},
     inbound::Inbound,
     manager::Settings,
     middleware::Middleware,
@@ -79,6 +80,7 @@ pub(super) struct Resources {
     address: Mutex<Option<SocketAddr>>,
     connections: Arc<Connections>,
     connection_end: Option<Arc<dyn super::ConnectionEnd>>,
+    entry: Entry,
 }
 
 pub(super) struct Owner<A: Application> {
@@ -143,9 +145,10 @@ impl<T: AsyncRead + AsyncWrite + Send> Io for T {}
 impl Resources {
     pub(super) fn new(
         settings: Settings, routes: Routes, operations: Manager, middleware: Vec<Arc<dyn Middleware>>,
-        certificate: Option<(super::ServerCertificate, Duration)>, connection_end: Option<Arc<dyn super::ConnectionEnd>>,
+        certificate: Option<(super::ServerCertificate, Duration)>, connection_end: Option<Arc<dyn super::ConnectionEnd>>, entry: Entry,
     ) -> Self {
         Self {
+            entry,
             settings,
             certificate,
             connections: Arc::new(Connections::default()),
@@ -368,19 +371,21 @@ impl<A: Application> Resident<A> for Listener {
                 Some((connection, (listener, slots, stopping, clock, resources)))
             },
         );
-        let certificate = self.resources.certificate.clone();
+        // Browsers And Plain HTTP Routes Need HTTP/1.1; Native-Only Listeners Stay HTTP/2-Only.
+        let http1 = self.resources.settings.web.is_some() || self.resources.entry.http.is_some();
+        let acceptor = self.resources.certificate.clone().map(|(certificate, timeout)| (certificate.acceptor(http1), timeout));
         let clock = self.resources.operations.clock().clone();
         let incoming = incoming
             .map(move |connection| {
-                let certificate = certificate.clone();
+                let acceptor = acceptor.clone();
                 let clock = clock.clone();
                 async move {
                     let connection = connection?;
                     let info = connection.connect_info();
-                    let stream: Pin<Box<dyn Io>> = match certificate {
-                        Some((certificate, timeout)) => {
+                    let stream: Pin<Box<dyn Io>> = match acceptor {
+                        Some((acceptor, timeout)) => {
                             let stream = clock
-                                .timeout(timeout, certificate.acceptor().accept(connection))
+                                .timeout(timeout, acceptor.accept(connection))
                                 .await
                                 .map_err(|error| io::Error::new(io::ErrorKind::ConnectionAborted, error))?
                                 .map_err(|error| io::Error::new(io::ErrorKind::ConnectionAborted, error))?;
@@ -399,9 +404,12 @@ impl<A: Application> Resident<A> for Listener {
             timeout: self.resources.settings.request_timeout,
             stopping: self.resources.stopping.subscribe(),
         };
+        let front = Front::new(inbound, self.resources.settings.web.is_some(), self.resources.entry.http.clone())
+            .serve(self.resources.entry.cors.clone());
         let mut stopping = self.resources.stopping.subscribe();
         let mut server = transport::Server::builder();
         server = server
+            .accept_http1(http1)
             .concurrency_limit_per_connection(self.resources.settings.calls_per_connection.get())
             .max_concurrent_streams(Some(self.resources.settings.calls_per_connection.get() as u32));
         if let Some(tls) = &self.resources.settings.tls {
@@ -415,7 +423,7 @@ impl<A: Application> Resident<A> for Listener {
             }
         };
         self.task = Some(tokio::spawn(
-            async move { server.serve_with_incoming_shutdown(inbound, incoming, shutdown).await.map_err(failure) }
+            async move { server.serve_with_incoming_shutdown(front, incoming, shutdown).await.map_err(failure) }
                 .in_clock(self.resources.operations.clock().clone()),
         ));
         *self.resources.address.lock().expect("gRPC address lock is healthy") = Some(address);
