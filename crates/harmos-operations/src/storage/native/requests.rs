@@ -44,10 +44,12 @@ use harmos_storage::query::projection;
 
 /* === Macros === */
 
+// Fields After `;` Are Optional Protobuf Messages Counted by Their Encoded Length.
 macro_rules! memory {
-    ($ty:ty, $($field:ident),*) => {
+    ($ty:ty $(, $field:ident)* $(; $($encoded:ident),+)?) => {
         impl MemorySize for $ty { fn memory_size(&self) -> usize {
             mem::size_of::<Self>()$(.saturating_add(self.$field.memory_size()))*
+                $($(.saturating_add(self.$encoded.as_ref().map_or(0, Message::encoded_len)))+)?
         } }
     };
 }
@@ -870,13 +872,7 @@ memory!(DeleteObjectRequest, mutation, schema, item, expected);
 memory!(DeleteScopeRequest, mutation, scope);
 
 memory!(MutateRequest, mutation, items);
-impl MemorySize for MutateResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.outcome.memory_size())
-            .saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
+memory!(MutateResponse, outcome; receipt);
 
 impl From<harmos_storage::StorageInfo> for InfoResponse {
     fn from(value: harmos_storage::StorageInfo) -> Self {
@@ -926,542 +922,87 @@ impl MemorySize for watch_file_production_response::Event {
     }
 }
 
-impl MemorySize for CreateFileProductionRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.metadata.memory_size()).saturating_add(self.mutation.memory_size())
-    }
-}
-impl MemorySize for CreateFileProductionResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.production.memory_size())
-            .saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetFileProductionRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.file.memory_size()).saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetFileProductionResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.production.memory_size())
-            .saturating_add(self.writer_generation.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.accepted_length.memory_size())
-            .saturating_add(self.durable_length.memory_size())
-    }
-}
-impl MemorySize for AppendFileBytesRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.session.memory_size())
-            .saturating_add(self.offset.memory_size())
-            .saturating_add(self.data.memory_size())
-            .saturating_add(self.mutation.memory_size())
-    }
-}
-impl MemorySize for AppendFileBytesResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.production.memory_size())
-            .saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for CreateFileWriterRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.session.memory_size()).saturating_add(self.mutation.memory_size())
-    }
-}
-impl MemorySize for CreateFileWriterResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.production.memory_size())
-            .saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for PublishFileProductionRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.session.memory_size())
-            .saturating_add(self.length.memory_size())
-            .saturating_add(self.sha256.memory_size())
-            .saturating_add(self.mutation.memory_size())
-    }
-}
-impl MemorySize for PublishFileProductionResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.file.memory_size()).saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for DeleteFileProductionRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.session.memory_size()).saturating_add(self.mutation.memory_size())
-    }
-}
-impl MemorySize for DeleteFileProductionResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.production.memory_size())
-            .saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetFileBytesRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.file.memory_size())
-            .saturating_add(self.offset.memory_size())
-            .saturating_add(self.max_bytes.memory_size())
-            .saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetFileBytesResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.data.memory_size())
-            .saturating_add(self.total_length.memory_size())
-            .saturating_add(self.sha256.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for CapabilitiesRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-    }
-}
-impl MemorySize for CapabilitiesResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.capabilities.memory_size())
-            .saturating_add(self.mutations.memory_size())
-            .saturating_add(self.file_batch_bytes.memory_size())
-    }
-}
-impl MemorySize for RetainSnapshotRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.at.as_ref().map_or(0, Message::encoded_len)).saturating_add(self.scope.memory_size())
-    }
-}
-impl MemorySize for CreateSnapshotRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for CreateSnapshotResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.snapshot.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for DeleteSnapshotRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.snapshot.memory_size())
-    }
-}
-impl MemorySize for DeleteSnapshotResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-    }
-}
-impl MemorySize for ListColumnRowsRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.selection.memory_size())
-            .saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.page.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for ListColumnRowsResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.page.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.next_page_token.memory_size())
-    }
-}
-impl MemorySize for ListIndexEntriesRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.selection.memory_size())
-            .saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.page.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.source.memory_size())
-    }
-}
-impl MemorySize for ListIndexEntriesResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.page.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.next_page_token.memory_size())
-    }
-}
-impl MemorySize for SetIndexDefinitionRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.definition.memory_size())
-            .saturating_add(self.expected_revision.memory_size())
-            .saturating_add(self.create_if_absent.memory_size())
-            .saturating_add(self.rebuild.memory_size())
-            .saturating_add(self.work.memory_size())
-            .saturating_add(self.mutation.memory_size())
-    }
-}
-impl MemorySize for SetIndexDefinitionResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.definition.memory_size())
-            .saturating_add(self.revision.memory_size())
-            .saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for SetProjectionDefinitionRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.definition.memory_size())
-            .saturating_add(self.expected_revision.memory_size())
-            .saturating_add(self.create_if_absent.memory_size())
-            .saturating_add(self.rebuild.memory_size())
-            .saturating_add(self.mutation.memory_size())
-    }
-}
-impl MemorySize for SetProjectionDefinitionResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.definition.memory_size())
-            .saturating_add(self.revision.memory_size())
-            .saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for AdvanceProjectionRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.snapshot.memory_size())
-            .saturating_add(self.name.memory_size())
-            .saturating_add(self.work.memory_size())
-            .saturating_add(self.source.memory_size())
-    }
-}
-impl MemorySize for AdvanceProjectionResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.revision.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for ListProjectionRowsRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.selection.memory_size())
-            .saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.page.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.source.memory_size())
-    }
-}
-impl MemorySize for ListProjectionRowsResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.page.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.next_page_token.memory_size())
-    }
-}
-impl MemorySize for GetProjectionStatusRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.name.memory_size())
-            .saturating_add(self.revision.memory_size())
-            .saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.source.memory_size())
-    }
-}
-impl MemorySize for GetProjectionStatusResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.status.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for SetObjectRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.mutation.memory_size())
-            .saturating_add(self.expected_revision.memory_size())
-            .saturating_add(self.create_if_absent.memory_size())
-            .saturating_add(self.schema.memory_size())
-            .saturating_add(self.value.memory_size())
-    }
-}
-impl MemorySize for SetObjectResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.outcome.memory_size())
-    }
-}
-impl MemorySize for ListRowsRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.source.memory_size())
-            .saturating_add(self.merge.memory_size())
-            .saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.transforms.memory_size())
-            .saturating_add(self.page.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for ListRowsResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.rows.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.next_page_token.memory_size())
-    }
-}
-impl MemorySize for WatchRowsRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.source.memory_size()).saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for WatchRowsResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.event.memory_size())
-    }
-}
-impl MemorySize for AppendRecordsRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.mutation.memory_size())
-            .saturating_add(self.scope.memory_size())
-            .saturating_add(self.batch.memory_size())
-    }
-}
-impl MemorySize for AppendRecordsResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for AppendSamplesRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.mutation.memory_size())
-            .saturating_add(self.scope.memory_size())
-            .saturating_add(self.batch.memory_size())
-    }
-}
-impl MemorySize for AppendSamplesResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for AppendObjectRevisionsRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.mutation.memory_size())
-            .saturating_add(self.scope.memory_size())
-            .saturating_add(self.batch.memory_size())
-    }
-}
-impl MemorySize for AppendObjectRevisionsResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetFileHashRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.source.memory_size())
-            .saturating_add(self.range.memory_size())
-            .saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetFileHashResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.hash.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for CaptureFileRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.source.memory_size())
-            .saturating_add(self.range.memory_size())
-            .saturating_add(self.metadata.memory_size())
-            .saturating_add(self.consistency.memory_size())
-    }
-}
-impl MemorySize for CaptureFileResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.file.memory_size()).saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for WatchFileBytesRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.source.memory_size()).saturating_add(self.start.memory_size())
-    }
-}
-impl MemorySize for WatchFileBytesResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.event.memory_size()).saturating_add(self.completion.memory_size())
-    }
-}
-impl MemorySize for WatchFileProductionRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.file.memory_size()).saturating_add(self.offset.memory_size())
-    }
-}
-impl MemorySize for WatchFileProductionResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.event.memory_size())
-    }
-}
-impl MemorySize for ListDirectoryEntriesRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.selection.memory_size())
-            .saturating_add(self.page.as_ref().map_or(0, Message::encoded_len))
-            .saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for ListDirectoryEntriesResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.entries.memory_size())
-            .saturating_add(self.next_page_token.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for WatchDirectoryEntriesRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.selection.memory_size()).saturating_add(self.include_existing.memory_size())
-    }
-}
-impl MemorySize for WatchDirectoryEntriesResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.event.memory_size())
-    }
-}
-impl MemorySize for GetIndexDefinitionRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.name.memory_size())
-            .saturating_add(self.source.memory_size())
-            .saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetIndexDefinitionResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.definition.memory_size())
-            .saturating_add(self.revision.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetProjectionDefinitionRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.name.memory_size())
-            .saturating_add(self.source.memory_size())
-            .saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetProjectionDefinitionResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.definition.memory_size())
-            .saturating_add(self.revision.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetObjectRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.schema.memory_size())
-            .saturating_add(self.item.memory_size())
-            .saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetObjectResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.value.memory_size())
-            .saturating_add(self.revision.memory_size())
-            .saturating_add(self.exists.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for InfoRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-    }
-}
-impl MemorySize for InfoResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.accepted.memory_size())
-            .saturating_add(self.saved.memory_size())
-            .saturating_add(self.mutations.memory_size())
-            .saturating_add(self.file_batch_bytes.memory_size())
-    }
-}
-impl MemorySize for DeleteFileRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.mutation.memory_size()).saturating_add(self.file.memory_size())
-    }
-}
-impl MemorySize for DeleteFileResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.file.memory_size()).saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for SetSchemaRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.mutation.memory_size())
-            .saturating_add(self.schema.memory_size())
-            .saturating_add(self.expected_revision.memory_size())
-            .saturating_add(self.create_if_absent.memory_size())
-    }
-}
-impl MemorySize for SetSchemaResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.schema.memory_size())
-            .saturating_add(self.revision.memory_size())
-            .saturating_add(self.receipt.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetSchemaRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>().saturating_add(self.key.memory_size()).saturating_add(self.at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
-impl MemorySize for GetSchemaResponse {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            .saturating_add(self.schema.memory_size())
-            .saturating_add(self.revision.memory_size())
-            .saturating_add(self.exists.memory_size())
-            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
-    }
-}
+memory!(CreateFileProductionRequest, metadata, mutation);
+memory!(CreateFileProductionResponse, production; receipt);
+memory!(GetFileProductionRequest, file; at);
+memory!(GetFileProductionResponse, production, writer_generation, accepted_length, durable_length; resolved_at);
+memory!(AppendFileBytesRequest, session, offset, data, mutation);
+memory!(AppendFileBytesResponse, production; receipt);
+memory!(CreateFileWriterRequest, session, mutation);
+memory!(CreateFileWriterResponse, production; receipt);
+memory!(PublishFileProductionRequest, session, length, sha256, mutation);
+memory!(PublishFileProductionResponse, file; receipt);
+memory!(DeleteFileProductionRequest, session, mutation);
+memory!(DeleteFileProductionResponse, production; receipt);
+memory!(GetFileBytesRequest, file, offset, max_bytes; at);
+memory!(GetFileBytesResponse, data, total_length, sha256; resolved_at);
+memory!(CapabilitiesRequest);
+memory!(CapabilitiesResponse, capabilities, mutations, file_batch_bytes);
+memory!(RetainSnapshotRequest, scope; at);
+memory!(CreateSnapshotRequest; at);
+memory!(CreateSnapshotResponse, snapshot; resolved_at);
+memory!(DeleteSnapshotRequest, snapshot);
+memory!(DeleteSnapshotResponse);
+memory!(ListColumnRowsRequest, selection; at, page);
+memory!(ListColumnRowsResponse, page, next_page_token; resolved_at);
+memory!(ListIndexEntriesRequest, selection, source; at, page);
+memory!(ListIndexEntriesResponse, page, next_page_token; resolved_at);
+memory!(SetIndexDefinitionRequest, definition, expected_revision, create_if_absent, rebuild, work, mutation);
+memory!(SetIndexDefinitionResponse, definition, revision; receipt);
+memory!(SetProjectionDefinitionRequest, definition, expected_revision, create_if_absent, rebuild, mutation);
+memory!(SetProjectionDefinitionResponse, definition, revision; receipt);
+memory!(AdvanceProjectionRequest, snapshot, name, work, source);
+memory!(AdvanceProjectionResponse, revision; resolved_at);
+memory!(ListProjectionRowsRequest, selection, source; at, page);
+memory!(ListProjectionRowsResponse, page, next_page_token; resolved_at);
+memory!(GetProjectionStatusRequest, name, revision, source; at);
+memory!(GetProjectionStatusResponse, status; resolved_at);
+memory!(SetObjectRequest, mutation, expected_revision, create_if_absent, schema, value);
+memory!(SetObjectResponse, outcome);
+memory!(ListRowsRequest, source, merge, transforms; at, page);
+memory!(ListRowsResponse, rows, next_page_token; resolved_at);
+memory!(WatchRowsRequest, source; at);
+memory!(WatchRowsResponse, event; resolved_at);
+memory!(AppendRecordsRequest, mutation, scope, batch);
+memory!(AppendRecordsResponse; receipt);
+memory!(AppendSamplesRequest, mutation, scope, batch);
+memory!(AppendSamplesResponse; receipt);
+memory!(AppendObjectRevisionsRequest, mutation, scope, batch);
+memory!(AppendObjectRevisionsResponse; receipt);
+memory!(GetFileHashRequest, source, range; at);
+memory!(GetFileHashResponse, hash; resolved_at);
+memory!(CaptureFileRequest, source, range, metadata, consistency);
+memory!(CaptureFileResponse, file; receipt);
+memory!(WatchFileBytesRequest, source, start);
+memory!(WatchFileBytesResponse, event, completion);
+memory!(WatchFileProductionRequest, file, offset);
+memory!(WatchFileProductionResponse, event);
+memory!(ListDirectoryEntriesRequest, selection; page, at);
+memory!(ListDirectoryEntriesResponse, entries, next_page_token; resolved_at);
+memory!(WatchDirectoryEntriesRequest, selection, include_existing);
+memory!(WatchDirectoryEntriesResponse, event);
+memory!(GetIndexDefinitionRequest, name, source; at);
+memory!(GetIndexDefinitionResponse, definition, revision; resolved_at);
+memory!(GetProjectionDefinitionRequest, name, source; at);
+memory!(GetProjectionDefinitionResponse, definition, revision; resolved_at);
+memory!(GetObjectRequest, schema, item; at);
+memory!(GetObjectResponse, value, revision, exists; resolved_at);
+memory!(InfoRequest);
+memory!(InfoResponse, accepted, saved, mutations, file_batch_bytes);
+memory!(DeleteFileRequest, mutation, file);
+memory!(DeleteFileResponse, file; receipt);
+memory!(SetSchemaRequest, mutation, schema, expected_revision, create_if_absent);
+memory!(SetSchemaResponse, schema, revision; receipt);
+memory!(GetSchemaRequest, key; at);
+memory!(GetSchemaResponse, schema, revision, exists; resolved_at);
 
-impl MemorySize for ListFileProductionsRequest {
-    fn memory_size(&self) -> usize {
-        mem::size_of::<Self>()
-            + self.scope.memory_size()
-            + self.page.as_ref().map_or(0, Message::encoded_len)
-            + self.at.as_ref().map_or(0, Message::encoded_len)
-    }
-}
+memory!(ListFileProductionsRequest, scope; page, at);
 impl MemorySize for ListFileProductionsResponse {
     fn memory_size(&self) -> usize {
         mem::size_of::<Self>()
-            + self.productions.memory_size()
-            + self.next_page_token.capacity()
-            + self.resolved_at.as_ref().map_or(0, Message::encoded_len)
+            .saturating_add(self.productions.memory_size())
+            .saturating_add(self.next_page_token.capacity())
+            .saturating_add(self.resolved_at.as_ref().map_or(0, Message::encoded_len))
     }
 }
 
