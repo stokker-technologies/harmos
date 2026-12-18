@@ -120,8 +120,11 @@ impl Quantiles {
         // Reserve Node Slack For The Result Map And Exact Vector Capacity For Ordinals And Their Selections.
         let mut scratch = (results + 10).saturating_mul(std::mem::size_of::<(u8, f64)>() + 128);
         scratch = scratch.saturating_add(results * 2 * (std::mem::size_of::<u64>() + std::mem::size_of::<(u64, u64)>()));
-        // Ranks That Do Not All Fit The Remaining Scratch Are Selected In Groups, Each With Its Own Passes.
-        let width = scratch_bytes.saturating_sub(scratch) / std::mem::size_of::<Rank>();
+        // A Spilled Spool Reads Through Up To Half The Remaining Scratch; Ranks That Do Not All Fit
+        // The Rest Are Selected In Groups, Each With Its Own Passes.
+        let remaining = scratch_bytes.saturating_sub(scratch);
+        let buffer = if self.file.is_some() { (remaining / 2).min(65536) } else { 0 };
+        let width = (remaining - buffer) / std::mem::size_of::<Rank>();
         if width == 0 {
             return Err(invalid("increase the numeric rank scratch budget or request fewer percentiles"));
         }
@@ -152,7 +155,6 @@ impl Quantiles {
                     bins: [0; 256],
                 })
                 .collect();
-            let buffer = scratch_bytes.saturating_sub(scratch + ranks.len() * std::mem::size_of::<Rank>()).min(65536);
             self.select(&mut ranks, buffer, check)?;
             selected.extend(group.iter().zip(&ranks).map(|(ordinal, rank)| (*ordinal, rank.prefix)));
         }
