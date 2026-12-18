@@ -55,6 +55,7 @@ use harmos_protocol::host::PluginsWatchResponse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 // Third Party Imports
+use sha2::{Digest, Sha256};
 #[cfg(feature = "plugin-guest")]
 use tokio::sync::watch;
 use tokio::sync::{mpsc, oneshot};
@@ -127,8 +128,24 @@ impl Manager {
 
     /// A Manager That Keeps Its Entries in Memory; the Application Installs Them at Every Start.
     /// Add an Entry the Application Keeps, Such as a Bundle From Its Plugin Folder, and Start It.
-    pub async fn install(&self, install: Install) -> Result<host::PluginEntry, Error> {
-        self.call(move |reply| actor::Command::Install(Box::new(install), reply)).await
+    ///
+    /// The bundle is hashed once and verified and unpacked off the manager's command queue, so installs run in parallel.
+    pub async fn install(&self, mut install: Install) -> Result<host::PluginEntry, Error> {
+        let unpacked = match &mut install.source {
+            InstallSource::Bundle(bytes) if !install.name.is_empty() => {
+                let bytes = std::mem::take(bytes);
+                let (name, settings) = (install.name.clone(), self.inner.settings.clone());
+                let unpacking = tokio::task::spawn_blocking(move || {
+                    let sha256: [u8; 32] = Sha256::digest(&bytes).into();
+                    content::Installation::unpack(&name, &bytes, &sha256, &settings)
+                        .map(|installation| actor::Unpacked { installation, sha256 })
+                });
+                let unpacked = unpacking.await.map_err(|error| persistence::problem("Unpack Plugin Bundle", error))??;
+                Some(Box::new(unpacked))
+            }
+            _ => None,
+        };
+        self.call(move |reply| actor::Command::Install(Box::new(install), unpacked, reply)).await
     }
     pub fn new(storage: StorageManager, settings: PluginManagerSettings) -> Result<Self, Error> {
         settings.validate()?;

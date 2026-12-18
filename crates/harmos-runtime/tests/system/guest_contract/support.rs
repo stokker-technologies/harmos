@@ -219,6 +219,8 @@ impl ProtobufOperation for Publisher {
                     payload,
                     published_unix_micros: None,
                     context: None,
+                    scope: None,
+                    source_unix_nanos: None,
                 },
                 0,
             )

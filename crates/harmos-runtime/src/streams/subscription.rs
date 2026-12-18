@@ -164,14 +164,10 @@ impl ProtobufOperation for Subscribe {
                     row.downcast_ref::<ManagedPublication>().ok_or_else(|| invalid("Subscribe to Stream: unsupported row encoding"))?;
                 let payload = codec.encode(publication.payload()).map_err(invalid)?;
                 let source_time = publication
-                    .context()
-                    .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok())
-                    .and_then(|value| value.get("source_time").cloned())
-                    .and_then(|value| {
-                        Some(Timestamp {
-                            seconds: value.get("seconds")?.as_i64()?,
-                            nanos: value.get("nanos")?.as_i64()?.try_into().ok()?,
-                        })
+                    .source_unix_nanos()
+                    .map(|nanos| Timestamp {
+                        seconds: nanos.div_euclid(1_000_000_000),
+                        nanos: nanos.rem_euclid(1_000_000_000) as i32,
                     })
                     .unwrap_or(observation.received);
                 (payload, source_time)
@@ -567,7 +563,9 @@ mod tests {
                 super::super::PublicationRow {
                     payload: codec.decode(&value.encode_to_vec()).unwrap(),
                     published_unix_micros: Some(11_000_000),
-                    context: Some(serde_json::json!({"source_time": {"seconds": source.seconds, "nanos": source.nanos}}).to_string()),
+                    context: None,
+                    scope: None,
+                    source_unix_nanos: Some(source.seconds * 1_000_000_000 + i64::from(source.nanos)),
                 },
                 0,
             )
@@ -602,6 +600,8 @@ mod tests {
                         payload: batch_codec.decode(&stored.encode_to_vec()).unwrap(),
                         published_unix_micros: None,
                         context: None,
+                        scope: None,
+                        source_unix_nanos: None,
                     },
                     0,
                 )
@@ -653,6 +653,8 @@ mod tests {
                     payload: codec.decode(&TimeGetResponse::default().encode_to_vec()).unwrap(),
                     published_unix_micros: None,
                     context: None,
+                    scope: None,
+                    source_unix_nanos: None,
                 },
                 1,
                 super::super::Missed::Rows(0),

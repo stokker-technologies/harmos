@@ -254,11 +254,7 @@ impl HostFixture {
     pub fn batches_of(&self, stream: &str) -> Vec<(i64, u64, Option<String>)> {
         self.stream_values(stream)
             .into_iter()
-            .map(|(batch, context)| {
-                let scope = context
-                    .and_then(|context| serde_json::from_str::<serde_json::Value>(&context).ok()?["scope"].as_str().map(str::to_owned));
-                (batch["start_unix_nanos"].as_i64().unwrap(), batch["count"].as_u64().unwrap(), scope)
-            })
+            .map(|(batch, scope)| (batch["start_unix_nanos"].as_i64().unwrap(), batch["count"].as_u64().unwrap(), scope))
             .collect()
     }
 
@@ -270,7 +266,7 @@ impl HostFixture {
             .filter(|(definition, _)| definition.id() == stream)
             .map(|(definition, row)| {
                 let codec = harmos_domain::schema::json::JsonCodec::new(definition.schema().root().unwrap(), &Default::default()).unwrap();
-                (codec.decode(&row.payload).unwrap(), row.context.clone())
+                (codec.decode(&row.payload).unwrap(), row.scope.clone())
             })
             .collect()
     }

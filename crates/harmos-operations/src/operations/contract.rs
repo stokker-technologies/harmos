@@ -319,13 +319,10 @@ impl Contract {
             let (service, method) = operation.id.as_str().split_once('/').ok_or(ContractError::Grpc)?;
             let request = format!("{service}{method}Request");
             let response = format!("{service}{method}Response");
-            let types = prost_types::FileDescriptorSet {
-                file: root.parent_pool().files().map(|file| file.file_descriptor_proto().clone()).collect(),
-            };
             let descriptors = if service == "harmos.host.v1.Time" && matches!(method, "Get" | "Sleep") {
                 harmos_protocol::clock::declarations_types()
             } else {
-                harmos_protocol::schema::operation_types(&types, &[&request, &response])
+                pool_operation_types(root.parent_pool(), &[&request, &response])
                     .map_err(|error| ContractError::Protobuf(format!("Declare {}: {error}", operation.id)))?
             };
             let expected = super::Protobuf {
@@ -352,11 +349,8 @@ impl Contract {
             let method = service.methods().find(|candidate| candidate.name() == method).ok_or(ContractError::Grpc)?;
             let request = method.input().full_name().to_owned();
             let response = method.output().full_name().to_owned();
-            let types = prost_types::FileDescriptorSet {
-                file: root.parent_pool().files().map(|file| file.file_descriptor_proto().clone()).collect(),
-            };
-            let expected = harmos_protocol::schema::operation_types(&types, &[&request, &response])
-                .map_err(|error| ContractError::Protobuf(error.to_string()))?;
+            let expected =
+                pool_operation_types(pool, &[&request, &response]).map_err(|error| ContractError::Protobuf(error.to_string()))?;
             let expected = super::Protobuf {
                 descriptors: expected.encode_to_vec(),
                 request,
@@ -734,6 +728,17 @@ impl Contracts {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+/// The Data-Only Types Reachable From `roots`, Read From the Pool Without Copying It.
+fn pool_operation_types(
+    pool: &prost_reflect::DescriptorPool, roots: &[&str],
+) -> Result<prost_types::FileDescriptorSet, harmos_protocol::schema::Error> {
+    let mut types = prost_types::FileDescriptorSet::default();
+    for root in roots {
+        harmos_protocol::schema::merge_message_types(&mut types, harmos_protocol::schema::pool_message_types(pool, root)?)?;
+    }
+    Ok(types)
+}
 
 const fn direction<D: super::Direction>() -> Option<declaration::Definition> {
     if D::STREAMED { Some(<D::Item as Described>::DEFINITION) } else { None }

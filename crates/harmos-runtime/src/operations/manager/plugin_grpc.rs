@@ -409,7 +409,7 @@ impl crate::operations::Context<'_> {
                 reason: "Create Invocation requires the admitted operation fingerprint",
             });
         }
-        self.submit_encoded(&request.operation, request.payload)?.await
+        self.submit_encoded_target(entry, request.payload, None)?.await
     }
 
     pub(crate) fn submit_grpc_child(
