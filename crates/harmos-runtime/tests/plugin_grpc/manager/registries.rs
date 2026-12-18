@@ -155,7 +155,9 @@ async fn stream_listings_grow_until_one_response_cannot_hold_them() {
                 payload: vec![7],
             };
             let stream = Identifier::new(format!("stream{index}")).unwrap();
-            host.storage.append_samples(vec![StreamInput { record, stream, sequence: 1 }]).await.unwrap();
+            harmos_runtime::storage::conformance::append_rows(&host.storage, vec![StreamInput { record, stream, sequence: 1 }])
+                .await
+                .unwrap();
         }
         host.storage.flush().await.unwrap();
     };
