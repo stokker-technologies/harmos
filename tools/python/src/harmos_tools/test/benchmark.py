@@ -14,7 +14,6 @@
 # Standard Library Imports
 import hashlib
 import json
-import math
 import os
 import platform
 import sys
@@ -72,16 +71,15 @@ def run(directory: Path, tier: str, refresh: bool, extra: Sequence[str]) -> int:
     revision = os.environ.get("GITHUB_SHA") or os.environ.get("CI_COMMIT_SHA") or archive.revision(directory) or "unknown"
     document = reports.measurements(rows, tier, revision, rules.bench_regression_percent)
     harmos_tools.release.policy.write_json(directory / report.BENCHMARKS / f"benchmarks-{tier}.json", document)
-    if not rows:
+    # Process Memory Alone Means No Benchmark Case Ran.
+    if all(row["metric"] == "resident_peak" for row in rows):
         raise policy.TestError(
             f"no {tier} benchmark produced results; Rebuild the native benchmark artifacts with mise run build -- --artifact bench"
         )
     regressed = False
     for row in document["benchmarks"]:
-        if row["baseline"] is None or row["threshold_percent"] is None:
-            continue
-        change = (row["value"] - row["baseline"]) / row["baseline"] * 100
-        if math.isfinite(change) and change > row["threshold_percent"]:
+        change = reports.regression(row)
+        if change is not None and change > row["threshold_percent"]:
             # A Refresh Records What dev Now Costs; Only A Comparison Against It Can Fail.
             regressed = not refresh
             print(f"benchmark regression: {row['bench']} {row['case']}: {change:.1f}% over {row['threshold_percent']}%")

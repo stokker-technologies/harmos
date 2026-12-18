@@ -67,6 +67,14 @@ def measurements(rows: list[dict], tier: str, revision: str, threshold: float) -
     return {"schema": SCHEMA, "benchmarks": benchmarks}
 
 
+def regression(row: dict) -> float | None:
+    """The Percentage a Row Costs Over Its Baseline; None Without a Positive Baseline or a Regression Limit."""
+    baseline = row["baseline"]
+    if baseline is None or baseline <= 0 or row["threshold_percent"] is None:
+        return None
+    return (row["value"] - baseline) / baseline * 100
+
+
 def identity(row: dict) -> tuple[str, str, str, str, str, str]:
     """The Stable Key Of One Published Row Across Runs, Channels And Repositories."""
     return row["tier"], row["platform"], row["bench"], row["case"], row["metric"], row["unit"]
@@ -139,11 +147,8 @@ def table(summary: dict, results: dict, url: str) -> str:
     if not summary["coverage"]:
         lines.append("| Coverage | Unavailable; see suite results |")
     for row in summary["benchmarks"]:
-        baseline = row["baseline"]
-        if baseline is None or baseline <= 0 or row["threshold_percent"] is None:
-            continue
-        change = (row["value"] - baseline) / baseline * 100
-        if change > row["threshold_percent"]:
+        change = regression(row)
+        if change is not None and change > row["threshold_percent"]:
             name = " / ".join(row[key] for key in ("bench", "case", "metric")).replace("|", "\\|").replace("\n", " ")
             lines.append(f"| Benchmark / {name} | +{change:.1f}% (limit {row['threshold_percent']:g}%) |")
     for row in summary.get("errors", []):

@@ -15,6 +15,7 @@
 import json
 import os
 import re
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
@@ -85,7 +86,13 @@ def run(request: Request | None = None) -> int:
         page += 1
     released = 0
     for cache in superseded(caches, closed):
-        call("DELETE", f"repos/{repository}/actions/caches/{cache['id']}")
+        try:
+            call("DELETE", f"repos/{repository}/actions/caches/{cache['id']}")
+        except urllib.error.HTTPError as error:
+            # Another Run or the Provider Removed It After Listing.
+            if error.code != 404:
+                raise
+            continue
         released += cache.get("size_in_bytes", 0)
         print(f"Prune Cache: {cache['ref']} {cache['key']}", flush=True)
     print(f"Prune Caches: Released {released / 2**30:.1f} GiB", flush=True)
