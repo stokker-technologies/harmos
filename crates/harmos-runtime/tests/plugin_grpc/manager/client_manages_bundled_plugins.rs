@@ -234,20 +234,8 @@ async fn client_manages_bundled_plugins() {
     assert!(!failure.message.is_empty());
     assert!(!failure.action.is_empty());
 
-    // Restart Replaces the Activation and Starts a New Process
-    let restarting = host
-        .client
-        .restart(PluginsRestartRequest {
-            name: "managed".into(),
-            expected_revision: ready.revision,
-        })
-        .await
-        .unwrap()
-        .into_inner()
-        .entry
-        .unwrap();
-    let ready = support::state(&mut watch, "managed", PluginState::Ready, restarting.activation).await;
-    assert!(ready.activation > unavailable.activation);
+    // The Manager Starts the Ended Plugin Again Without a Restart Request, as a New Process
+    let ready = support::state(&mut watch, "managed", PluginState::Ready, unavailable.activation + 1).await;
     let second_id = ready.process.unwrap().id;
     let second = support::Process::observe(second_id).await;
 

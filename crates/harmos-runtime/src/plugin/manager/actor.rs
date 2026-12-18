@@ -23,6 +23,7 @@ use std::{
     mem,
     pin::Pin,
     sync::Arc,
+    time::Duration,
 };
 // Third Party Imports
 use prost::Message;
@@ -76,6 +77,10 @@ pub(super) const CAPACITY_ACTION: &str = "Watch Plugins: event exceeds response 
 pub(super) const GAP_ACTION: &str = "Watch Plugins: event history expired; open a new snapshot";
 /// A Stopped Activation Whose Process May Still Run; Its Worker Stays Until the Process Is Gone.
 const UNREAPED: &str = "plugin_unreaped";
+/// A Managed Process That Ended Is Started Again After This Delay, Doubled for Each Consecutive Failure.
+const FIRST_REVIVAL: Duration = Duration::from_secs(1);
+/// The Longest Wait Between Restarts of a Managed Process That Keeps Ending.
+const LONGEST_REVIVAL: Duration = Duration::from_secs(60);
 
 /* === Macros === */
 
@@ -119,6 +124,7 @@ pub(super) struct Actor {
     pub(super) issued: BTreeSet<u64>,
     changes: broadcast::Sender<PluginsWatchResponse>,
     workers: BTreeMap<String, Worker>,
+    revivals: BTreeMap<String, Revival>,
 }
 
 #[derive(Clone)]
@@ -134,6 +140,12 @@ struct Worker {
     stop: Option<oneshot::Sender<()>>,
     task: Option<JoinHandle<Result<(), Error>>>,
     failure: Option<model::Failure>,
+}
+
+/// Consecutive Ended Activations of a Managed Entry and the Restart Waiting for It.
+struct Revival {
+    failures: u32,
+    pending: Option<(u64, JoinHandle<()>)>,
 }
 
 /* === Enums === */
@@ -172,6 +184,11 @@ pub(super) enum Command {
         name: String,
         activation: u64,
         status: Box<Result<Status, Arc<grpc::Error>>>,
+    },
+    /// Start a Managed Entry Again Whose Activation Ended, Unless Something Replaced That Activation Since.
+    Revive {
+        name: String,
+        activation: u64,
     },
 }
 
@@ -221,6 +238,7 @@ impl Actor {
             issued: BTreeSet::new(),
             changes,
             workers: BTreeMap::new(),
+            revivals: BTreeMap::new(),
         };
         actor.publish(None)?;
         Ok(actor)
@@ -304,9 +322,28 @@ impl Actor {
                         break;
                     }
                 }
+                Command::Revive { name, activation } => {
+                    if let Err(error) = self.revive_ended(&name, activation).await {
+                        tracing::warn!(target: "harmos::plugin", plugin = %name, %error, "restart of an ended plugin failed");
+                        // A Process That Could Not Be Ended Needs the Operator; Any Other Failed Restart Is Tried Again.
+                        let entry = self.snapshots.back().and_then(|snapshot| snapshot.entries.get(&name)).cloned();
+                        let generation = self.registry.entries.get(&name).map(|saved| saved.generation);
+                        if error.0.code != UNREAPED
+                            && let (Some(entry), Some(generation)) = (entry, generation)
+                            && revivable(&entry)
+                        {
+                            self.schedule_revival(&entry, generation);
+                        }
+                    }
+                }
             }
         }
         receiver.close();
+        for (_, revival) in mem::take(&mut self.revivals) {
+            if let Some((_, task)) = revival.pending {
+                task.abort();
+            }
+        }
         let workers = mem::take(&mut self.workers);
         for (_, mut worker) in workers {
             if let Some(stop) = worker.stop.take() {
@@ -679,6 +716,7 @@ impl Actor {
 
     async fn set(&mut self, request: PluginsSetRequest) -> Result<PluginsSetResponse, Error> {
         let mut entry = self.entry(&request.name, &request.expected_revision, "Set Plugin")?;
+        self.forget_revival(&entry.name);
         let value = request.value.ok_or_else(|| Error::new("value_required", "Set Plugin", "supply the complete writable value"))?;
         if entry.value.as_ref() == Some(&value) && entry.state != PluginState::Stopping as i32 {
             let position = model::Position {
@@ -744,10 +782,17 @@ impl Actor {
     }
 
     async fn restart(&mut self, request: PluginsRestartRequest) -> Result<PluginsRestartResponse, Error> {
-        let mut entry = self.entry(&request.name, &request.expected_revision, "Restart Plugin")?;
+        let entry = self.entry(&request.name, &request.expected_revision, "Restart Plugin")?;
         if !entry.value.as_ref().is_some_and(|value| value.enabled) {
             return Err(Error::new("plugin_disabled", "Restart Plugin", "enable the entry with Set before restarting it"));
         }
+        self.forget_revival(&entry.name);
+        let entry = self.reactivate(entry).await?;
+        Ok(PluginsRestartResponse { entry: Some(entry) })
+    }
+
+    /// Replace an Enabled Entry's Activation With a New One.
+    async fn reactivate(&mut self, mut entry: PluginEntry) -> Result<PluginEntry, Error> {
         entry.activation = next_activation(entry.activation)?;
         entry.state = PluginState::Connecting as i32;
         entry.failure = None;
@@ -762,11 +807,60 @@ impl Actor {
             return Err(failure);
         }
         self.start(&entry.name);
-        Ok(PluginsRestartResponse { entry: Some(entry) })
+        Ok(entry)
+    }
+
+    /// Restart a Managed Entry Whose Process Ended, if Its Ended Activation Is Still the Current One.
+    async fn revive_ended(&mut self, name: &str, activation: u64) -> Result<(), Error> {
+        if let Some(revival) = self.revivals.get_mut(name)
+            && revival.pending.as_ref().is_some_and(|(pending, _)| *pending == activation)
+        {
+            revival.pending = None;
+        }
+        let Some(entry) = self.snapshots.back().and_then(|snapshot| snapshot.entries.get(name)).cloned() else {
+            return Ok(());
+        };
+        let current = self.registry.entries.get(name).is_some_and(|saved| saved.generation == activation);
+        if !current || !revivable(&entry) {
+            return Ok(());
+        }
+        self.reactivate(entry).await.map(drop)
+    }
+
+    /// Schedule a Restart for a Managed Entry Whose Activation Ended, Backing Off While It Keeps Ending.
+    fn schedule_revival(&mut self, entry: &PluginEntry, activation: u64) {
+        let revival = self.revivals.entry(entry.name.clone()).or_insert(Revival { failures: 0, pending: None });
+        if revival.pending.as_ref().is_some_and(|(pending, task)| *pending == activation && !task.is_finished()) {
+            return;
+        }
+        let delay = revival_delay(revival.failures);
+        revival.failures = revival.failures.saturating_add(1);
+        let failure = entry.failure.as_ref().map(|failure| failure.message.clone()).unwrap_or_default();
+        tracing::warn!(
+            target: "harmos::plugin", plugin = %entry.name, activation, %failure, delay_ms = delay.as_millis() as u64,
+            "managed plugin ended; restarting it"
+        );
+        let commands = self.commands.clone();
+        let name = entry.name.clone();
+        let task = tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            let _ = commands.send(Command::Revive { name, activation }).await;
+        });
+        if let Some((_, previous)) = revival.pending.replace((activation, task)) {
+            previous.abort();
+        }
+    }
+
+    /// Drop an Entry's Restart History and Any Restart Still Waiting.
+    fn forget_revival(&mut self, name: &str) {
+        if let Some(Revival { pending: Some((_, task)), .. }) = self.revivals.remove(name) {
+            task.abort();
+        }
     }
 
     async fn delete(&mut self, request: PluginsDeleteRequest) -> Result<PluginsDeleteResponse, Error> {
         let entry = self.entry(&request.name, &request.expected_revision, "Delete Plugin")?;
+        self.forget_revival(&entry.name);
         let mut registry = self.registry.clone();
         let saved = registry.entries.remove(&entry.name).expect("entry exists");
         let response = PluginsDeleteResponse {
@@ -1014,6 +1108,9 @@ impl Actor {
         if let Some(worker) = self.workers.get_mut(&name) {
             worker.activation = status.as_ref().ok().and_then(|status| status.activation.clone());
         }
+        // An Activation That Attached and Then Ended Is Restarted, and so Is Each Failed Start While It Recovers; a
+        // Plugin That Never Started Keeps Its Failure Until Set or Restart.
+        let mut ended = false;
         match status {
             Ok(status) => {
                 if let Some(current) = status.activation {
@@ -1036,6 +1133,7 @@ impl Actor {
                     self.describe(&mut entry, current)?;
                 } else {
                     entry.process = None;
+                    ended = true;
                     let (failure, unreachable) = match status.failure {
                         Some(failure) => (activation_failure(&name, &failure), unreachable(&failure)),
                         None => (unavailable(&name, "plugin activation stopped".into()), true),
@@ -1047,6 +1145,11 @@ impl Actor {
                 entry.process = None;
                 lost(&mut entry, activation_failure(&name, &error), unreachable(&error));
             }
+        }
+        if entry.state == PluginState::Ready as i32 {
+            self.forget_revival(&name);
+        } else if (ended || self.revivals.contains_key(&name)) && revivable(&entry) {
+            self.schedule_revival(&entry, activation);
         }
         let mut registry = self.registry.clone();
         registry.entries.get_mut(&name).expect("entry exists").entry = entry.encode_to_vec();
@@ -1136,6 +1239,23 @@ fn lost(entry: &mut PluginEntry, failure: model::Failure, unreachable: bool) {
         entry.state = PluginState::Unavailable as i32;
         record_failure(entry, Some(failure));
     }
+}
+
+/// An Enabled Managed Entry Whose Activation Ended With a Failure; the Manager Starts It Again.
+///
+/// Remote entries reconnect under their own placement policy, and guests are restarted by their host.
+fn revivable(entry: &PluginEntry) -> bool {
+    let managed =
+        matches!(entry.placement.as_ref().and_then(|placement| placement.kind.as_ref()), Some(host::plugin_placement::Kind::Managed(_)));
+    managed
+        && entry.value.as_ref().is_some_and(|value| value.enabled)
+        && entry.state == PluginState::Unavailable as i32
+        && entry.failure.is_some()
+}
+
+/// The Wait Before the Next Restart After `failures` Consecutive Ended Activations.
+fn revival_delay(failures: u32) -> Duration {
+    FIRST_REVIVAL.saturating_mul(2_u32.saturating_pow(failures)).min(LONGEST_REVIVAL)
 }
 
 /// A Connection That Could Not Be Made or Was Lost, as Opposed to a Plugin That Answered and Was Refused.
@@ -1325,5 +1445,37 @@ mod tests {
             assert!(entry.failure.is_none());
         });
         assert_eq!(*records.0.lock().unwrap(), [tracing::Level::WARN, tracing::Level::ERROR]);
+    }
+
+    #[test]
+    fn only_an_enabled_managed_entry_that_failed_is_revived() {
+        use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginRemote, PluginState, PluginValue, plugin_placement::Kind};
+
+        use super::revivable;
+
+        let entry = |state: PluginState, enabled: bool, kind: Kind| PluginEntry {
+            placement: Some(PluginPlacement { kind: Some(kind) }),
+            value: Some(PluginValue { enabled }),
+            state: state as i32,
+            failure: (state == PluginState::Unavailable).then(|| failure("plugin_unavailable", model::Classification::Transient)),
+            ..Default::default()
+        };
+        let managed = || Kind::Managed(PluginManaged::default());
+        assert!(revivable(&entry(PluginState::Unavailable, true, managed())));
+        assert!(!revivable(&entry(PluginState::Unavailable, false, managed())), "a disabled entry stays stopped");
+        assert!(!revivable(&entry(PluginState::Unavailable, true, Kind::Remote(PluginRemote::default()))), "remote entries reconnect");
+        assert!(!revivable(&entry(PluginState::Ready, true, managed())));
+        assert!(!revivable(&entry(PluginState::Stopped, true, managed())));
+    }
+
+    #[test]
+    fn restarts_back_off_while_the_plugin_keeps_ending() {
+        use std::time::Duration;
+
+        use super::{LONGEST_REVIVAL, revival_delay};
+
+        assert_eq!(revival_delay(0), Duration::from_secs(1));
+        assert_eq!(revival_delay(3), Duration::from_secs(8));
+        assert_eq!(revival_delay(40), LONGEST_REVIVAL);
     }
 }
