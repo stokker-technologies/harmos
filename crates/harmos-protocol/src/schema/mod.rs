@@ -20,7 +20,7 @@ mod tests_lanes;
 /* === Re-Exports === */
 
 pub use callers::{method_callers, with_method_callers};
-pub use graph::{merge_message_types, message_types, operation_types};
+pub use graph::{merge_message_types, message_types, operation_types, pool_message_types};
 pub use identity::{Executor, operation_identity, plugin_operation_identity};
 
 /* === Imports === */
