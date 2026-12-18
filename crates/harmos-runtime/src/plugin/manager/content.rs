@@ -102,11 +102,11 @@ impl Installation {
                 "upload the original bundle and supply its SHA-256 digest",
             ));
         }
-        Self::unpack(name, &bytes, settings)
+        Self::unpack(name, &bytes, &sha256.into(), settings)
     }
 
-    /// Verify a Bundle and Unpack It Into a Fresh Installation Folder.
-    pub fn unpack(name: &str, bytes: &[u8], settings: &PluginManagerSettings) -> Result<Self, Error> {
+    /// Verify a Bundle and Unpack It Into a Fresh Installation Folder Named by the Archive's SHA-256, Which the Caller Computed.
+    pub fn unpack(name: &str, bytes: &[u8], sha256: &[u8; 32], settings: &PluginManagerSettings) -> Result<Self, Error> {
         let bundle = Bundle::inspect(bytes, settings.bundle).map_err(|error| problem("Verify Plugin Bundle", error))?;
         let (executable, digest) = if bundle.manifest().launch.is_some() {
             // The Reserved Manifest Is the Verified Entry Point for Command Bundles.
@@ -141,7 +141,7 @@ impl Installation {
         };
         // One Folder per Entry and Bundle Digest: an Unchanged Bundle Reuses Its Earlier Unpacked Copy.
         let installed = &settings.directory;
-        let parent = format!("{name}-{}", &bundle::digest(bytes)[..16]);
+        let parent = format!("{name}-{}", sha256[..8].iter().map(|byte| format!("{byte:02x}")).collect::<String>());
         let path = installed.join(&parent);
         let directory = if path.join("manifest.json").is_file() {
             None

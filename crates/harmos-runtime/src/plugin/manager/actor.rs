@@ -142,6 +142,12 @@ struct Worker {
     failure: Option<model::Failure>,
 }
 
+/// A Bundle Verified and Unpacked Before Its Install Reached the Actor, With the Archive's SHA-256.
+pub(super) struct Unpacked {
+    pub(super) installation: Installation,
+    pub(super) sha256: [u8; 32],
+}
+
 /// Consecutive Ended Activations of a Managed Entry and the Restart Waiting for It.
 struct Revival {
     failures: u32,
@@ -179,7 +185,7 @@ pub(super) enum Command {
     Set(PluginsSetRequest, Reply<PluginsSetResponse>),
     Delete(PluginsDeleteRequest, Reply<PluginsDeleteResponse>),
     Restart(PluginsRestartRequest, Reply<PluginsRestartResponse>),
-    Install(Box<Install>, Reply<PluginEntry>),
+    Install(Box<Install>, Option<Box<Unpacked>>, Reply<PluginEntry>),
     Health {
         name: String,
         activation: u64,
@@ -300,9 +306,9 @@ impl Actor {
                     let name = request.name.clone();
                     let _ = reply.send(attributed(&name, self.restart(request).await));
                 }
-                Command::Install(install, reply) => {
+                Command::Install(install, unpacked, reply) => {
                     let name = install.name.clone();
-                    let _ = reply.send(attributed(&name, self.install(*install).await));
+                    let _ = reply.send(attributed(&name, self.install(*install, unpacked.map(|unpacked| *unpacked)).await));
                 }
                 Command::StateKey(..)
                 | Command::Activation(..)
@@ -671,7 +677,7 @@ impl Actor {
     }
 
     /// Add an Entry the Application Keeps Itself, Such as a Bundle From Its Plugin Folder, and Start It.
-    async fn install(&mut self, install: Install) -> Result<PluginEntry, Error> {
+    async fn install(&mut self, install: Install, unpacked: Option<Unpacked>) -> Result<PluginEntry, Error> {
         if install.name.is_empty() || self.registry.entries.contains_key(&install.name) {
             return Err(Error::new("entry_exists", "Install Plugin", "choose an unused, nonempty entry name"));
         }
@@ -679,12 +685,10 @@ impl Actor {
             return Err(Error::new("manager_capacity", "Install Plugin", "configure capacity for every installed entry"));
         }
         let (placement, installation) = match &install.source {
-            InstallSource::Bundle(bytes) => {
-                let installation = Installation::unpack(&install.name, bytes, &self.settings)?;
-                let managed = host::PluginManaged {
-                    content: None,
-                    sha256: Sha256::digest(bytes).to_vec(),
-                };
+            InstallSource::Bundle(_) => {
+                let Unpacked { installation, sha256 } = unpacked
+                    .ok_or_else(|| Error::new("bundle_unpacked", "Install Plugin", "unpack the bundle through Manager::install"))?;
+                let managed = host::PluginManaged { content: None, sha256: sha256.to_vec() };
                 (host::plugin_placement::Kind::Managed(managed), Some(installation))
             }
             InstallSource::Remote(url) => (host::plugin_placement::Kind::Remote(host::PluginRemote { url: url.clone() }), None),
