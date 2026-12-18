@@ -231,12 +231,11 @@ mod tests {
         let batch = source(2 * 37 + 1);
         let x = batch.column(0).as_any().downcast_ref::<Float64Array>().unwrap().values();
         let y = batch.column(1).as_any().downcast_ref::<Float64Array>().unwrap().values();
-        for algorithm in [Algorithm::Decimate, Algorithm::Extrema, Algorithm::Lttb, Algorithm::LttbLog] {
+        for algorithm in [Algorithm::Decimate, Algorithm::Extrema, Algorithm::Lttb] {
             let expected = match algorithm {
                 Algorithm::Decimate => crate::statistics::decimate(batch.num_rows(), 40),
                 Algorithm::Extrema => crate::statistics::extrema(y, 20),
                 Algorithm::Lttb => crate::statistics::lttb(x, y, 40),
-                Algorithm::LttbLog => crate::statistics::lttb_log(x, y, 40),
             };
             let transform = Transform::Downsample(Downsample {
                 algorithm,

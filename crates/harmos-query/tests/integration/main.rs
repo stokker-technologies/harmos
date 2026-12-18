@@ -11,6 +11,7 @@
 
 /* === Modules === */
 
+mod direct_transforms_refuse_requests_outside_their_batch;
 #[cfg(feature = "testing")]
 mod exact_quantile_spill;
 mod public_scalar_fold;
