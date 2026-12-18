@@ -54,23 +54,18 @@ def environment(root: Path) -> dict[str, str]:
     if not checkout.is_dir():
         checkout.parent.mkdir(parents=True, exist_ok=True)
         # Run the Native Command
-        command = [
-            "git",
-            "clone",
-            "--filter=blob:none",
-            "--single-branch",
-            "--branch",
-            "2026.05.25",
-            "https://github.com/microsoft/vcpkg.git",
-            str(checkout),
-        ]
-        subprocess.run(
-            command,
-            check=True,
-            stdout=sys.stdout,
-            stderr=sys.stderr,
-            creationflags=spawn_flags(),
-        )
+        # The Baseline Is a Commit, Not Always a Release Tag, So Clone Without Checkout and Then Check It Out.
+        for command in (
+            ["git", "clone", "--filter=blob:none", "--no-checkout", "https://github.com/microsoft/vcpkg.git", str(checkout)],
+            ["git", "-C", str(checkout), "checkout", "--detach", revision],
+        ):
+            subprocess.run(
+                command,
+                check=True,
+                stdout=sys.stdout,
+                stderr=sys.stderr,
+                creationflags=spawn_flags(),
+            )
     actual = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True, creationflags=spawn_flags()).strip()
     if actual != revision:
         raise RuntimeError(f"vcpkg Checkout: Expected {revision}, Got {actual}")
