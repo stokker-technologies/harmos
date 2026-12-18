@@ -59,13 +59,20 @@ def environment(root: Path) -> dict[str, str]:
             "clone",
             "--filter=blob:none",
             "--single-branch",
-            "--branch",
-            "2026.05.25",
+            "--no-checkout",
             "https://github.com/microsoft/vcpkg.git",
             str(checkout),
         ]
         subprocess.run(
             command,
+            check=True,
+            stdout=sys.stdout,
+            stderr=sys.stderr,
+            creationflags=spawn_flags(),
+        )
+        # The Baseline Is a Commit, Not a Release Tag.
+        subprocess.run(
+            ["git", "-C", str(checkout), "checkout", "--detach", revision],
             check=True,
             stdout=sys.stdout,
             stderr=sys.stderr,
