@@ -292,7 +292,7 @@ async fn sampling_through_operations() {
         .await
         .unwrap();
     controller.advance_until(Duration::from_secs(5), || !host.rows().is_empty()).await.unwrap();
-    assert!(host.rows().iter().all(|row| row.context.as_ref().is_some_and(|value| value.contains("facade/samples"))));
+    assert!(host.rows().iter().all(|row| row.scope.as_ref().is_some_and(|value| value.contains("facade/samples"))));
     caller.plugins().stop_samples(StopSamplesRequest { samples: samples.clone() }).await.unwrap();
     let next = caller
         .plugins()
