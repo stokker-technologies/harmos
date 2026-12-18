@@ -13,6 +13,7 @@
 
 # Standard Library Imports
 import contextlib
+import email.message
 import io
 import json
 import os
@@ -86,7 +87,7 @@ class CachePruningTests(unittest.TestCase):
                 calls.append((method, path))
                 # A Concurrent Prune Already Removed Cache 5; the Remaining Deletions Still Run.
                 if path.endswith("/caches/5"):
-                    raise urllib.error.HTTPError(path, 404, "Not Found", hdrs=None, fp=io.BytesIO())  # type: ignore[arg-type]
+                    raise urllib.error.HTTPError(path, 404, "Not Found", hdrs=email.message.Message(), fp=io.BytesIO())
                 return {"actions_caches": pages.pop(0)} if method == "GET" else None
 
             environment = {"GITHUB_REPOSITORY": "owner/product", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(event)}
