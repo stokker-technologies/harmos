@@ -215,6 +215,7 @@ async fn initialize_precedes_ready_and_state_and_hooks_are_hidden_from_clients()
             calls_per_connection: NonZeroUsize::new(8).unwrap(),
             request_timeout: Duration::from_secs(2),
             shutdown_timeout: Duration::from_secs(2),
+            web: None,
         })
         .await
         .unwrap();

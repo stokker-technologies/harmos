@@ -19,6 +19,7 @@ mod decoding;
 mod descriptors;
 pub mod dynamic;
 mod envelope;
+mod front;
 mod inbound;
 mod input;
 mod listener;

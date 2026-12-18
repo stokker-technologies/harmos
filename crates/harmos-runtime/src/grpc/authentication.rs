@@ -17,6 +17,7 @@
 use std::{future::Future, pin::Pin, sync::Arc};
 
 // Third Party Imports
+use tonic::metadata::MetadataMap;
 
 // Local Imports
 use super::middleware::{Enter, Invocation, Middleware};
@@ -64,6 +65,42 @@ impl<A: Authenticator> Middleware for Authenticate<A> {
 
 /* === Public Functions === */
 
+/// The Token Of An `authorization: Bearer <token>` Header; The Scheme Is Case-Insensitive.
+///
+/// Returns None When The Header Is Missing, Repeated, Not ASCII, Uses Another Scheme Or Carries An Empty Token.
+pub fn bearer(metadata: &MetadataMap) -> Option<&str> {
+    let mut values = metadata.get_all("authorization").iter();
+    let value = values.next()?.to_str().ok()?;
+    if values.next().is_some() {
+        return None;
+    }
+    let (scheme, token) = value.split_once(' ')?;
+    let token = token.trim_matches(' ');
+    (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty() && !token.contains(' ')).then_some(token)
+}
+
 /* === Private Functions === */
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn metadata(values: &[&str]) -> MetadataMap {
+        let mut metadata = MetadataMap::new();
+        for value in values {
+            metadata.append("authorization", value.parse().unwrap());
+        }
+        metadata
+    }
+
+    #[test]
+    fn bearer_reads_one_well_formed_token() {
+        assert_eq!(bearer(&metadata(&["Bearer device-token"])), Some("device-token"));
+        assert_eq!(bearer(&metadata(&["bearer  device-token "])), Some("device-token"));
+        for refused in [&[][..], &["Basic dXNlcg=="], &["Bearer "], &["Bearer"], &["Bearer two tokens"], &["Bearer a", "Bearer b"]] {
+            assert_eq!(bearer(&metadata(refused)), None, "{refused:?}");
+        }
+    }
+}

@@ -158,6 +158,7 @@ impl Host {
             calls_per_connection: nz(16),
             request_timeout: Duration::from_secs(30),
             shutdown_timeout: Duration::from_secs(30),
+            web: None,
             operations: GrpcServerSettings::default(),
         };
         let listener = runtime.grpc().attach(transport).await.unwrap();

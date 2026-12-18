@@ -9,6 +9,7 @@
 
 /* === Modules === */
 
+mod grpc_browser;
 mod grpc_network;
 
 /* === Imports === */
@@ -658,6 +659,7 @@ fn settings() -> harmos_runtime::grpc::Settings {
         calls_per_connection: NonZeroUsize::new(8).unwrap(),
         request_timeout: Duration::from_secs(2),
         shutdown_timeout: Duration::from_secs(2),
+        web: None,
     }
 }
 async fn call(channel: tonic::transport::Channel, token: Option<&'static str>) -> Result<String, tonic::Status> {

@@ -132,6 +132,7 @@ pub fn settings() -> harmos_runtime::grpc::Settings {
         calls_per_connection: nz(8),
         request_timeout: Duration::from_secs(30),
         shutdown_timeout: Duration::from_secs(30),
+        web: None,
     }
 }
 

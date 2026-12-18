@@ -130,7 +130,9 @@ tonic = { version = "0.14.8", default-features = false }
 tonic-prost = { version = "0.14.8", default-features = false }
 tonic-prost-build = { version = "=0.14.8", default-features = false }
 tonic-reflection = { version = "0.14.8", default-features = false }
+tonic-web = { version = "0.14.8", default-features = false }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
+tower-http = { version = "0.7.1", default-features = false }
 
 # Storage
 
@@ -162,6 +164,11 @@ debug = false
 # SHA-256 Runs Near 50 MB/s, Which Is Over a Second Per Pass of a Debug Linux Plugin.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# Micro Benches Gate on Exact Instruction Counts. With Several Codegen Units, Code Added Anywhere in a
+# Crate Reshuffles Inlining Across Units and Moves Unrelated Counts by Up to 16x; One Unit Keeps Them Put.
+[profile.bench]
+codegen-units = 1
 
 # === Patches === #
 
