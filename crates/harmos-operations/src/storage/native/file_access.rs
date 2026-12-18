@@ -20,10 +20,10 @@ use super::requests::required;
 
 use crate::MemorySize;
 use crate::execution::operations::{ExecutionContext, ServingError};
+use aws_lc_rs::digest;
 use harmos_protocol::model;
 use harmos_storage::{FileCapture, FileRead, FileSource, StorageManager};
 use prost::Message;
-use aws_lc_rs::digest;
 
 /* === Structs === */
 
