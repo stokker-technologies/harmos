@@ -33,7 +33,7 @@ use crate::{Aggregate, Error, Result};
 
 /* === Structs === */
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Accumulator {
     agg: Agg,
     rows: u64,
