@@ -19,7 +19,7 @@
 use std::net::SocketAddr;
 
 // Third Party Imports
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 // Local Imports
 use super::*;
@@ -121,7 +121,10 @@ async fn health(request: http::Request<Body>) -> Result<http::Response<String>, 
 
 // Sends One HTTP/1.1 Request And Returns The Lowercased Head And The De-Chunked Body.
 async fn exchange(address: SocketAddr, head: &str, body: &[u8]) -> (String, Vec<u8>) {
-    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    send(tokio::net::TcpStream::connect(address).await.unwrap(), address, head, body).await
+}
+
+async fn send(mut stream: impl AsyncRead + AsyncWrite + Unpin, address: SocketAddr, head: &str, body: &[u8]) -> (String, Vec<u8>) {
     let request = format!("{head}Host: {address}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
     stream.write_all(request.as_bytes()).await.unwrap();
     stream.write_all(body).await.unwrap();
@@ -156,6 +159,23 @@ fn grpc_status(head: &str, body: &[u8]) -> Option<u32> {
 
 fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
     head.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(':')).map(str::trim)
+}
+
+// Opens A TLS Session Offering Only HTTP/1.1, As Many Health Probes Do.
+async fn http1_tls(
+    address: SocketAddr, certificate: &rcgen::CertifiedKey<rcgen::KeyPair>,
+) -> std::io::Result<tokio_rustls::client::TlsStream<tokio::net::TcpStream>> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(certificate.cert.der().clone()).unwrap();
+    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    let socket = tokio::net::TcpStream::connect(address).await?;
+    let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
+    tokio_rustls::TlsConnector::from(Arc::new(config)).connect(name, socket).await
 }
 
 async fn whoami(channel: tonic::transport::Channel, token: Option<&str>) -> Result<String, tonic::Status> {
@@ -225,5 +245,31 @@ async fn browsers_and_plain_routes_share_the_authenticated_listener() {
     assert_eq!(whoami(channel.clone(), None).await.unwrap_err().code(), tonic::Code::Unauthenticated);
     assert_eq!(whoami(channel, Some("mallory")).await.unwrap_err().code(), tonic::Code::Unauthenticated);
 
+    attached.detach().await.unwrap();
+}
+
+#[tokio::test]
+async fn reloadable_tls_offers_http1_only_to_listeners_with_plain_routes() {
+    let key = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let certificate = || {
+        harmos_runtime::grpc::ServerCertificate::from_pem(key.cert.pem().as_bytes(), key.signing_key.serialize_pem().as_bytes()).unwrap()
+    };
+
+    // An axum Router Registers As The Plain HTTP Service And Answers Over TLS HTTP/1.1.
+    let routed = crate::support::app::start::<App>((), (), |_| {}).await.unwrap();
+    routed.grpc().register_http_service(tonic::service::Routes::default().into_axum_router()).unwrap();
+    let attached = routed.grpc().attach_with_certificate(settings(), certificate(), Duration::from_secs(2)).await.unwrap();
+    let address = attached.local_addr();
+    let stream = http1_tls(address, &key).await.unwrap();
+    assert_eq!(stream.get_ref().1.alpn_protocol(), Some(&b"http/1.1"[..]));
+    // tonic's Empty Router Falls Back To gRPC Unimplemented, Proving The Request Reached The Registered Router.
+    let (head, _) = send(stream, address, "GET /healthz HTTP/1.1\r\n", &[]).await;
+    assert!(head.starts_with("http/1.1 200") && head.contains("grpc-status: 12"), "{head}");
+    attached.detach().await.unwrap();
+
+    // Native-Only Listeners Keep Negotiating HTTP/2 Alone.
+    let native = crate::support::app::start::<App>((), (), |_| {}).await.unwrap();
+    let attached = native.grpc().attach_with_certificate(settings(), certificate(), Duration::from_secs(2)).await.unwrap();
+    assert!(http1_tls(attached.local_addr(), &key).await.is_err());
     attached.detach().await.unwrap();
 }

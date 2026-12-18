@@ -404,8 +404,7 @@ impl<A: Application> Resident<A> for Listener {
             timeout: self.resources.settings.request_timeout,
             stopping: self.resources.stopping.subscribe(),
         };
-        let front = Front::new(inbound, self.resources.settings.web.is_some(), self.resources.entry.http.clone())
-            .serve(self.resources.entry.cors.clone());
+
         let mut stopping = self.resources.stopping.subscribe();
         let mut server = transport::Server::builder();
         server = server
@@ -422,10 +421,15 @@ impl<A: Application> Resident<A> for Listener {
                 }
             }
         };
-        self.task = Some(tokio::spawn(
-            async move { server.serve_with_incoming_shutdown(front, incoming, shutdown).await.map_err(failure) }
-                .in_clock(self.resources.operations.clock().clone()),
-        ));
+        // Native-Only Listeners Serve The gRPC Pipeline Directly, Without The Entry Dispatch.
+        let serving = if http1 {
+            let front = Front::new(inbound, self.resources.settings.web.is_some(), self.resources.entry.http.clone())
+                .serve(self.resources.entry.cors.clone());
+            Box::pin(server.serve_with_incoming_shutdown(front, incoming, shutdown)) as Pin<Box<dyn Future<Output = _> + Send>>
+        } else {
+            Box::pin(server.serve_with_incoming_shutdown(inbound, incoming, shutdown))
+        };
+        self.task = Some(tokio::spawn(async move { serving.await.map_err(failure) }.in_clock(self.resources.operations.clock().clone())));
         *self.resources.address.lock().expect("gRPC address lock is healthy") = Some(address);
         tracing::info!(%address, "gRPC listener ready");
         context.ready();
