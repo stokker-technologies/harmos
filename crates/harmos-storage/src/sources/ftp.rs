@@ -289,7 +289,7 @@ fn connector(trust: &Trust) -> Result<AsyncRustlsConnector> {
         let certificate = certificate.map_err(|error| refuse(format!("Read FTPS Certificates {}: {error}", path.display())))?;
         roots.add(certificate).map_err(|error| refuse(format!("Trust FTPS Certificate From {}: {error}", path.display())))?;
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|error| refuse(format!("Configure FTPS: {error}")))?

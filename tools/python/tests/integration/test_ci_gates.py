@@ -92,7 +92,8 @@ class ReleaseChecksTests(unittest.TestCase):
         self.assertFalse(self.guard["green"](self.sha, self.pages))
 
     def test_required_contexts(self) -> None:
-        self.rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "security"}]}}]
+        check: dict[str, object] = {"context": "security"}
+        self.rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": [check]}}]
         self.assertFalse(self.guard["green"](self.sha, self.pages))
         self.statuses = [{"id": 1, "context": "security", "state": "success"}]
         self.assertTrue(self.guard["green"](self.sha, self.pages))

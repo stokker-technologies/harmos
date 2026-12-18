@@ -1242,7 +1242,7 @@ async fn reload_certificate_preserves_stream() {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(first.cert.der().clone()).unwrap();
     roots.add(second.cert.der().clone()).unwrap();
-    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_root_certificates(roots)

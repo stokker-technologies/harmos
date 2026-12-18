@@ -17,7 +17,7 @@ use super::requests::SavedSnapshot;
 
 use harmos_protocol::model;
 use harmos_storage::{BackendSnapshot, Identifier, Snapshot, StorageCursor, StorageManager};
-use ring::{digest, hmac};
+use aws_lc_rs::{digest, hmac};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
