@@ -193,29 +193,25 @@ async fn runtime() -> (Arc<Runtime<Model>>, Duration, TempDir) {
         },
     )
     .unwrap();
-    let entries = manager::Manager::new(
-        storage.clone(),
-        manager::PluginManagerSettings {
-            state: Default::default(),
-            namespace: "guest-benchmark".into(),
-            directory: directory.path().join("plugins"),
-            target: if cfg!(target_os = "windows") { "x86_64-pc-windows-msvc" } else { "x86_64-unknown-linux-gnu" }.into(),
-            placement: grpc::PlacementSettings {
-                reconnect_delay: Duration::from_millis(100),
-                stop_grace: Duration::from_secs(10),
-                stream_window: nz(4),
-                interval_window: Duration::from_secs(1),
-                interval_lag: Default::default(),
-            },
-            bundle: Default::default(),
-            entries: nz(16),
-            create_receipts: nz(64),
-            command_capacity: nz(16),
-            retained_cuts: nz(64),
-            watch_capacity: nz(16),
-            response_bytes: nz(1024 * 1024),
+    let entries = manager::Manager::new(manager::PluginManagerSettings {
+        state: Default::default(),
+        namespace: "guest-benchmark".into(),
+        directory: directory.path().join("plugins"),
+        target: if cfg!(target_os = "windows") { "x86_64-pc-windows-msvc" } else { "x86_64-unknown-linux-gnu" }.into(),
+        placement: grpc::PlacementSettings {
+            reconnect_delay: Duration::from_millis(100),
+            stop_grace: Duration::from_secs(10),
+            stream_window: nz(4),
+            interval_window: Duration::from_secs(1),
+            interval_lag: Default::default(),
         },
-    )
+        bundle: Default::default(),
+        entries: nz(16),
+        command_capacity: nz(16),
+        retained_cuts: nz(64),
+        watch_capacity: nz(16),
+        response_bytes: nz(1024 * 1024),
+    })
     .unwrap();
     let runtime = Runtime::<Model>::start_with((), (), |setup| {
         setup.settings().storage(&storage).plugins(entries.clone());

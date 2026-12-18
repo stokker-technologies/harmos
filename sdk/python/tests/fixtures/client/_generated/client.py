@@ -2,7 +2,6 @@
 """Typed Client Resources."""
 
 from collections.abc import AsyncGenerator
-from uuid import uuid4
 
 from google.protobuf.duration_pb2 import Duration
 from google.protobuf.timestamp_pb2 import Timestamp
@@ -60,8 +59,6 @@ from harmos._generated.proto.host.v1.plugins_pb2 import (
     PluginsGetResponse,
     PluginsListRequest,
     PluginsListResponse,
-    PluginsReplaceRequest,
-    PluginsReplaceResponse,
     PluginsRestartRequest,
     PluginsRestartResponse,
     PluginsSetRequest,
@@ -86,7 +83,6 @@ from harmos._generated.proto.model.v1.invocation_pb2 import InstanceState
 from harmos._generated.proto.model.v1.operation_pb2 import DiscoveredOperation
 from harmos._generated.proto.model.v1.page_pb2 import PageRequest
 from harmos._generated.proto.model.v1.position_pb2 import Position, ReadCut
-from harmos._generated.proto.model.v1.receipt_pb2 import Receipt
 from harmos._generated.proto.model.v1.setting_pb2 import SettingValues
 from tests.fixtures.client._generated.proto.host.v1.jobs.progress_pb2 import ProgressWatchRequest, ProgressWatchResponse
 from tests.fixtures.client._generated.proto.host.v1.jobs_pb2 import JobsStartRequest, JobsStartResponse
@@ -294,14 +290,11 @@ class PluginsSettingsResource:
         value: SettingValues,
         expected_revision: bytes,
         *,
-        request_id: str | None = None,
         metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> SettingsSetResponse:
-        request = SettingsSetRequest(
-            name=name, value=value, expected_revision=expected_revision, request_id=request_id if request_id is not None else str(uuid4())
-        )
+        request = SettingsSetRequest(name=name, value=value, expected_revision=expected_revision)
         response = await unary(
             self._channel,
             "/application.host.v1.plugins.Settings/Set",
@@ -721,15 +714,12 @@ class PluginsResource:
         placement: PluginPlacement,
         value: PluginValue,
         *,
-        request_id: str | None = None,
         origin: str | None = None,
         metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
-    ) -> PluginsCreateResponse:
-        request = PluginsCreateRequest(
-            request_id=request_id if request_id is not None else str(uuid4()), name=name, placement=placement, value=value, origin=origin
-        )
+    ) -> PluginEntry:
+        request = PluginsCreateRequest(name=name, placement=placement, value=value, origin=origin)
         response = await unary(
             self._channel,
             "/application.host.v1.Plugins/Create",
@@ -740,7 +730,9 @@ class PluginsResource:
             credentials=credentials,
             action="plugins.create",
         )
-        return response
+        if not response.HasField("entry"):
+            raise ValueError("Read Plugins.Create: Missing Payload")
+        return response.entry
 
     async def set(
         self,
@@ -751,7 +743,7 @@ class PluginsResource:
         metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
-    ) -> PluginsSetResponse:
+    ) -> PluginEntry:
         request = PluginsSetRequest(name=name, value=value, expected_revision=expected_revision)
         response = await unary(
             self._channel,
@@ -763,7 +755,9 @@ class PluginsResource:
             credentials=credentials,
             action="plugins.set",
         )
-        return response
+        if not response.HasField("entry"):
+            raise ValueError("Read Plugins.Set: Missing Payload")
+        return response.entry
 
     async def delete(
         self,
@@ -773,7 +767,7 @@ class PluginsResource:
         metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
-    ) -> Receipt:
+    ) -> PluginsDeleteResponse:
         request = PluginsDeleteRequest(name=name, expected_revision=expected_revision)
         response = await unary(
             self._channel,
@@ -785,9 +779,7 @@ class PluginsResource:
             credentials=credentials,
             action="plugins.delete",
         )
-        if not response.HasField("receipt"):
-            raise ValueError("Read Plugins.Delete: Missing Payload")
-        return response.receipt
+        return response
 
     async def restart(
         self,
@@ -812,35 +804,6 @@ class PluginsResource:
         if not response.HasField("entry"):
             raise ValueError("Read Plugins.Restart: Missing Payload")
         return response.entry
-
-    async def replace(
-        self,
-        name: str,
-        placement: PluginPlacement,
-        expected_revision: bytes,
-        *,
-        request_id: str | None = None,
-        metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> PluginsReplaceResponse:
-        request = PluginsReplaceRequest(
-            name=name,
-            placement=placement,
-            expected_revision=expected_revision,
-            request_id=request_id if request_id is not None else str(uuid4()),
-        )
-        response = await unary(
-            self._channel,
-            "/application.host.v1.Plugins/Replace",
-            request,
-            PluginsReplaceResponse,
-            metadata=metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="plugins.replace",
-        )
-        return response
 
 
 class SchemasResource:

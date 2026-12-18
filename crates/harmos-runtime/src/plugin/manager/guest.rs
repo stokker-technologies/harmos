@@ -29,7 +29,6 @@ use super::{
 };
 use harmos_protocol::host;
 use prost::Message;
-use std::collections::BTreeMap;
 
 // Standard Library Imports
 
@@ -93,8 +92,6 @@ impl Actor {
                     generation: 0,
                     settings: Vec::new(),
                     settings_revision: Vec::new(),
-                    settings_receipts: BTreeMap::new(),
-                    replacements: BTreeMap::new(),
                 },
             );
         }

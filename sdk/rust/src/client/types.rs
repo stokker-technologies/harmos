@@ -20,7 +20,6 @@ pub use crate::wire::host::PluginsCreateResponse;
 pub use crate::wire::host::PluginsDeleteResponse;
 pub use crate::wire::host::PluginsGetResponse;
 pub use crate::wire::host::PluginsListResponse;
-pub use crate::wire::host::PluginsReplaceResponse;
 pub use crate::wire::host::PluginsRestartResponse;
 pub use crate::wire::host::PluginsSetResponse;
 pub use crate::wire::host::PluginsWatchResponse;

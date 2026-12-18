@@ -93,10 +93,8 @@ public sealed class ResourceRoots
     var annotation = await client.Plugins.Annotations.Get("example");
     Assert.Equal("application.host.v1.plugins.Annotations/Get:example", annotation);
     var values = new SettingValues();
-    var generated = await client.Plugins.Settings.Set("example", values, ByteString.Empty);
-    Assert.False(generated.Revision.IsEmpty);
-    var replayed = await client.Plugins.Settings.Set("example", values, ByteString.Empty, requestId: "replay");
-    Assert.Equal("replay", replayed.Revision.ToStringUtf8());
+    var applied = await client.Plugins.Settings.Set("example", values, ByteString.Empty);
+    Assert.Equal("example", applied.Revision.ToStringUtf8());
 
   }
 
@@ -139,7 +137,7 @@ public sealed class ResourceRoots
       }
       if (request is SettingsSetRequest settings)
       {
-        return (TResponse)(object)new SettingsSetResponse { Revision = ByteString.CopyFromUtf8(settings.RequestId) };
+        return (TResponse)(object)new SettingsSetResponse { Revision = ByteString.CopyFromUtf8(settings.Name) };
       }
       if (request is StatusGetRequest)
         return (TResponse)(object)new StatusGetResponse { Status = new() { Identity = new() { ApplicationName = method.FullName.TrimStart('/') + ":selection" } } };

@@ -320,13 +320,12 @@ pub fn entries() -> (StorageManager, Manager, TempDir) {
         },
         bundle: Default::default(),
         entries: NonZeroUsize::new(16).unwrap(),
-        create_receipts: NonZeroUsize::new(64).unwrap(),
         command_capacity: NonZeroUsize::new(16).unwrap(),
         retained_cuts: NonZeroUsize::new(64).unwrap(),
         watch_capacity: NonZeroUsize::new(16).unwrap(),
         response_bytes: NonZeroUsize::new(1024 * 1024).unwrap(),
     };
-    let manager = Manager::new(storage.clone(), settings).unwrap();
+    let manager = Manager::new(settings).unwrap();
     (storage, manager, root)
 }
 

@@ -24,7 +24,7 @@ pub struct SettingsListResponse {
     #[prost(message, optional, tag = "4")]
     pub resolved_at: ::core::option::Option<crate::model::ReadCut>,
 }
-/// Carries the whole replacement value, expected settings revision and replay identity.
+/// Carries the whole replacement value and expected settings revision.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SettingsSetRequest {
@@ -36,11 +36,8 @@ pub struct SettingsSetRequest {
     /// Issued settings revision; conflicts require getting the values again before retrying.
     #[prost(bytes = "vec", tag = "3")]
     pub expected_revision: ::prost::alloc::vec::Vec<u8>,
-    /// Nonempty caller-chosen identity retained with the normalized request for replay.
-    #[prost(string, tag = "4")]
-    pub request_id: ::prost::alloc::string::String,
 }
-/// Returns the complete applied value, new settings revision and mutation receipt.
+/// Returns the complete applied value and new settings revision.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SettingsSetResponse {
@@ -48,8 +45,6 @@ pub struct SettingsSetResponse {
     pub value: ::core::option::Option<crate::model::SettingValues>,
     #[prost(bytes = "vec", tag = "2")]
     pub revision: ::prost::alloc::vec::Vec<u8>,
-    #[prost(message, optional, tag = "3")]
-    pub receipt: ::core::option::Option<crate::model::Receipt>,
 }
 /// Reads only the trusted calling plugin entry's durable state.
 #[allow(clippy::all)]

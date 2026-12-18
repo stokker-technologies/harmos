@@ -27,65 +27,53 @@ namespace Harmos.Clients;
             "ChxoYXJtb3MvaG9zdC92MS9wbHVnaW5zLnByb3RvEg5oYXJtb3MuaG9zdC52",
             "MRofZ29vZ2xlL3Byb3RvYnVmL3RpbWVzdGFtcC5wcm90bxohaGFybW9zL21v",
             "ZGVsL3YxL2Rlc2NyaXB0aW9uLnByb3RvGh1oYXJtb3MvbW9kZWwvdjEvZmFp",
-            "bHVyZS5wcm90bxoaaGFybW9zL21vZGVsL3YxL2ZpbGUucHJvdG8aHmhhcm1v",
-            "cy9tb2RlbC92MS9wb3NpdGlvbi5wcm90bxodaGFybW9zL21vZGVsL3YxL3Jl",
-            "Y2VpcHQucHJvdG8iXQoRUGx1Z2luc0dldFJlcXVlc3QSEgoEbmFtZRgBIAEo",
-            "CVIEbmFtZRItCgJhdBgCIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0",
-            "SABSAmF0iAEBQgUKA19hdCKCAQoSUGx1Z2luc0dldFJlc3BvbnNlEjEKBWVu",
-            "dHJ5GAEgASgLMhsuaGFybW9zLmhvc3QudjEuUGx1Z2luRW50cnlSBWVudHJ5",
-            "EjkKC3Jlc29sdmVkX2F0GAIgASgLMhguaGFybW9zLm1vZGVsLnYxLlJlYWRD",
-            "dXRSCnJlc29sdmVkQXQiSgoSUGx1Z2luc0xpc3RSZXF1ZXN0Ei0KAmF0GAEg",
-            "ASgLMhguaGFybW9zLm1vZGVsLnYxLlJlYWRDdXRIAFICYXSIAQFCBQoDX2F0",
-            "IocBChNQbHVnaW5zTGlzdFJlc3BvbnNlEjUKB2VudHJpZXMYASADKAsyGy5o",
-            "YXJtb3MuaG9zdC52MS5QbHVnaW5FbnRyeVIHZW50cmllcxI5CgtyZXNvbHZl",
-            "ZF9hdBgCIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0UgpyZXNvbHZl",
-            "ZEF0Im0KE1BsdWdpbnNXYXRjaFJlcXVlc3QSFwoEbmFtZRgBIAEoCUgAUgRu",
-            "YW1liAEBEi0KAmF0GAIgASgLMhguaGFybW9zLm1vZGVsLnYxLlJlYWRDdXRI",
-            "AVICYXSIAQFCBwoFX25hbWVCBQoDX2F0IvsBChRQbHVnaW5zV2F0Y2hSZXNw",
-            "b25zZRI5CgtyZXNvbHZlZF9hdBgBIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5S",
-            "ZWFkQ3V0UgpyZXNvbHZlZEF0EjwKCHNuYXBzaG90GAIgASgLMh4uaGFybW9z",
-            "Lmhvc3QudjEuUGx1Z2luU25hcHNob3RIAFIIc25hcHNob3QSNgoGY2hhbmdl",
-            "GAMgASgLMhwuaGFybW9zLmhvc3QudjEuUGx1Z2luQ2hhbmdlSABSBmNoYW5n",
-            "ZRIpCg9yZXN5bmNfcmVxdWlyZWQYBCABKAlIAFIOcmVzeW5jUmVxdWlyZWRC",
-            "BwoFZXZlbnQi4wEKFFBsdWdpbnNDcmVhdGVSZXF1ZXN0Eh0KCnJlcXVlc3Rf",
-            "aWQYASABKAlSCXJlcXVlc3RJZBISCgRuYW1lGAIgASgJUgRuYW1lEj0KCXBs",
+            "bHVyZS5wcm90bxoeaGFybW9zL21vZGVsL3YxL3Bvc2l0aW9uLnByb3RvIl0K",
+            "EVBsdWdpbnNHZXRSZXF1ZXN0EhIKBG5hbWUYASABKAlSBG5hbWUSLQoCYXQY",
+            "AiABKAsyGC5oYXJtb3MubW9kZWwudjEuUmVhZEN1dEgAUgJhdIgBAUIFCgNf",
+            "YXQiggEKElBsdWdpbnNHZXRSZXNwb25zZRIxCgVlbnRyeRgBIAEoCzIbLmhh",
+            "cm1vcy5ob3N0LnYxLlBsdWdpbkVudHJ5UgVlbnRyeRI5CgtyZXNvbHZlZF9h",
+            "dBgCIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0UgpyZXNvbHZlZEF0",
+            "IkoKElBsdWdpbnNMaXN0UmVxdWVzdBItCgJhdBgBIAEoCzIYLmhhcm1vcy5t",
+            "b2RlbC52MS5SZWFkQ3V0SABSAmF0iAEBQgUKA19hdCKHAQoTUGx1Z2luc0xp",
+            "c3RSZXNwb25zZRI1CgdlbnRyaWVzGAEgAygLMhsuaGFybW9zLmhvc3QudjEu",
+            "UGx1Z2luRW50cnlSB2VudHJpZXMSOQoLcmVzb2x2ZWRfYXQYAiABKAsyGC5o",
+            "YXJtb3MubW9kZWwudjEuUmVhZEN1dFIKcmVzb2x2ZWRBdCJtChNQbHVnaW5z",
+            "V2F0Y2hSZXF1ZXN0EhcKBG5hbWUYASABKAlIAFIEbmFtZYgBARItCgJhdBgC",
+            "IAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0SAFSAmF0iAEBQgcKBV9u",
+            "YW1lQgUKA19hdCL7AQoUUGx1Z2luc1dhdGNoUmVzcG9uc2USOQoLcmVzb2x2",
+            "ZWRfYXQYASABKAsyGC5oYXJtb3MubW9kZWwudjEuUmVhZEN1dFIKcmVzb2x2",
+            "ZWRBdBI8CghzbmFwc2hvdBgCIAEoCzIeLmhhcm1vcy5ob3N0LnYxLlBsdWdp",
+            "blNuYXBzaG90SABSCHNuYXBzaG90EjYKBmNoYW5nZRgDIAEoCzIcLmhhcm1v",
+            "cy5ob3N0LnYxLlBsdWdpbkNoYW5nZUgAUgZjaGFuZ2USKQoPcmVzeW5jX3Jl",
+            "cXVpcmVkGAQgASgJSABSDnJlc3luY1JlcXVpcmVkQgcKBWV2ZW50ItYBChRQ",
+            "bHVnaW5zQ3JlYXRlUmVxdWVzdBISCgRuYW1lGAIgASgJUgRuYW1lEj0KCXBs",
             "YWNlbWVudBgDIAEoCzIfLmhhcm1vcy5ob3N0LnYxLlBsdWdpblBsYWNlbWVu",
             "dFIJcGxhY2VtZW50EjEKBXZhbHVlGAQgASgLMhsuaGFybW9zLmhvc3QudjEu",
             "UGx1Z2luVmFsdWVSBXZhbHVlEhsKBm9yaWdpbhgFIAEoCUgAUgZvcmlnaW6I",
-            "AQFCCQoHX29yaWdpbiJ+ChVQbHVnaW5zQ3JlYXRlUmVzcG9uc2USMQoFZW50",
-            "cnkYASABKAsyGy5oYXJtb3MuaG9zdC52MS5QbHVnaW5FbnRyeVIFZW50cnkS",
-            "MgoHcmVjZWlwdBgCIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWNlaXB0Ugdy",
-            "ZWNlaXB0IocBChFQbHVnaW5zU2V0UmVxdWVzdBISCgRuYW1lGAEgASgJUgRu",
-            "YW1lEjEKBXZhbHVlGAIgASgLMhsuaGFybW9zLmhvc3QudjEuUGx1Z2luVmFs",
-            "dWVSBXZhbHVlEisKEWV4cGVjdGVkX3JldmlzaW9uGAMgASgMUhBleHBlY3Rl",
-            "ZFJldmlzaW9uInsKElBsdWdpbnNTZXRSZXNwb25zZRIxCgVlbnRyeRgBIAEo",
-            "CzIbLmhhcm1vcy5ob3N0LnYxLlBsdWdpbkVudHJ5UgVlbnRyeRIyCgdyZWNl",
-            "aXB0GAIgASgLMhguaGFybW9zLm1vZGVsLnYxLlJlY2VpcHRSB3JlY2VpcHQi",
-            "VwoUUGx1Z2luc0RlbGV0ZVJlcXVlc3QSEgoEbmFtZRgBIAEoCVIEbmFtZRIr",
-            "ChFleHBlY3RlZF9yZXZpc2lvbhgCIAEoDFIQZXhwZWN0ZWRSZXZpc2lvbiJL",
-            "ChVQbHVnaW5zRGVsZXRlUmVzcG9uc2USMgoHcmVjZWlwdBgBIAEoCzIYLmhh",
-            "cm1vcy5tb2RlbC52MS5SZWNlaXB0UgdyZWNlaXB0IlgKFVBsdWdpbnNSZXN0",
-            "YXJ0UmVxdWVzdBISCgRuYW1lGAEgASgJUgRuYW1lEisKEWV4cGVjdGVkX3Jl",
-            "dmlzaW9uGAIgASgMUhBleHBlY3RlZFJldmlzaW9uIksKFlBsdWdpbnNSZXN0",
-            "YXJ0UmVzcG9uc2USMQoFZW50cnkYASABKAsyGy5oYXJtb3MuaG9zdC52MS5Q",
-            "bHVnaW5FbnRyeVIFZW50cnkitgEKFVBsdWdpbnNSZXBsYWNlUmVxdWVzdBIS",
-            "CgRuYW1lGAEgASgJUgRuYW1lEj0KCXBsYWNlbWVudBgCIAEoCzIfLmhhcm1v",
-            "cy5ob3N0LnYxLlBsdWdpblBsYWNlbWVudFIJcGxhY2VtZW50EisKEWV4cGVj",
-            "dGVkX3JldmlzaW9uGAMgASgMUhBleHBlY3RlZFJldmlzaW9uEh0KCnJlcXVl",
-            "c3RfaWQYBCABKAlSCXJlcXVlc3RJZCJ/ChZQbHVnaW5zUmVwbGFjZVJlc3Bv",
-            "bnNlEjEKBWVudHJ5GAEgASgLMhsuaGFybW9zLmhvc3QudjEuUGx1Z2luRW50",
-            "cnlSBWVudHJ5EjIKB3JlY2VpcHQYAiABKAsyGC5oYXJtb3MubW9kZWwudjEu",
-            "UmVjZWlwdFIHcmVjZWlwdCInCgtQbHVnaW5WYWx1ZRIYCgdlbmFibGVkGAEg",
-            "ASgIUgdlbmFibGVkIooCChFQbHVnaW5EZXNjcmlwdGlvbhIOCgJpZBgBIAEo",
-            "CVICaWQSGAoHdmVyc2lvbhgCIAEoCVIHdmVyc2lvbhI5CgpzdGFydGVkX2F0",
-            "GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcFIJc3RhcnRlZEF0",
-            "EkEKDGRlY2xhcmF0aW9ucxgEIAEoCzIdLmhhcm1vcy5tb2RlbC52MS5EZWNs",
-            "YXJhdGlvbnNSDGRlY2xhcmF0aW9ucxIaCghyZXZpc2lvbhgFIAEoDVIIcmV2",
-            "aXNpb24SEAoDc2RrGAYgASgJUgNzZGsSHwoLc2RrX3ZlcnNpb24YByABKAlS",
-            "CnNka1ZlcnNpb24iIAoMUGx1Z2luUmVtb3RlEhAKA3VybBgBIAEoCVIDdXJs",
-            "ImEKDVBsdWdpbk1hbmFnZWQSOAoHY29udGVudBgBIAEoCzIeLmhhcm1vcy5t",
-            "b2RlbC52MS5GaWxlUmVmZXJlbmNlUgdjb250ZW50EhYKBnNoYTI1NhgCIAEo",
-            "DFIGc2hhMjU2Ig0KC1BsdWdpbkd1ZXN0IsEBCg9QbHVnaW5QbGFjZW1lbnQS",
+            "AQFCCQoHX29yaWdpbkoECAEQAlIKcmVxdWVzdF9pZCJZChVQbHVnaW5zQ3Jl",
+            "YXRlUmVzcG9uc2USMQoFZW50cnkYASABKAsyGy5oYXJtb3MuaG9zdC52MS5Q",
+            "bHVnaW5FbnRyeVIFZW50cnlKBAgCEANSB3JlY2VpcHQihwEKEVBsdWdpbnNT",
+            "ZXRSZXF1ZXN0EhIKBG5hbWUYASABKAlSBG5hbWUSMQoFdmFsdWUYAiABKAsy",
+            "Gy5oYXJtb3MuaG9zdC52MS5QbHVnaW5WYWx1ZVIFdmFsdWUSKwoRZXhwZWN0",
+            "ZWRfcmV2aXNpb24YAyABKAxSEGV4cGVjdGVkUmV2aXNpb24iVgoSUGx1Z2lu",
+            "c1NldFJlc3BvbnNlEjEKBWVudHJ5GAEgASgLMhsuaGFybW9zLmhvc3QudjEu",
+            "UGx1Z2luRW50cnlSBWVudHJ5SgQIAhADUgdyZWNlaXB0IlcKFFBsdWdpbnNE",
+            "ZWxldGVSZXF1ZXN0EhIKBG5hbWUYASABKAlSBG5hbWUSKwoRZXhwZWN0ZWRf",
+            "cmV2aXNpb24YAiABKAxSEGV4cGVjdGVkUmV2aXNpb24iJgoVUGx1Z2luc0Rl",
+            "bGV0ZVJlc3BvbnNlSgQIARACUgdyZWNlaXB0IlgKFVBsdWdpbnNSZXN0YXJ0",
+            "UmVxdWVzdBISCgRuYW1lGAEgASgJUgRuYW1lEisKEWV4cGVjdGVkX3Jldmlz",
+            "aW9uGAIgASgMUhBleHBlY3RlZFJldmlzaW9uIksKFlBsdWdpbnNSZXN0YXJ0",
+            "UmVzcG9uc2USMQoFZW50cnkYASABKAsyGy5oYXJtb3MuaG9zdC52MS5QbHVn",
+            "aW5FbnRyeVIFZW50cnkiJwoLUGx1Z2luVmFsdWUSGAoHZW5hYmxlZBgBIAEo",
+            "CFIHZW5hYmxlZCKKAgoRUGx1Z2luRGVzY3JpcHRpb24SDgoCaWQYASABKAlS",
+            "AmlkEhgKB3ZlcnNpb24YAiABKAlSB3ZlcnNpb24SOQoKc3RhcnRlZF9hdBgD",
+            "IAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSCXN0YXJ0ZWRBdBJB",
+            "CgxkZWNsYXJhdGlvbnMYBCABKAsyHS5oYXJtb3MubW9kZWwudjEuRGVjbGFy",
+            "YXRpb25zUgxkZWNsYXJhdGlvbnMSGgoIcmV2aXNpb24YBSABKA1SCHJldmlz",
+            "aW9uEhAKA3NkaxgGIAEoCVIDc2RrEh8KC3Nka192ZXJzaW9uGAcgASgJUgpz",
+            "ZGtWZXJzaW9uIiAKDFBsdWdpblJlbW90ZRIQCgN1cmwYASABKAlSA3VybCI2",
+            "Cg1QbHVnaW5NYW5hZ2VkEhYKBnNoYTI1NhgCIAEoDFIGc2hhMjU2SgQIARAC",
+            "Ugdjb250ZW50Ig0KC1BsdWdpbkd1ZXN0IsEBCg9QbHVnaW5QbGFjZW1lbnQS",
             "OQoHbWFuYWdlZBgBIAEoCzIdLmhhcm1vcy5ob3N0LnYxLlBsdWdpbk1hbmFn",
             "ZWRIAFIHbWFuYWdlZBI2CgZyZW1vdGUYAiABKAsyHC5oYXJtb3MuaG9zdC52",
             "MS5QbHVnaW5SZW1vdGVIAFIGcmVtb3RlEjMKBWd1ZXN0GAMgASgLMhsuaGFy",
@@ -115,7 +103,7 @@ namespace Harmos.Clients;
             "VEFURV9TVE9QUElORxAFEhgKFFBMVUdJTl9TVEFURV9PRkZMSU5FEAZiBnBy",
             "b3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
-          new pbr::FileDescriptor[] { global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, global::Harmos.DescriptionReflection.Descriptor, global::Harmos.FailureReflection.Descriptor, global::Harmos.FileReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, global::Harmos.ReceiptReflection.Descriptor, },
+          new pbr::FileDescriptor[] { global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, global::Harmos.DescriptionReflection.Descriptor, global::Harmos.FailureReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Harmos.Clients.PluginState), }, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsGetRequest), global::Harmos.Clients.PluginsGetRequest.Parser, new[]{ "Name", "At" }, new[]{ "At" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsGetResponse), global::Harmos.Clients.PluginsGetResponse.Parser, new[]{ "Entry", "ResolvedAt" }, null, null, null, null),
@@ -123,20 +111,18 @@ namespace Harmos.Clients;
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsListResponse), global::Harmos.Clients.PluginsListResponse.Parser, new[]{ "Entries", "ResolvedAt" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsWatchRequest), global::Harmos.Clients.PluginsWatchRequest.Parser, new[]{ "Name", "At" }, new[]{ "Name", "At" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsWatchResponse), global::Harmos.Clients.PluginsWatchResponse.Parser, new[]{ "ResolvedAt", "Snapshot", "Change", "ResyncRequired" }, new[]{ "Event" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsCreateRequest), global::Harmos.Clients.PluginsCreateRequest.Parser, new[]{ "RequestId", "Name", "Placement", "Value", "Origin" }, new[]{ "Origin" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsCreateResponse), global::Harmos.Clients.PluginsCreateResponse.Parser, new[]{ "Entry", "Receipt" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsCreateRequest), global::Harmos.Clients.PluginsCreateRequest.Parser, new[]{ "Name", "Placement", "Value", "Origin" }, new[]{ "Origin" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsCreateResponse), global::Harmos.Clients.PluginsCreateResponse.Parser, new[]{ "Entry" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsSetRequest), global::Harmos.Clients.PluginsSetRequest.Parser, new[]{ "Name", "Value", "ExpectedRevision" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsSetResponse), global::Harmos.Clients.PluginsSetResponse.Parser, new[]{ "Entry", "Receipt" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsSetResponse), global::Harmos.Clients.PluginsSetResponse.Parser, new[]{ "Entry" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsDeleteRequest), global::Harmos.Clients.PluginsDeleteRequest.Parser, new[]{ "Name", "ExpectedRevision" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsDeleteResponse), global::Harmos.Clients.PluginsDeleteResponse.Parser, new[]{ "Receipt" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsDeleteResponse), global::Harmos.Clients.PluginsDeleteResponse.Parser, null, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsRestartRequest), global::Harmos.Clients.PluginsRestartRequest.Parser, new[]{ "Name", "ExpectedRevision" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsRestartResponse), global::Harmos.Clients.PluginsRestartResponse.Parser, new[]{ "Entry" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsReplaceRequest), global::Harmos.Clients.PluginsReplaceRequest.Parser, new[]{ "Name", "Placement", "ExpectedRevision", "RequestId" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginsReplaceResponse), global::Harmos.Clients.PluginsReplaceResponse.Parser, new[]{ "Entry", "Receipt" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginValue), global::Harmos.Clients.PluginValue.Parser, new[]{ "Enabled" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginDescription), global::Harmos.Clients.PluginDescription.Parser, new[]{ "Id", "Version", "StartedAt", "Declarations", "Revision", "Sdk", "SdkVersion" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginRemote), global::Harmos.Clients.PluginRemote.Parser, new[]{ "Url" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginManaged), global::Harmos.Clients.PluginManaged.Parser, new[]{ "Content", "Sha256" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginManaged), global::Harmos.Clients.PluginManaged.Parser, new[]{ "Sha256" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginGuest), global::Harmos.Clients.PluginGuest.Parser, null, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginPlacement), global::Harmos.Clients.PluginPlacement.Parser, new[]{ "Managed", "Remote", "Guest" }, new[]{ "Kind" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Harmos.Clients.PluginProcess), global::Harmos.Clients.PluginProcess.Parser, new[]{ "Id", "ExecutableDigest", "StartedAt" }, null, null, null, null),
@@ -1786,7 +1772,6 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PluginsCreateRequest(PluginsCreateRequest other) : this() {
-      requestId_ = other.requestId_;
       name_ = other.name_;
       placement_ = other.placement_ != null ? other.placement_.Clone() : null;
       value_ = other.value_ != null ? other.value_.Clone() : null;
@@ -1798,18 +1783,6 @@ namespace Harmos.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PluginsCreateRequest Clone() {
       return new PluginsCreateRequest(this);
-    }
-
-    /// <summary>Field number for the "request_id" field.</summary>
-    public const int RequestIdFieldNumber = 1;
-    private string requestId_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string RequestId {
-      get { return requestId_; }
-      set {
-        requestId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
     }
 
     /// <summary>Field number for the "name" field.</summary>
@@ -1889,7 +1862,6 @@ namespace Harmos.Clients;
       if (ReferenceEquals(other, this)) {
         return true;
       }
-      if (RequestId != other.RequestId) return false;
       if (Name != other.Name) return false;
       if (!object.Equals(Placement, other.Placement)) return false;
       if (!object.Equals(Value, other.Value)) return false;
@@ -1901,7 +1873,6 @@ namespace Harmos.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
-      if (RequestId.Length != 0) hash ^= RequestId.GetHashCode();
       if (Name.Length != 0) hash ^= Name.GetHashCode();
       if (placement_ != null) hash ^= Placement.GetHashCode();
       if (value_ != null) hash ^= Value.GetHashCode();
@@ -1924,10 +1895,6 @@ namespace Harmos.Clients;
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
-      if (RequestId.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(RequestId);
-      }
       if (Name.Length != 0) {
         output.WriteRawTag(18);
         output.WriteString(Name);
@@ -1954,10 +1921,6 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (RequestId.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(RequestId);
-      }
       if (Name.Length != 0) {
         output.WriteRawTag(18);
         output.WriteString(Name);
@@ -1984,9 +1947,6 @@ namespace Harmos.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
-      if (RequestId.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(RequestId);
-      }
       if (Name.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Name);
       }
@@ -2010,9 +1970,6 @@ namespace Harmos.Clients;
     public void MergeFrom(PluginsCreateRequest other) {
       if (other == null) {
         return;
-      }
-      if (other.RequestId.Length != 0) {
-        RequestId = other.RequestId;
       }
       if (other.Name.Length != 0) {
         Name = other.Name;
@@ -2051,10 +2008,6 @@ namespace Harmos.Clients;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
-          case 10: {
-            RequestId = input.ReadString();
-            break;
-          }
           case 18: {
             Name = input.ReadString();
             break;
@@ -2096,10 +2049,6 @@ namespace Harmos.Clients;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
-          case 10: {
-            RequestId = input.ReadString();
-            break;
-          }
           case 18: {
             Name = input.ReadString();
             break;
@@ -2165,7 +2114,6 @@ namespace Harmos.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PluginsCreateResponse(PluginsCreateResponse other) : this() {
       entry_ = other.entry_ != null ? other.entry_.Clone() : null;
-      receipt_ = other.receipt_ != null ? other.receipt_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -2187,18 +2135,6 @@ namespace Harmos.Clients;
       }
     }
 
-    /// <summary>Field number for the "receipt" field.</summary>
-    public const int ReceiptFieldNumber = 2;
-    private global::Harmos.Receipt receipt_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Harmos.Receipt Receipt {
-      get { return receipt_; }
-      set {
-        receipt_ = value;
-      }
-    }
-
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -2215,7 +2151,6 @@ namespace Harmos.Clients;
         return true;
       }
       if (!object.Equals(Entry, other.Entry)) return false;
-      if (!object.Equals(Receipt, other.Receipt)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -2224,7 +2159,6 @@ namespace Harmos.Clients;
     public override int GetHashCode() {
       int hash = 1;
       if (entry_ != null) hash ^= Entry.GetHashCode();
-      if (receipt_ != null) hash ^= Receipt.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -2247,10 +2181,6 @@ namespace Harmos.Clients;
         output.WriteRawTag(10);
         output.WriteMessage(Entry);
       }
-      if (receipt_ != null) {
-        output.WriteRawTag(18);
-        output.WriteMessage(Receipt);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -2265,10 +2195,6 @@ namespace Harmos.Clients;
         output.WriteRawTag(10);
         output.WriteMessage(Entry);
       }
-      if (receipt_ != null) {
-        output.WriteRawTag(18);
-        output.WriteMessage(Receipt);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -2281,9 +2207,6 @@ namespace Harmos.Clients;
       int size = 0;
       if (entry_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Entry);
-      }
-      if (receipt_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Receipt);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -2302,12 +2225,6 @@ namespace Harmos.Clients;
           Entry = new global::Harmos.Clients.PluginEntry();
         }
         Entry.MergeFrom(other.Entry);
-      }
-      if (other.receipt_ != null) {
-        if (receipt_ == null) {
-          Receipt = new global::Harmos.Receipt();
-        }
-        Receipt.MergeFrom(other.Receipt);
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -2335,13 +2252,6 @@ namespace Harmos.Clients;
             input.ReadMessage(Entry);
             break;
           }
-          case 18: {
-            if (receipt_ == null) {
-              Receipt = new global::Harmos.Receipt();
-            }
-            input.ReadMessage(Receipt);
-            break;
-          }
         }
       }
     #endif
@@ -2366,13 +2276,6 @@ namespace Harmos.Clients;
               Entry = new global::Harmos.Clients.PluginEntry();
             }
             input.ReadMessage(Entry);
-            break;
-          }
-          case 18: {
-            if (receipt_ == null) {
-              Receipt = new global::Harmos.Receipt();
-            }
-            input.ReadMessage(Receipt);
             break;
           }
         }
@@ -2699,7 +2602,6 @@ namespace Harmos.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PluginsSetResponse(PluginsSetResponse other) : this() {
       entry_ = other.entry_ != null ? other.entry_.Clone() : null;
-      receipt_ = other.receipt_ != null ? other.receipt_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -2721,18 +2623,6 @@ namespace Harmos.Clients;
       }
     }
 
-    /// <summary>Field number for the "receipt" field.</summary>
-    public const int ReceiptFieldNumber = 2;
-    private global::Harmos.Receipt receipt_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Harmos.Receipt Receipt {
-      get { return receipt_; }
-      set {
-        receipt_ = value;
-      }
-    }
-
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -2749,7 +2639,6 @@ namespace Harmos.Clients;
         return true;
       }
       if (!object.Equals(Entry, other.Entry)) return false;
-      if (!object.Equals(Receipt, other.Receipt)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -2758,7 +2647,6 @@ namespace Harmos.Clients;
     public override int GetHashCode() {
       int hash = 1;
       if (entry_ != null) hash ^= Entry.GetHashCode();
-      if (receipt_ != null) hash ^= Receipt.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -2781,10 +2669,6 @@ namespace Harmos.Clients;
         output.WriteRawTag(10);
         output.WriteMessage(Entry);
       }
-      if (receipt_ != null) {
-        output.WriteRawTag(18);
-        output.WriteMessage(Receipt);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -2799,10 +2683,6 @@ namespace Harmos.Clients;
         output.WriteRawTag(10);
         output.WriteMessage(Entry);
       }
-      if (receipt_ != null) {
-        output.WriteRawTag(18);
-        output.WriteMessage(Receipt);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -2815,9 +2695,6 @@ namespace Harmos.Clients;
       int size = 0;
       if (entry_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Entry);
-      }
-      if (receipt_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Receipt);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -2836,12 +2713,6 @@ namespace Harmos.Clients;
           Entry = new global::Harmos.Clients.PluginEntry();
         }
         Entry.MergeFrom(other.Entry);
-      }
-      if (other.receipt_ != null) {
-        if (receipt_ == null) {
-          Receipt = new global::Harmos.Receipt();
-        }
-        Receipt.MergeFrom(other.Receipt);
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -2869,13 +2740,6 @@ namespace Harmos.Clients;
             input.ReadMessage(Entry);
             break;
           }
-          case 18: {
-            if (receipt_ == null) {
-              Receipt = new global::Harmos.Receipt();
-            }
-            input.ReadMessage(Receipt);
-            break;
-          }
         }
       }
     #endif
@@ -2900,13 +2764,6 @@ namespace Harmos.Clients;
               Entry = new global::Harmos.Clients.PluginEntry();
             }
             input.ReadMessage(Entry);
-            break;
-          }
-          case 18: {
-            if (receipt_ == null) {
-              Receipt = new global::Harmos.Receipt();
-            }
-            input.ReadMessage(Receipt);
             break;
           }
         }
@@ -3186,7 +3043,6 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PluginsDeleteResponse(PluginsDeleteResponse other) : this() {
-      receipt_ = other.receipt_ != null ? other.receipt_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -3194,18 +3050,6 @@ namespace Harmos.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PluginsDeleteResponse Clone() {
       return new PluginsDeleteResponse(this);
-    }
-
-    /// <summary>Field number for the "receipt" field.</summary>
-    public const int ReceiptFieldNumber = 1;
-    private global::Harmos.Receipt receipt_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Harmos.Receipt Receipt {
-      get { return receipt_; }
-      set {
-        receipt_ = value;
-      }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3223,7 +3067,6 @@ namespace Harmos.Clients;
       if (ReferenceEquals(other, this)) {
         return true;
       }
-      if (!object.Equals(Receipt, other.Receipt)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -3231,7 +3074,6 @@ namespace Harmos.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
-      if (receipt_ != null) hash ^= Receipt.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -3250,10 +3092,6 @@ namespace Harmos.Clients;
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
-      if (receipt_ != null) {
-        output.WriteRawTag(10);
-        output.WriteMessage(Receipt);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -3264,10 +3102,6 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (receipt_ != null) {
-        output.WriteRawTag(10);
-        output.WriteMessage(Receipt);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -3278,9 +3112,6 @@ namespace Harmos.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
-      if (receipt_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Receipt);
-      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -3292,12 +3123,6 @@ namespace Harmos.Clients;
     public void MergeFrom(PluginsDeleteResponse other) {
       if (other == null) {
         return;
-      }
-      if (other.receipt_ != null) {
-        if (receipt_ == null) {
-          Receipt = new global::Harmos.Receipt();
-        }
-        Receipt.MergeFrom(other.Receipt);
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -3318,13 +3143,6 @@ namespace Harmos.Clients;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
-          case 10: {
-            if (receipt_ == null) {
-              Receipt = new global::Harmos.Receipt();
-            }
-            input.ReadMessage(Receipt);
-            break;
-          }
         }
       }
     #endif
@@ -3344,13 +3162,6 @@ namespace Harmos.Clients;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
-          case 10: {
-            if (receipt_ == null) {
-              Receipt = new global::Harmos.Receipt();
-            }
-            input.ReadMessage(Receipt);
-            break;
-          }
         }
       }
     }
@@ -3801,577 +3612,6 @@ namespace Harmos.Clients;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class PluginsReplaceRequest : pb::IMessage<PluginsReplaceRequest>
-  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      , pb::IBufferMessage
-  #endif
-  {
-    private static readonly pb::MessageParser<PluginsReplaceRequest> _parser = new pb::MessageParser<PluginsReplaceRequest>(() => new PluginsReplaceRequest());
-    private pb::UnknownFieldSet _unknownFields;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pb::MessageParser<PluginsReplaceRequest> Parser { get { return _parser; } }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pbr::MessageDescriptor Descriptor {
-      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[14]; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    pbr::MessageDescriptor pb::IMessage.Descriptor {
-      get { return Descriptor; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public PluginsReplaceRequest() {
-      OnConstruction();
-    }
-
-    partial void OnConstruction();
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public PluginsReplaceRequest(PluginsReplaceRequest other) : this() {
-      name_ = other.name_;
-      placement_ = other.placement_ != null ? other.placement_.Clone() : null;
-      expectedRevision_ = other.expectedRevision_;
-      requestId_ = other.requestId_;
-      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public PluginsReplaceRequest Clone() {
-      return new PluginsReplaceRequest(this);
-    }
-
-    /// <summary>Field number for the "name" field.</summary>
-    public const int NameFieldNumber = 1;
-    private string name_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string Name {
-      get { return name_; }
-      set {
-        name_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    /// <summary>Field number for the "placement" field.</summary>
-    public const int PlacementFieldNumber = 2;
-    private global::Harmos.Clients.PluginPlacement placement_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Harmos.Clients.PluginPlacement Placement {
-      get { return placement_; }
-      set {
-        placement_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "expected_revision" field.</summary>
-    public const int ExpectedRevisionFieldNumber = 3;
-    private pb::ByteString expectedRevision_ = pb::ByteString.Empty;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pb::ByteString ExpectedRevision {
-      get { return expectedRevision_; }
-      set {
-        expectedRevision_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    /// <summary>Field number for the "request_id" field.</summary>
-    public const int RequestIdFieldNumber = 4;
-    private string requestId_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string RequestId {
-      get { return requestId_; }
-      set {
-        requestId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override bool Equals(object other) {
-      return Equals(other as PluginsReplaceRequest);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Equals(PluginsReplaceRequest other) {
-      if (ReferenceEquals(other, null)) {
-        return false;
-      }
-      if (ReferenceEquals(other, this)) {
-        return true;
-      }
-      if (Name != other.Name) return false;
-      if (!object.Equals(Placement, other.Placement)) return false;
-      if (ExpectedRevision != other.ExpectedRevision) return false;
-      if (RequestId != other.RequestId) return false;
-      return Equals(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override int GetHashCode() {
-      int hash = 1;
-      if (Name.Length != 0) hash ^= Name.GetHashCode();
-      if (placement_ != null) hash ^= Placement.GetHashCode();
-      if (ExpectedRevision.Length != 0) hash ^= ExpectedRevision.GetHashCode();
-      if (RequestId.Length != 0) hash ^= RequestId.GetHashCode();
-      if (_unknownFields != null) {
-        hash ^= _unknownFields.GetHashCode();
-      }
-      return hash;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override string ToString() {
-      return pb::JsonFormatter.ToDiagnosticString(this);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void WriteTo(pb::CodedOutputStream output) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      output.WriteRawMessage(this);
-    #else
-      if (Name.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(Name);
-      }
-      if (placement_ != null) {
-        output.WriteRawTag(18);
-        output.WriteMessage(Placement);
-      }
-      if (ExpectedRevision.Length != 0) {
-        output.WriteRawTag(26);
-        output.WriteBytes(ExpectedRevision);
-      }
-      if (RequestId.Length != 0) {
-        output.WriteRawTag(34);
-        output.WriteString(RequestId);
-      }
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(output);
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (Name.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(Name);
-      }
-      if (placement_ != null) {
-        output.WriteRawTag(18);
-        output.WriteMessage(Placement);
-      }
-      if (ExpectedRevision.Length != 0) {
-        output.WriteRawTag(26);
-        output.WriteBytes(ExpectedRevision);
-      }
-      if (RequestId.Length != 0) {
-        output.WriteRawTag(34);
-        output.WriteString(RequestId);
-      }
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(ref output);
-      }
-    }
-    #endif
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public int CalculateSize() {
-      int size = 0;
-      if (Name.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(Name);
-      }
-      if (placement_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Placement);
-      }
-      if (ExpectedRevision.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeBytesSize(ExpectedRevision);
-      }
-      if (RequestId.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(RequestId);
-      }
-      if (_unknownFields != null) {
-        size += _unknownFields.CalculateSize();
-      }
-      return size;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(PluginsReplaceRequest other) {
-      if (other == null) {
-        return;
-      }
-      if (other.Name.Length != 0) {
-        Name = other.Name;
-      }
-      if (other.placement_ != null) {
-        if (placement_ == null) {
-          Placement = new global::Harmos.Clients.PluginPlacement();
-        }
-        Placement.MergeFrom(other.Placement);
-      }
-      if (other.ExpectedRevision.Length != 0) {
-        ExpectedRevision = other.ExpectedRevision;
-      }
-      if (other.RequestId.Length != 0) {
-        RequestId = other.RequestId;
-      }
-      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(pb::CodedInputStream input) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      input.ReadRawMessage(this);
-    #else
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
-            break;
-          case 10: {
-            Name = input.ReadString();
-            break;
-          }
-          case 18: {
-            if (placement_ == null) {
-              Placement = new global::Harmos.Clients.PluginPlacement();
-            }
-            input.ReadMessage(Placement);
-            break;
-          }
-          case 26: {
-            ExpectedRevision = input.ReadBytes();
-            break;
-          }
-          case 34: {
-            RequestId = input.ReadString();
-            break;
-          }
-        }
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
-            break;
-          case 10: {
-            Name = input.ReadString();
-            break;
-          }
-          case 18: {
-            if (placement_ == null) {
-              Placement = new global::Harmos.Clients.PluginPlacement();
-            }
-            input.ReadMessage(Placement);
-            break;
-          }
-          case 26: {
-            ExpectedRevision = input.ReadBytes();
-            break;
-          }
-          case 34: {
-            RequestId = input.ReadString();
-            break;
-          }
-        }
-      }
-    }
-    #endif
-
-  }
-
-  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class PluginsReplaceResponse : pb::IMessage<PluginsReplaceResponse>
-  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      , pb::IBufferMessage
-  #endif
-  {
-    private static readonly pb::MessageParser<PluginsReplaceResponse> _parser = new pb::MessageParser<PluginsReplaceResponse>(() => new PluginsReplaceResponse());
-    private pb::UnknownFieldSet _unknownFields;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pb::MessageParser<PluginsReplaceResponse> Parser { get { return _parser; } }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pbr::MessageDescriptor Descriptor {
-      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[15]; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    pbr::MessageDescriptor pb::IMessage.Descriptor {
-      get { return Descriptor; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public PluginsReplaceResponse() {
-      OnConstruction();
-    }
-
-    partial void OnConstruction();
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public PluginsReplaceResponse(PluginsReplaceResponse other) : this() {
-      entry_ = other.entry_ != null ? other.entry_.Clone() : null;
-      receipt_ = other.receipt_ != null ? other.receipt_.Clone() : null;
-      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public PluginsReplaceResponse Clone() {
-      return new PluginsReplaceResponse(this);
-    }
-
-    /// <summary>Field number for the "entry" field.</summary>
-    public const int EntryFieldNumber = 1;
-    private global::Harmos.Clients.PluginEntry entry_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Harmos.Clients.PluginEntry Entry {
-      get { return entry_; }
-      set {
-        entry_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "receipt" field.</summary>
-    public const int ReceiptFieldNumber = 2;
-    private global::Harmos.Receipt receipt_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Harmos.Receipt Receipt {
-      get { return receipt_; }
-      set {
-        receipt_ = value;
-      }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override bool Equals(object other) {
-      return Equals(other as PluginsReplaceResponse);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Equals(PluginsReplaceResponse other) {
-      if (ReferenceEquals(other, null)) {
-        return false;
-      }
-      if (ReferenceEquals(other, this)) {
-        return true;
-      }
-      if (!object.Equals(Entry, other.Entry)) return false;
-      if (!object.Equals(Receipt, other.Receipt)) return false;
-      return Equals(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override int GetHashCode() {
-      int hash = 1;
-      if (entry_ != null) hash ^= Entry.GetHashCode();
-      if (receipt_ != null) hash ^= Receipt.GetHashCode();
-      if (_unknownFields != null) {
-        hash ^= _unknownFields.GetHashCode();
-      }
-      return hash;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override string ToString() {
-      return pb::JsonFormatter.ToDiagnosticString(this);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void WriteTo(pb::CodedOutputStream output) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      output.WriteRawMessage(this);
-    #else
-      if (entry_ != null) {
-        output.WriteRawTag(10);
-        output.WriteMessage(Entry);
-      }
-      if (receipt_ != null) {
-        output.WriteRawTag(18);
-        output.WriteMessage(Receipt);
-      }
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(output);
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (entry_ != null) {
-        output.WriteRawTag(10);
-        output.WriteMessage(Entry);
-      }
-      if (receipt_ != null) {
-        output.WriteRawTag(18);
-        output.WriteMessage(Receipt);
-      }
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(ref output);
-      }
-    }
-    #endif
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public int CalculateSize() {
-      int size = 0;
-      if (entry_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Entry);
-      }
-      if (receipt_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Receipt);
-      }
-      if (_unknownFields != null) {
-        size += _unknownFields.CalculateSize();
-      }
-      return size;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(PluginsReplaceResponse other) {
-      if (other == null) {
-        return;
-      }
-      if (other.entry_ != null) {
-        if (entry_ == null) {
-          Entry = new global::Harmos.Clients.PluginEntry();
-        }
-        Entry.MergeFrom(other.Entry);
-      }
-      if (other.receipt_ != null) {
-        if (receipt_ == null) {
-          Receipt = new global::Harmos.Receipt();
-        }
-        Receipt.MergeFrom(other.Receipt);
-      }
-      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(pb::CodedInputStream input) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      input.ReadRawMessage(this);
-    #else
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
-            break;
-          case 10: {
-            if (entry_ == null) {
-              Entry = new global::Harmos.Clients.PluginEntry();
-            }
-            input.ReadMessage(Entry);
-            break;
-          }
-          case 18: {
-            if (receipt_ == null) {
-              Receipt = new global::Harmos.Receipt();
-            }
-            input.ReadMessage(Receipt);
-            break;
-          }
-        }
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
-            break;
-          case 10: {
-            if (entry_ == null) {
-              Entry = new global::Harmos.Clients.PluginEntry();
-            }
-            input.ReadMessage(Entry);
-            break;
-          }
-          case 18: {
-            if (receipt_ == null) {
-              Receipt = new global::Harmos.Receipt();
-            }
-            input.ReadMessage(Receipt);
-            break;
-          }
-        }
-      }
-    }
-    #endif
-
-  }
-
-  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class PluginValue : pb::IMessage<PluginValue>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
@@ -4386,7 +3626,7 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[16]; }
+      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[14]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4584,7 +3824,7 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[17]; }
+      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[15]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -5022,7 +4262,7 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[18]; }
+      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[16]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -5220,7 +4460,7 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[19]; }
+      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[17]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -5240,7 +4480,6 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PluginManaged(PluginManaged other) : this() {
-      content_ = other.content_ != null ? other.content_.Clone() : null;
       sha256_ = other.sha256_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
@@ -5249,18 +4488,6 @@ namespace Harmos.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PluginManaged Clone() {
       return new PluginManaged(this);
-    }
-
-    /// <summary>Field number for the "content" field.</summary>
-    public const int ContentFieldNumber = 1;
-    private global::Harmos.FileReference content_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Harmos.FileReference Content {
-      get { return content_; }
-      set {
-        content_ = value;
-      }
     }
 
     /// <summary>Field number for the "sha256" field.</summary>
@@ -5290,7 +4517,6 @@ namespace Harmos.Clients;
       if (ReferenceEquals(other, this)) {
         return true;
       }
-      if (!object.Equals(Content, other.Content)) return false;
       if (Sha256 != other.Sha256) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -5299,7 +4525,6 @@ namespace Harmos.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
-      if (content_ != null) hash ^= Content.GetHashCode();
       if (Sha256.Length != 0) hash ^= Sha256.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -5319,10 +4544,6 @@ namespace Harmos.Clients;
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
-      if (content_ != null) {
-        output.WriteRawTag(10);
-        output.WriteMessage(Content);
-      }
       if (Sha256.Length != 0) {
         output.WriteRawTag(18);
         output.WriteBytes(Sha256);
@@ -5337,10 +4558,6 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (content_ != null) {
-        output.WriteRawTag(10);
-        output.WriteMessage(Content);
-      }
       if (Sha256.Length != 0) {
         output.WriteRawTag(18);
         output.WriteBytes(Sha256);
@@ -5355,9 +4572,6 @@ namespace Harmos.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
-      if (content_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Content);
-      }
       if (Sha256.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeBytesSize(Sha256);
       }
@@ -5372,12 +4586,6 @@ namespace Harmos.Clients;
     public void MergeFrom(PluginManaged other) {
       if (other == null) {
         return;
-      }
-      if (other.content_ != null) {
-        if (content_ == null) {
-          Content = new global::Harmos.FileReference();
-        }
-        Content.MergeFrom(other.Content);
       }
       if (other.Sha256.Length != 0) {
         Sha256 = other.Sha256;
@@ -5401,13 +4609,6 @@ namespace Harmos.Clients;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
-          case 10: {
-            if (content_ == null) {
-              Content = new global::Harmos.FileReference();
-            }
-            input.ReadMessage(Content);
-            break;
-          }
           case 18: {
             Sha256 = input.ReadBytes();
             break;
@@ -5431,13 +4632,6 @@ namespace Harmos.Clients;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
-          case 10: {
-            if (content_ == null) {
-              Content = new global::Harmos.FileReference();
-            }
-            input.ReadMessage(Content);
-            break;
-          }
           case 18: {
             Sha256 = input.ReadBytes();
             break;
@@ -5464,7 +4658,7 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[20]; }
+      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[18]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -5625,7 +4819,7 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[21]; }
+      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[19]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -5972,7 +5166,7 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[22]; }
+      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[20]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -6253,7 +5447,7 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[23]; }
+      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[21]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -6866,7 +6060,7 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[24]; }
+      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[22]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -7053,7 +6247,7 @@ namespace Harmos.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[25]; }
+      get { return global::Harmos.Clients.PluginsReflection.Descriptor.MessageTypes[23]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]

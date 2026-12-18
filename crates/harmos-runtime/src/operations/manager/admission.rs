@@ -53,12 +53,6 @@ impl Manager {
     }
 
     pub(in crate::operations) fn reserve(&self, entries: &[Arc<Entry>]) -> Result<()> {
-        self.reserve_inner(entries, None, true).map(|_| ())
-    }
-    pub(in crate::operations) fn reserve_inner(
-        &self, entries: &[Arc<Entry>], replacing: Option<&str>, apply: bool,
-    ) -> Result<Vec<Arc<Entry>>> {
-        let mut replaced = Vec::new();
         let mut identities = std::collections::BTreeSet::new();
         for entry in entries {
             if !identities.insert((entry.id(), entry.owner.as_str())) {
@@ -88,7 +82,7 @@ impl Manager {
             let retired = state.retired();
             for entry in entries {
                 if let Some(previous) = state.entries.get(entry.id()).and_then(|providers| {
-                    providers.values().filter(|previous| replacing.is_none_or(|owner| !previous.managed_by(owner))).find(|previous| {
+                    providers.values().find(|previous| {
                         (entry.binding.is::<crate::plugin::grpc::invoke::Binding>()
                             || previous.binding.is::<crate::plugin::grpc::invoke::Binding>())
                             && !(file_service(entry) && file_service(previous) && entry.owner != previous.owner)
@@ -100,13 +94,7 @@ impl Manager {
                     });
                 }
             }
-            for caller in state
-                .entries
-                .values()
-                .flat_map(|providers| providers.values())
-                .filter(|entry| replacing.is_none_or(|owner| !entry.managed_by(owner)))
-                .chain(entries)
-            {
+            for caller in state.entries.values().flat_map(|providers| providers.values()).chain(entries) {
                 let Some(binding) = caller.binding.downcast_ref::<crate::plugin::grpc::invoke::Binding>() else {
                     continue;
                 };
@@ -172,7 +160,7 @@ impl Manager {
             let result = if state.closing || !self.instances.is_accepting() {
                 Err(Error::Closing { domain: "operations" })
             } else if let Some(entry) = entries.iter().find(|entry| {
-                (Some(entry.owner.as_str()) != replacing && state.owned(entry.id(), entry.owner.as_str()).is_some())
+                state.owned(entry.id(), entry.owner.as_str()).is_some()
                     || self.resident.contains(&format!("{}.{}", entry.owner, entry.id()))
             }) {
                 Err(Error::AlreadyRegistered {
@@ -203,25 +191,10 @@ impl Manager {
                             return Err(Error::AlreadyRegistered { domain: "gRPC method", name: path });
                         }
                     }
-                    if apply {
-                        state.grpc.extend(staged);
-                    }
+                    state.grpc.extend(staged);
                     Ok(())
                 });
-                if gate.is_ok() && apply {
-                    if let Some(owner) = replacing {
-                        let ids = state
-                            .entries
-                            .iter()
-                            .filter(|(_, providers)| providers.get(owner).is_some_and(|entry| entry.managed_by(owner)))
-                            .map(|(id, _)| id.clone())
-                            .collect::<Vec<_>>();
-                        for id in ids {
-                            if let Some(entry) = state.remove_owned(&id, owner) {
-                                replaced.push(entry);
-                            }
-                        }
-                    }
+                if gate.is_ok() {
                     for entry in entries {
                         state.entries.entry(entry.id().to_owned()).or_default().insert(entry.owner.to_string(), Arc::clone(entry));
                     }
@@ -232,7 +205,7 @@ impl Manager {
         };
         // Resource owners removed by opportunistic retirement never drop under a registry guard.
         drop(retired);
-        result.map(|()| replaced)
+        result
     }
 }
 

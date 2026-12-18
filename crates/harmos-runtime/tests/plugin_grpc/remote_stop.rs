@@ -22,7 +22,7 @@ use super::manager::support::{Backends, Host};
 use super::support::Remote;
 use super::{manager, support};
 use harmos_protocol::{
-    host::{PluginState, PluginValue, PluginsDeleteRequest, PluginsReplaceRequest, PluginsSetRequest, PluginsWatchRequest},
+    host::{PluginState, PluginValue, PluginsDeleteRequest, PluginsSetRequest, PluginsWatchRequest},
     plugin::{InstanceGetRequest, InstanceStopRequest, instance_client::InstanceClient},
 };
 use harmos_runtime::plugin::grpc::{Launches, Placement};
@@ -41,17 +41,6 @@ async fn unmanaged_removal_and_disable_preserve_the_server_for_registration() {
     host.client.create(request).await.unwrap();
     let ready = manager::support::state(&mut watch, "remote", PluginState::Ready, 1).await;
     let first = host.manager.activation("remote").await.unwrap();
-
-    // Registry Replacement Still Requires a Managed Entry and Leaves This Activation Alone.
-    let request = PluginsReplaceRequest {
-        name: ready.name.clone(),
-        placement: manager::support::remote("remote", &remote.address).placement,
-        expected_revision: ready.revision.clone(),
-        request_id: "replace-remote".into(),
-    };
-    assert!(host.client.replace(request).await.is_err());
-    assert!(first.is_connected());
-    assert_eq!(remote.stops(), 0);
 
     // Disable Without Sending Stop, Then Admit the Same Endpoint Again.
     let request = PluginsSetRequest {
@@ -86,9 +75,7 @@ async fn unmanaged_removal_and_disable_preserve_the_server_for_registration() {
     assert!(host.manager.activation("remote").await.is_err());
     assert_eq!(remote.stops(), 0);
     assert_eq!(remote.get().await.id, "fixture");
-    let mut request = manager::support::remote("remote", &remote.address);
-    request.request_id = "remote-again".into();
-    host.client.create(request).await.unwrap();
+    host.client.create(manager::support::remote("remote", &remote.address)).await.unwrap();
     manager::support::state(&mut watch, "remote", PluginState::Ready, 1).await;
     assert!(host.manager.activation("remote").await.unwrap().is_connected());
     drop(watch);
@@ -164,9 +151,7 @@ async fn credentialed_external_run_survives_removal_and_registers_again() {
     assert_eq!(description.started_at, activation.description.started_at);
 
     // The Same Run Entry Survives Another Registration and Host Shutdown.
-    let mut request = manager::support::remote("placement", &address);
-    request.request_id = "placement-again".into();
-    host.client.create(request).await.unwrap();
+    host.client.create(manager::support::remote("placement", &address)).await.unwrap();
     manager::support::state(&mut watch, "placement", PluginState::Ready, 1).await;
     drop(watch);
     host.close().await;

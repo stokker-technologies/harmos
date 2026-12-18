@@ -16,7 +16,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::BTreeMap;
 
 // Third Party Imports
 use prost::Message;
@@ -95,7 +94,7 @@ fn catalog() -> model::Declarations {
 /* === Tests === */
 
 #[tokio::test]
-async fn settings_replay_and_delete_with_their_entry() {
+async fn settings_apply_and_delete_with_their_entry() {
     // Observe Each Entry's Reported Declarations.
     let root = tempfile::tempdir().unwrap();
     let backends = Backends::new();
@@ -114,7 +113,7 @@ async fn settings_replay_and_delete_with_their_entry() {
     assert_eq!(defaults.values["enabled"].value, Some(Value::Flag(false)));
     assert_eq!(defaults.values["limit"].value, Some(Value::Integer(7)));
 
-    // Replace One Complete Value And Replay Its Original Mutation.
+    // Replace One Complete Value; a Stale Revision Refuses.
     let mut changed = defaults.clone();
     changed.values.get_mut("enabled").unwrap().value = Some(Value::Flag(true));
     changed.values.get_mut("limit").unwrap().value = Some(Value::Integer(11));
@@ -122,22 +121,10 @@ async fn settings_replay_and_delete_with_their_entry() {
         name: "first".into(),
         value: Some(changed.clone()),
         expected_revision: initial.revision.clone(),
-        request_id: "update".into(),
     };
     let applied = settings.set(request.clone()).await.unwrap().into_inner();
-    assert!(applied.receipt.as_ref().unwrap().completed);
     assert_ne!(applied.revision, initial.revision);
-    let mut reordered = request.clone();
-    let values = reordered.value.as_mut().unwrap();
-    let entries = values.values.drain().collect::<BTreeMap<_, _>>();
-    values.values.extend(entries.into_iter().rev());
-    assert_eq!(settings.set(reordered).await.unwrap().into_inner(), applied);
-    let mut conflicting = request.clone();
-    conflicting.value.as_mut().unwrap().values.get_mut("limit").unwrap().value = Some(Value::Integer(13));
-    assert!(settings.set(conflicting).await.is_err());
-    let mut stale = request.clone();
-    stale.request_id = "stale".into();
-    assert!(settings.set(stale).await.is_err());
+    assert!(settings.set(request.clone()).await.is_err());
     for (name, value) in [
         (
             "limit",
@@ -152,7 +139,6 @@ async fn settings_replay_and_delete_with_their_entry() {
         ("unknown", Some(model::SettingValue { value: Some(Value::Integer(1)) })),
     ] {
         let mut invalid = request.clone();
-        invalid.request_id = format!("invalid-{name}-{}", value.is_some());
         invalid.expected_revision = applied.revision.clone();
         let values = &mut invalid.value.as_mut().unwrap().values;
         if let Some(value) = value {
@@ -184,8 +170,7 @@ async fn settings_replay_and_delete_with_their_entry() {
         .into_inner();
     assert_eq!(retained.value, Some(defaults.clone()));
 
-    // Replay The Original Mutation And Keep The Applied Values.
-    assert_eq!(settings.set(request).await.unwrap().into_inner(), applied);
+    // The Applied Values Stay Current.
     let current = settings.list(plugins::SettingsListRequest { name: Some("first".into()), at: None }).await.unwrap().into_inner();
     assert_eq!(current.value, Some(changed));
     let mut watch = host.client.watch(host::PluginsWatchRequest::default()).await.unwrap().into_inner();
@@ -215,9 +200,7 @@ async fn settings_replay_and_delete_with_their_entry() {
             .await
             .is_err()
     );
-    let mut reinstall = support::remote("first", &remote.address);
-    reinstall.request_id = "reinstall".into();
-    host.client.create(reinstall).await.unwrap();
+    host.client.create(support::remote("first", &remote.address)).await.unwrap();
     support::state(&mut watch, "first", host::PluginState::Ready, 1).await;
     assert_eq!(
         settings.list(plugins::SettingsListRequest { name: Some("first".into()), at: None }).await.unwrap().into_inner().value,
@@ -432,7 +415,6 @@ async fn settings_facade_dispatches_native_list_and_set() {
             name: "native".into(),
             value: Some(value),
             expected_revision: initial.revision,
-            request_id: "native-settings".into(),
         })
         .await
         .unwrap();

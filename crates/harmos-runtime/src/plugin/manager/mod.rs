@@ -17,7 +17,6 @@ mod content;
 #[cfg(feature = "plugin-guest")]
 mod guest;
 mod persistence;
-mod replacement;
 pub(crate) mod settings;
 
 /* === Re-Exports === */
@@ -41,8 +40,6 @@ use harmos_protocol::host::PluginsGetRequest;
 use harmos_protocol::host::PluginsGetResponse;
 use harmos_protocol::host::PluginsListRequest;
 use harmos_protocol::host::PluginsListResponse;
-use harmos_protocol::host::PluginsReplaceRequest;
-use harmos_protocol::host::PluginsReplaceResponse;
 use harmos_protocol::host::PluginsRestartRequest;
 use harmos_protocol::host::PluginsRestartResponse;
 use harmos_protocol::host::PluginsSetRequest;
@@ -64,7 +61,6 @@ use crate::operations::Lane;
 use crate::plugin::grpc;
 use crate::runtime::Builder;
 use crate::state::plugin::Persistence;
-use crate::storage::StorageManager;
 use crate::{Application, Runtime};
 use harmos_operations::plugins::{Access, Pending};
 use harmos_protocol::host;
@@ -84,7 +80,6 @@ pub struct Manager {
 }
 
 struct Inner {
-    storage: StorageManager,
     settings: PluginManagerSettings,
     commands: OnceLock<Commands>,
     states: OnceLock<Arc<dyn Persistence>>,
@@ -147,11 +142,10 @@ impl Manager {
         };
         self.call(move |reply| actor::Command::Install(Box::new(install), unpacked, reply)).await
     }
-    pub fn new(storage: StorageManager, settings: PluginManagerSettings) -> Result<Self, Error> {
+    pub fn new(settings: PluginManagerSettings) -> Result<Self, Error> {
         settings.validate()?;
         Ok(Self {
             inner: Arc::new(Inner {
-                storage,
                 settings,
                 commands: OnceLock::new(),
                 states: OnceLock::new(),
@@ -181,45 +175,13 @@ impl Manager {
                 runtime.attach_grpc_entry(name, placement, settings, values, cancelled, manager).await
             })
         });
-        let host = Arc::downgrade(runtime);
-        let placement_settings = self.inner.settings.placement.clone();
-        let stage: actor::Stage = Arc::new(move |name, placement, values| {
-            let host = host.clone();
-            let settings = placement_settings.clone();
-            Box::pin(async move {
-                let runtime = host.upgrade().ok_or(grpc::Error::Disconnected)?;
-                runtime.prepare_grpc_entry(name, placement, settings, values).await
-            })
-        });
-        let host = Arc::downgrade(runtime);
-        let placement_settings = self.inner.settings.placement.clone();
-        let activation_clock = runtime.operations.clock().clone();
-        let activate: actor::Activate = Arc::new(move |mut prepared| {
-            let host = host.clone();
-            let settings = placement_settings.clone();
-            let clock = activation_clock.clone();
-            Box::pin(async move {
-                let Some(runtime) = host.upgrade() else {
-                    prepared.stop(&clock, &settings).await?;
-                    return Err(grpc::Error::Disconnected);
-                };
-                runtime.activate_grpc_entry(prepared, settings).await
-            })
-        });
         let states: Arc<dyn Persistence> = Arc::new(runtime.state.clone());
         self.inner
             .states
             .set(states.clone())
             .map_err(|_| Error::new("already_started", "Start Plugin State", "start the manager only once"))?;
-        let actor = actor::Actor::open(
-            self.inner.storage.engine(),
-            self.inner.settings.clone(),
-            states,
-            actor::Lifecycle { attach, stage, activate },
-            (sender.clone(), reading),
-            runtime.stop_participant(),
-        )
-        .await?;
+        let actor =
+            actor::Actor::open(self.inner.settings.clone(), states, attach, (sender.clone(), reading), runtime.stop_participant()).await?;
         #[cfg(feature = "plugin-guest")]
         let actor = {
             let mut actor = actor;
@@ -331,9 +293,6 @@ impl Management for Manager {
         })
     }
 
-    fn replace(&self, request: PluginsReplaceRequest) -> Pending<'_, PluginsReplaceResponse> {
-        Box::pin(self.call(move |reply| actor::Command::Replace(request, reply)))
-    }
     fn settings_list(&self, request: host::plugins::SettingsListRequest) -> Pending<'_, host::plugins::SettingsListResponse> {
         Box::pin(self.call(move |reply| actor::Command::SettingsList(request, reply)))
     }
@@ -406,7 +365,6 @@ mod tests {
             },
             bundle: Default::default(),
             entries: capacity,
-            create_receipts: capacity,
             command_capacity: capacity,
             retained_cuts: capacity,
             watch_capacity: capacity,
@@ -414,9 +372,8 @@ mod tests {
         }
     }
 
-    fn entry(identity: &str) -> host::PluginsCreateRequest {
+    fn entry() -> host::PluginsCreateRequest {
         host::PluginsCreateRequest {
-            request_id: identity.into(),
             name: "example".into(),
             origin: None,
             value: Some(host::PluginValue { enabled: false }),
@@ -463,10 +420,10 @@ mod tests {
             .unwrap();
         let (data, recovery) = backends();
         let disk = storage(&data, &recovery);
-        let manager = Manager::new(disk.clone(), settings()).unwrap();
+        let manager = Manager::new(settings()).unwrap();
         let runtime = Arc::new(start(&disk, true, Some(manager.clone())).await);
         manager.start(&runtime).await.unwrap();
-        let mut request = entry("initial");
+        let mut request = entry();
         request.value = Some(host::PluginValue { enabled: true });
         request.placement = Some(host::PluginPlacement {
             kind: Some(host::plugin_placement::Kind::Remote(host::PluginRemote {
@@ -489,7 +446,7 @@ mod tests {
         drop(manager);
         drop(disk);
         let disk = storage(&data, &recovery);
-        let manager = Manager::new(disk.clone(), settings()).unwrap();
+        let manager = Manager::new(settings()).unwrap();
         let runtime = Arc::new(start(&disk, true, Some(manager.clone())).await);
         manager.start(&runtime).await.unwrap();
         // The Application Installs the Entry Again; Its State Returns With Its Name.
@@ -503,10 +460,10 @@ mod tests {
     async fn plugin_entry_state_returns_with_its_entry_name_and_is_removed_with_entry() {
         let (data, recovery) = backends();
         let disk = storage(&data, &recovery);
-        let manager = Manager::new(disk.clone(), settings()).unwrap();
+        let manager = Manager::new(settings()).unwrap();
         let runtime = Arc::new(start(&disk, true, Some(manager.clone())).await);
         manager.start(&runtime).await.unwrap();
-        manager.create(entry("first")).await.unwrap();
+        manager.create(entry()).await.unwrap();
         manager.state_put("example".into(), host::plugins::StatePutRequest { expected_revision: 0, value: vec![7, 8] }).await.unwrap();
         let error = manager
             .state_put("example".into(), host::plugins::StatePutRequest { expected_revision: 1, value: vec![0; 9] })
@@ -519,7 +476,7 @@ mod tests {
         drop(manager);
         drop(disk);
         let disk = storage(&data, &recovery);
-        let manager = Manager::new(disk.clone(), settings()).unwrap();
+        let manager = Manager::new(settings()).unwrap();
         let runtime = Arc::new(start(&disk, true, Some(manager.clone())).await);
         manager.start(&runtime).await.unwrap();
         manager.install(reinstall(None, false)).await.unwrap();
@@ -536,7 +493,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(runtime.state.get(key).await.unwrap(), host::plugins::StateGetResponse::default());
-        manager.create(entry("second")).await.unwrap();
+        manager.create(entry()).await.unwrap();
         assert_eq!(manager.state_get("example".into()).await.unwrap(), host::plugins::StateGetResponse::default());
         runtime.stop().await.unwrap();
     }

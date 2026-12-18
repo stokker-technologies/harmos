@@ -15,7 +15,6 @@ mod create;
 mod delete;
 mod get;
 mod list;
-mod replace;
 mod restart;
 mod set;
 pub mod settings;
@@ -28,7 +27,6 @@ pub use create::Create;
 pub use delete::Delete;
 pub use get::Get;
 pub use list::List;
-pub use replace::Replace;
 pub use restart::Restart;
 pub use set::Set;
 pub use watch::Watch;
@@ -81,7 +79,6 @@ pub struct Error(pub Box<model::Failure>);
 pub trait Management: Send + Sync + 'static {
     fn state_get(&self, name: String) -> Pending<'_, host::plugins::StateGetResponse>;
     fn state_put(&self, name: String, request: host::plugins::StatePutRequest) -> Pending<'_, host::plugins::StatePutResponse>;
-    fn replace(&self, request: host::PluginsReplaceRequest) -> Pending<'_, host::PluginsReplaceResponse>;
     fn settings_list(&self, request: host::plugins::SettingsListRequest) -> Pending<'_, host::plugins::SettingsListResponse>;
     fn settings_set(&self, request: host::plugins::SettingsSetRequest) -> Pending<'_, host::plugins::SettingsSetResponse>;
     fn get(&self, request: host::PluginsGetRequest) -> Pending<'_, host::PluginsGetResponse>;
@@ -146,9 +143,6 @@ pub fn catalog() -> crate::execution::operations::Catalog {
             OperationFactory::protobuf::<Watch>()
                 .and_then(crate::execution::operations::OperationFactory::with_native::<crate::host::declarations::plugins::Watch>)
                 .expect("plugin watch declaration"),
-            OperationFactory::protobuf::<Replace>()
-                .and_then(crate::execution::operations::OperationFactory::with_native::<crate::host::declarations::plugins::Replace>)
-                .expect("plugin replace declaration"),
             OperationFactory::protobuf::<settings::List>()
                 .and_then(crate::execution::operations::OperationFactory::with_native::<crate::host::declarations::settings::List>)
                 .expect("plugin settings list declaration"),

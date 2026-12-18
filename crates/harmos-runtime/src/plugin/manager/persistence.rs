@@ -37,7 +37,6 @@ use harmos_protocol::host;
 pub(super) struct Registry {
     pub next_revision: u64,
     pub entries: BTreeMap<String, SavedEntry>,
-    pub creates: BTreeMap<String, SavedMutation>,
 }
 
 #[derive(Clone)]
@@ -49,14 +48,6 @@ pub(super) struct SavedEntry {
     pub generation: u64,
     pub settings: Vec<u8>,
     pub settings_revision: Vec<u8>,
-    pub settings_receipts: BTreeMap<String, SavedMutation>,
-    pub replacements: BTreeMap<String, SavedMutation>,
-}
-
-#[derive(Clone)]
-pub(super) struct SavedMutation {
-    pub request: Vec<u8>,
-    pub response: Vec<u8>,
 }
 
 /* === Enums === */
@@ -73,7 +64,6 @@ impl Registry {
         Ok(Self {
             next_revision: u64::from(u32::from_be_bytes(start)) << 32 | 1,
             entries: BTreeMap::new(),
-            creates: BTreeMap::new(),
         })
     }
     pub fn revision(&mut self) -> Result<Vec<u8>, Error> {

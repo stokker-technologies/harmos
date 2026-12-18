@@ -136,7 +136,7 @@ class ClientRoot(IsolatedAsyncioTestCase):
         )
 
         async def set_settings(request: SettingsSetRequest, context: ServicerContext) -> SettingsSetResponse:
-            return SettingsSetResponse(revision=request.request_id.encode())
+            return SettingsSetResponse(revision=request.name.encode())
 
         server.add_generic_rpc_handlers(
             (
@@ -172,10 +172,8 @@ class ClientRoot(IsolatedAsyncioTestCase):
                 [item async for item in client.jobs.progress.watch("selection")],
                 ["opened:selection", "finished:selection"],
             )
-            generated = await client.plugins.settings.set("example", SettingValues(), b"")
-            self.assertTrue(generated.revision)
-            replayed = await client.plugins.settings.set("example", SettingValues(), b"", request_id="replay")
-            self.assertEqual(replayed.revision, b"replay")
+            applied = await client.plugins.settings.set("example", SettingValues(), b"")
+            self.assertEqual(applied.revision, b"example")
         finally:
             await server.stop(None)
 
