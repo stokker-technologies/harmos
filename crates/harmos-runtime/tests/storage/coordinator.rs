@@ -38,28 +38,14 @@ async fn admission_durability_distinct() {
         1
     );
     let item = Identifier::new("sample").unwrap();
-    let stream = Identifier::new("voltage").unwrap();
     assert_eq!(f.storage.append_records(vec![record(&key, &item, &[3])]).await.unwrap().sequence, 2);
-    assert_eq!(
-        f.storage
-            .append_samples(vec![StreamInput {
-                stream: stream.clone(),
-                sequence: 99,
-                record: record(&key, &item, &[4])
-            }])
-            .await
-            .unwrap()
-            .sequence,
-        3
-    );
     let recovery = f.storage.append_recovery_entries(vec![b"one".to_vec(), b"two".to_vec()]).await.unwrap();
     assert_eq!(recovery.sequence, 2);
     assert_eq!(f.storage.status().saved.sequence, 0);
-    assert_eq!(f.storage.flush().await.unwrap().sequence, 3);
+    assert_eq!(f.storage.flush().await.unwrap().sequence, 2);
     assert_eq!(f.storage.status().recovery_saved.sequence, 0);
     assert_eq!(f.storage.flush_recovery().await.unwrap().sequence, 2);
     assert_eq!(f.storage.status().pending_bytes, 0);
-    assert_eq!(f.data.rows.lock().unwrap()[&3].sequence, 99);
     assert_eq!(f.recovery.entries.lock().unwrap().len(), 2);
     f.finish().await;
 }

@@ -15,6 +15,7 @@
 
 // Standard Library Imports
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 // Third Party Imports
 
@@ -69,32 +70,38 @@ async fn stream_identities_keep_their_first_position_and_snapshot_selection() {
         version: NonZeroU32::MIN,
     };
     let graph = harmos_domain::schema::graph::Schema::from_declaration(Reading::DEFINITION, &Default::default()).unwrap();
-    backend
-        .append_schemas(
-            StorageBatch::new(vec![StorageSchema::new(StorageCursor { history: history.clone(), sequence: 1 }, key.clone(), graph)]).into(),
-        )
-        .await
-        .unwrap();
-    let mut rows = Vec::new();
-    for (position, scope) in [(2, "first"), (3, "first"), (4, "second")] {
-        rows.push(StoredRow {
-            record: StoredRecord {
-                position: StorageCursor {
-                    history: history.clone(),
-                    sequence: position,
+    let schema = StorageSchema::new(StorageCursor { history: history.clone(), sequence: 1 }, key.clone(), graph);
+    backend.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await.unwrap();
+    let rows = |scope: &str, positions: std::ops::RangeInclusive<u64>| {
+        positions
+            .map(|position| StreamInput {
+                record: RecordInput {
+                    schema: key.clone(),
+                    scope: Some(Identifier::new(scope).unwrap()),
+                    item: Identifier::new("item").unwrap(),
+                    source: None,
+                    source_time: None,
+                    payload: Reading { value: position }.encode(),
                 },
-                schema: key.clone(),
-                scope: Some(Identifier::new(scope).unwrap()),
-                item: Identifier::new("item").unwrap(),
-                source: None,
-                source_time: None,
-                payload: Reading { value: position }.encode(),
-            },
-            stream: Identifier::new("readings").unwrap(),
-            sequence: position,
-        });
-    }
-    backend.append_samples(StorageBatch::new(rows)).await.unwrap();
+                stream: Identifier::new("readings").unwrap(),
+                sequence: position,
+            })
+            .collect::<Vec<_>>()
+    };
+    let appends = [(2, "first", 2..=3), (4, "second", 4..=4)]
+        .map(|(first, scope, positions)| {
+            Arc::new(writes::SampleAppend::unidentified(
+                StorageCursor {
+                    history: history.clone(),
+                    sequence: first,
+                },
+                Some(Identifier::new(scope).unwrap()),
+                writes::convert::samples(&schema, rows(scope, positions)).unwrap(),
+                schema.clone(),
+            ))
+        })
+        .to_vec();
+    backend.append_sample_columns(&appends).await.unwrap();
 
     // A Retained Cut Excludes the Later Identity; Continuations Use First Positions.
     let early = backend.create_snapshot(&StorageCursor { history: history.clone(), sequence: 3 }).await.unwrap();

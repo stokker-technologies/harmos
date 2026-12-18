@@ -183,10 +183,6 @@ impl Entry for StoredRow {
     }
 
     fn pending(queued: Queued<'_>) -> Result<impl Iterator<Item = Cow<'_, Self>>> {
-        let values: &[Self] = match queued.0 {
-            Operation::Stream(values) => values.as_slice(),
-            _ => &[],
-        };
         let columns = match queued.0 {
             Operation::SampleColumns(appends) => {
                 let mut rows = Vec::new();
@@ -197,7 +193,7 @@ impl Entry for StoredRow {
             }
             _ => Vec::new(),
         };
-        Ok(values.iter().map(Cow::Borrowed).chain(columns.into_iter().map(Cow::Owned)))
+        Ok(columns.into_iter().map(Cow::Owned))
     }
 
     fn scan<'a>(

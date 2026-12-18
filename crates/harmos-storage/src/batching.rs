@@ -43,7 +43,6 @@ pub(super) struct Batch {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Records,
-    Stream,
     Samples,
     Recovery,
 }
@@ -122,7 +121,6 @@ impl Batch {
             }
             let count = match &entry.operation {
                 Operation::Records(values) => values.len(),
-                Operation::Stream(values) => values.len(),
                 Operation::Recovery(values) => values.len(),
                 Operation::SampleColumns(appends) => appends.iter().map(|append| append.batch.data.as_record_batch().num_rows()).sum(),
                 _ => unreachable!("coalescing selects one homogeneous append kind"),
@@ -152,11 +150,6 @@ impl Batch {
                 _ => unreachable!("selected record kind"),
             })
             .map(Operation::Records),
-            Kind::Stream => merge(state, &indices, |operation| match operation {
-                Operation::Stream(values) => values,
-                _ => unreachable!("selected stream kind"),
-            })
-            .map(Operation::Stream),
             // Group Commit: Contiguous Appends From Every Stream Share One Backend Transaction.
             Kind::Samples => Some(Operation::SampleColumns(
                 state
@@ -268,7 +261,6 @@ pub(super) async fn write_data(inner: &Arc<Inner>, operation: &Operation, encode
         }
         Operation::File(values) => persist(inner, values, encoded_bound, |batch| inner.primary.append_file_references(batch)).await,
         Operation::Records(values) => persist(inner, values, encoded_bound, |batch| inner.primary.append_records(batch)).await,
-        Operation::Stream(values) => persist(inner, values, encoded_bound, |batch| inner.primary.append_samples(batch)).await,
         Operation::ObjectGroup { schemas, objects, .. } => {
             for index in 0..objects.len() {
                 persist(inner, &schemas.slice(index..index + 1), super::manager::encoded_size(&schemas.as_slice()[index])?, |batch| {
@@ -291,7 +283,6 @@ pub(super) async fn write_data(inner: &Arc<Inner>, operation: &Operation, encode
 fn kind(operation: &Operation) -> Option<Kind> {
     match operation {
         Operation::Records(_) => Some(Kind::Records),
-        Operation::Stream(_) => Some(Kind::Stream),
         Operation::SampleColumns(_) => Some(Kind::Samples),
         Operation::Recovery(_) => Some(Kind::Recovery),
         _ => None,

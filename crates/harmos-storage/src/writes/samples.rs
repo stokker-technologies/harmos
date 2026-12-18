@@ -57,6 +57,24 @@ pub struct SampleAppend {
 /* === Implementations === */
 
 impl SampleAppend {
+    /// An Unidentified Append of `batch` Whose Rows Take Consecutive Positions From `first`, as a Backend Commits Samples
+    /// Without the Manager.
+    pub fn unidentified(first: StorageCursor, scope: Option<Identifier>, batch: DecodedBatch, schema: StorageSchema) -> Self {
+        let rows = batch.data.as_record_batch().num_rows() as u64;
+        let through = StorageCursor {
+            history: first.history.clone(),
+            sequence: first.sequence + rows.saturating_sub(1),
+        };
+        Self {
+            first,
+            through,
+            scope,
+            batch,
+            schema,
+            header: OnceLock::new(),
+        }
+    }
+
     /// The Identity a Replay Resolves; None for Unidentified Ingestion, Which Stores No Receipt.
     pub fn mutation(&self) -> Option<&MutationHeader> {
         self.header.get()

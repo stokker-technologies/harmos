@@ -26,7 +26,6 @@ use tracing_subscriber::{Layer, Registry};
 // Local Imports
 use super::{Fixture, config, record, schema, write};
 use harmos_storage::Identifier;
-use harmos_storage::StreamInput;
 use harmos_storage::schema::Cardinality;
 use harmos_storage::schema::graph::{Field, Kind};
 use harmos_storage::state::StateBackend;
@@ -383,16 +382,6 @@ async fn typed_prefix_survives() {
         .unwrap();
     write(&f.storage, "one").await;
     write(&f.storage, "two").await;
-    for sequence in 1..=2 {
-        f.storage
-            .append_samples(vec![StreamInput {
-                stream: Identifier::new("voltage").unwrap().clone(),
-                sequence,
-                record: record(&schema(), &Identifier::new(format!("row-{sequence}")).unwrap(), &[1]),
-            }])
-            .await
-            .unwrap();
-    }
     f.storage
         .write_schema(
             schema(),
@@ -414,27 +403,18 @@ async fn typed_prefix_survives() {
     assert_eq!(f.storage.get_saved_position().sequence, 1);
     assert_eq!(f.data.schemas.lock().unwrap().len(), 1);
     assert!(f.data.records.lock().unwrap().is_empty());
-    assert!(f.data.rows.lock().unwrap().is_empty());
-    assert_eq!(f.storage.flush().await.unwrap().sequence, 8);
+    assert_eq!(f.storage.flush().await.unwrap().sequence, 6);
     f.storage.flush_recovery().await.unwrap();
-    assert_eq!(*f.data.control.write_sizes.lock().unwrap(), vec![1, 2, 2, 2, 1, 2]);
-    assert_eq!(*f.data.control.writes.lock().unwrap(), [1, 2, 3, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(*f.data.control.write_sizes.lock().unwrap(), vec![1, 2, 2, 1, 2]);
+    assert_eq!(*f.data.control.writes.lock().unwrap(), [1, 2, 3, 2, 3, 4, 5, 6]);
     assert_eq!(*f.recovery.control.write_sizes.lock().unwrap(), vec![2]);
 
     let schemas = f.data.schemas.lock().unwrap().clone();
-    assert_eq!(schemas.keys().copied().collect::<Vec<_>>(), [1, 6]);
+    assert_eq!(schemas.keys().copied().collect::<Vec<_>>(), [1, 4]);
 
     let records = f.data.records.lock().unwrap().clone();
-    assert_eq!(records.keys().copied().collect::<Vec<_>>(), [2, 3, 7, 8]);
+    assert_eq!(records.keys().copied().collect::<Vec<_>>(), [2, 3, 5, 6]);
     assert!(records.values().all(|record| record.payload == [1, 2, 3]));
-
-    let rows = f.data.rows.lock().unwrap().clone();
-    assert_eq!(rows.keys().copied().collect::<Vec<_>>(), [4, 5]);
-    for sequence in 1..=2 {
-        let row = &rows[&(sequence + 3)];
-        assert_eq!(row.sequence, sequence);
-        assert_eq!(row.record.payload, [1]);
-    }
 
     let recovery = f.recovery.entries.lock().unwrap().clone();
     assert_eq!(recovery.keys().copied().collect::<Vec<_>>(), [1, 2]);
