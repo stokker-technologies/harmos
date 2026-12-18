@@ -41,6 +41,7 @@ use harmos_runtime::{
     grpc::access::{CredentialStore, Credentials, Pending},
     services::status::{Contribution, Entry, Status, StatusSettings},
 };
+use prost::Message;
 
 /* === Constants === */
 
@@ -215,8 +216,7 @@ impl Contribution for Facts {
 /* === Public Functions === */
 
 pub fn assert_action(status: tonic::Status, expected: &str) {
-    let failure = harmos_runtime::Failure::decode(status.details()).expect("operation failure details");
-    let wire = Failure::from(&failure);
+    let wire = Failure::decode(status.details()).expect("operation failure details");
     assert_eq!(wire.action, expected);
     assert!(wire.message.contains(expected));
 }

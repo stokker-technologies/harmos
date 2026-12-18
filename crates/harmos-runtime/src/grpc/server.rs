@@ -455,7 +455,7 @@ fn with_failure(status: Status, error: &Error) -> Status {
         return status;
     }
 
-    let details = failure.without_diagnostics().encode();
+    let details = Failure::from(&failure.without_diagnostics()).encode_to_vec();
     Status::with_details_and_metadata(status.code(), status.message(), details.into(), status.metadata().clone())
 }
 
@@ -602,5 +602,18 @@ mod tests {
             source: Arc::new(source),
         };
         assert_eq!(status(error).code(), Code::InvalidArgument);
+    }
+
+    #[test]
+    fn a_carried_failure_reaches_clients_as_the_protobuf_wire_failure() {
+        use prost::Message;
+        let failure = harmos_operations::Failure::new(harmos_operations::operations::FailureKind::Permanent, "Open Store: Disk Full");
+        let error: Error = Error::OperationFailed {
+            operation: "storage.open".into(),
+            source: Arc::new(failure),
+        };
+        let status = status(error);
+        let wire = harmos_protocol::model::Failure::decode(status.details()).unwrap();
+        assert_eq!(wire.message, "Open Store: Disk Full");
     }
 }

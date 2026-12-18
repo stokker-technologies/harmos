@@ -32,6 +32,7 @@ use harmos_protocol::host::{PluginPlacement, PluginsReplaceRequest, plugin_place
 use harmos_protocol::host::{PluginValue, PluginsSetRequest};
 use harmos_protocol::model::Failure;
 use harmos_runtime::plugin::manager::{Install, InstallSource};
+use prost::Message;
 
 /* === Tests === */
 
@@ -460,8 +461,7 @@ async fn command_bundle_reports_missing_program_at_install_and_activation() {
     let mut host = Host::start(root.path(), &backends).await;
     let content = host.upload("missing-program", support::launch_bundle("./bin/missing-interpreter", "serve conformance")).await;
     let error = host.client.create(support::managed("missing-program", content, false)).await.unwrap_err();
-    let detail = harmos_runtime::Failure::decode(error.details()).unwrap();
-    let failure = Failure::from(&detail);
+    let failure = Failure::decode(error.details()).unwrap();
     assert!(failure.message.contains("missing-interpreter"), "{failure:?}");
     assert!(failure.action.contains("install ./bin/missing-interpreter"), "{failure:?}");
     assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
@@ -529,7 +529,7 @@ async fn a_delete_that_cannot_move_the_installation_keeps_the_plugin() {
         })
         .await
         .unwrap_err();
-    let failure = Failure::from(&harmos_runtime::Failure::decode(error.details()).unwrap());
+    let failure = Failure::decode(error.details()).unwrap();
     assert_eq!(failure.plugin, "example_plugin", "{failure:?}");
     assert!(failure.message.contains("`example_plugin`") && failure.message.contains(&folder), "{failure:?}");
     assert!(failure.action.contains("close every program using that folder"), "{failure:?}");
