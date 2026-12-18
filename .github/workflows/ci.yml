@@ -12,6 +12,9 @@ run-name: ${{ github.event_name == 'pull_request' && github.event.action == 'clo
     - reopened
     - ready_for_review
     - closed
+  # Dev Pushes Cancel Each Other, So a Scheduled Full Run on the dev Head Lets the Longest Jobs Finish Regularly.
+  schedule:
+  - cron: 17 */6 * * *
   workflow_dispatch: {}
 permissions:
   actions: read
