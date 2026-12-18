@@ -30,7 +30,7 @@ pub use harmos_protocol::plugin::FilesListRequest;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
-#[cfg(feature = "ftp")]
+#[cfg(any(feature = "ftp", feature = "ssh"))]
 use std::{collections::HashMap, sync::Mutex};
 
 // Third Party Imports
@@ -60,9 +60,9 @@ pub struct Sources {
     credentials: Arc<dyn Credentials>,
     plugins: Arc<dyn PluginFiles>,
     trust: Trust,
-    /// Logged-In FTP Sessions Between Calls, by Plugin, URL and Secret: Every Reader of a Server Shares Them.
-    #[cfg(feature = "ftp")]
-    idle: Mutex<HashMap<String, Vec<ftp::Session>>>,
+    /// Logged-In Remote Sessions Between Calls, by Plugin, Server and Secret: Every Reader of a Server Shares Them.
+    #[cfg(any(feature = "ftp", feature = "ssh"))]
+    idle: Mutex<HashMap<String, Vec<Kept>>>,
 }
 
 /// Where a File Was Read Up To: Its Identity and the Next Offset.
@@ -122,6 +122,15 @@ enum Session<'a> {
     Ssh(Box<ssh::Session>),
 }
 
+/// A Logged-In Remote Session Kept Between Calls.
+#[cfg(any(feature = "ftp", feature = "ssh"))]
+enum Kept {
+    #[cfg(feature = "ftp")]
+    Ftp(Box<ftp::Session>),
+    #[cfg(feature = "ssh")]
+    Ssh(Box<ssh::Session>),
+}
+
 /* === Traits === */
 
 /// Resolves Source Secrets; the Product Scopes Them to the Calling Plugin.
@@ -144,7 +153,7 @@ impl Sources {
             credentials,
             plugins,
             trust: Trust::default(),
-            #[cfg(feature = "ftp")]
+            #[cfg(any(feature = "ftp", feature = "ssh"))]
             idle: Mutex::default(),
         }
     }
@@ -221,16 +230,41 @@ impl Sources {
 
     /// Keep a Session That Completed Its Call for the Next Reader of the Same Server; a Failed One Is Dropped.
     fn release(&self, plugin: &str, source: &Source, session: Session<'_>) {
-        #[cfg(feature = "ftp")]
-        if let (Session::Ftp(session), Some(Location::Ftp(url))) = (session, source.location.as_ref())
-            && let Ok(mut idle) = self.idle.lock()
+        #[cfg(any(feature = "ftp", feature = "ssh"))]
         {
-            let mut session = *session;
-            session.finished();
-            idle.entry(pool_key(plugin, url, source)).or_default().push(session);
+            let kept = match (session, source.location.as_ref()) {
+                #[cfg(feature = "ftp")]
+                (Session::Ftp(mut session), Some(Location::Ftp(url))) => {
+                    session.finished();
+                    (pool_key(plugin, url, source), Kept::Ftp(session))
+                }
+                #[cfg(feature = "ssh")]
+                (Session::Ssh(session), Some(Location::Ssh(location))) => (pool_key(plugin, &location.host, source), Kept::Ssh(session)),
+                _ => return,
+            };
+            if let Ok(mut idle) = self.idle.lock() {
+                idle.entry(kept.0).or_default().push(kept.1);
+            }
         }
-        #[cfg(not(feature = "ftp"))]
+        #[cfg(not(any(feature = "ftp", feature = "ssh")))]
         let _ = (plugin, source, session);
+    }
+
+    /// A Kept Session of the Server Under `key`, if One Still Answers.
+    #[cfg(any(feature = "ftp", feature = "ssh"))]
+    async fn kept(&self, key: &str) -> Option<Kept> {
+        loop {
+            let mut kept = self.idle.lock().ok().and_then(|mut idle| idle.get_mut(key)?.pop())?;
+            let alive = match &mut kept {
+                #[cfg(feature = "ftp")]
+                Kept::Ftp(session) => session.alive().await,
+                #[cfg(feature = "ssh")]
+                Kept::Ssh(session) => session.alive(),
+            };
+            if alive {
+                return Some(kept);
+            }
+        }
     }
 
     async fn open<'a>(&'a self, plugin: &'a str, source: &'a Source) -> Result<(Session<'a>, String)> {
@@ -248,19 +282,18 @@ impl Sources {
             Location::Host(root) => Ok((Session::Host(&self.storage), root.clone())),
             #[cfg(feature = "ftp")]
             Location::Ftp(url) => {
-                let key = pool_key(plugin, url, source);
-                loop {
-                    let Some(mut session) = self.idle.lock().ok().and_then(|mut idle| idle.get_mut(&key)?.pop()) else { break };
-                    if session.alive().await {
-                        let root = session.root().to_owned();
-                        return Ok((Session::Ftp(Box::new(session)), root));
-                    }
+                if let Some(Kept::Ftp(session)) = self.kept(&pool_key(plugin, url, source)).await {
+                    let root = session.root().to_owned();
+                    return Ok((Session::Ftp(session), root));
                 }
                 let (session, root) = ftp::Session::connect(url, self.credential(plugin, source).await?, &self.trust).await?;
                 Ok((Session::Ftp(Box::new(session)), root))
             }
             #[cfg(feature = "ssh")]
             Location::Ssh(location) => {
+                if let Some(Kept::Ssh(session)) = self.kept(&pool_key(plugin, &location.host, source)).await {
+                    return Ok((Session::Ssh(session), location.path.clone()));
+                }
                 let session = ssh::Session::connect(&location.host, self.credential(plugin, source).await?, &self.trust).await?;
                 Ok((Session::Ssh(Box::new(session)), location.path.clone()))
             }
@@ -386,7 +419,7 @@ pub(crate) async fn follow_local(
 
 /* === Private Functions === */
 
-#[cfg(feature = "ftp")]
+#[cfg(any(feature = "ftp", feature = "ssh"))]
 fn pool_key(plugin: &str, url: &str, source: &Source) -> String {
     format!("{plugin}\n{url}\n{}", source.secret)
 }

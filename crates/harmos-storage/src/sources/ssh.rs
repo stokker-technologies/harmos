@@ -42,7 +42,7 @@ use crate::Result;
 
 pub(super) struct Session {
     sftp: SftpSession,
-    _connection: Handle<Verifier>,
+    connection: Handle<Verifier>,
     server: String,
 }
 
@@ -98,7 +98,12 @@ impl Session {
         let sftp = SftpSession::new(channel.into_stream())
             .await
             .map_err(|error| unreachable(format!("Open SFTP on SSH Server {server}: {error}; Enable Its SFTP Subsystem")))?;
-        Ok(Self { sftp, _connection: connection, server })
+        Ok(Self { sftp, connection, server })
+    }
+
+    /// Whether a Kept Session's Connection Is Still Open; a Closed One Is Discarded.
+    pub(super) fn alive(&self) -> bool {
+        !self.connection.is_closed()
     }
 
     pub(super) async fn read(&mut self, path: &str, offset: u64, length: u64) -> Result<Vec<u8>> {
