@@ -1,7 +1,7 @@
 {
   "name": "harmos-cpp",
   "version-semver": "0.1.14",
-  "builtin-baseline": "d015e31e90838a4c9dfa3eed45979bc70d9357fc",
+  "builtin-baseline": "97085b00efdb109e522b6a19ee6261358b3a7b31",
   "dependencies": [
     {
       "name": "grpc",
