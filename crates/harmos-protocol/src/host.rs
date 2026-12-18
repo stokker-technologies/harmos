@@ -742,7 +742,7 @@ pub struct SchemasListRequest {
     #[prost(string, optional, tag = "1")]
     pub schema: ::core::option::Option<::prost::alloc::string::String>,
 }
-/// Returns the complete typed persisted-schema registry selection.
+/// Returns the typed persisted-schema registry selection; one larger than the storage response limits is refused, so select one schema.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SchemasListResponse {
@@ -874,7 +874,7 @@ pub struct StreamsListRequest {
     #[prost(string, optional, tag = "1")]
     pub schema: ::core::option::Option<::prost::alloc::string::String>,
 }
-/// Returns the complete typed stored-stream registry selection.
+/// Returns the typed stored-stream registry selection; one larger than the storage response limits is refused, so select one schema.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StreamsListResponse {

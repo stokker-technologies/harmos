@@ -22,8 +22,9 @@ use std::{num::NonZeroUsize, sync::Arc};
 use crate::execution::operations::{
     ExecutionContext, Grpc, ProtobufOperation, Resource, ServingError, Visibility, access::DiscoveryAccess,
 };
+use crate::operations::FailureKind;
 use crate::plugin::Grant;
-use crate::{Error, Identifier, MessageError, OperationPolicy};
+use crate::{Error, Failure, Identifier, MessageError, OperationPolicy};
 use harmos_protocol::host::OperationsGetRequest;
 use harmos_protocol::host::OperationsGetResponse;
 use harmos_protocol::host::OperationsListRequest;
@@ -57,7 +58,7 @@ macro_rules! operation {
                 Self::authorize(request)
             }
             async fn run(context: ExecutionContext, request: Self::Request, _: &()) -> Result<Self::Response, ServingError> {
-                Self::serve(context, request).await.map_err(|error| ServingError::Native(Arc::new(error)))
+                Self::serve(context, request).await.map_err(serving)
             }
         }
     };
@@ -116,16 +117,14 @@ impl Schemas {
     async fn serve(context: ExecutionContext, request: SchemasListRequest) -> Result<SchemasListResponse, Error> {
         Self::authorize(&request)?;
         let storage = storage(&context)?;
-        let entries = stored::<StorageSchema>(&storage, &SchemaSelection { schema: None }).await?;
-        let schemas = entries
-            .into_iter()
-            .filter(|entry| request.schema.as_ref().is_none_or(|schema| schema == entry.key.id.as_str()))
-            .map(|entry| SchemaDescription {
-                position: Some(entry.position.into()),
-                key: Some(entry.key.into()),
+        let schemas = listed(&storage, &SchemaSelection { schema: None }, |entry: &StorageSchema| {
+            request.schema.as_ref().is_none_or(|schema| schema == entry.key.id.as_str()).then(|| SchemaDescription {
+                position: Some(entry.position.clone().into()),
+                key: Some(entry.key.clone().into()),
                 schema: Some(entry.schema.as_ref().clone().into()),
             })
-            .collect();
+        })
+        .await?;
         Ok(SchemasListResponse { schemas })
     }
 }
@@ -137,20 +136,18 @@ impl Streams {
         Self::authorize(&request)?;
         let storage = storage(&context)?;
         let schema = request.schema.map(Identifier::new).transpose().map_err(harmos_domain::Error::from)?;
-        let entries = stored::<StoredIdentity>(&storage, &IdentitySelection { kind: IdentityKind::Streams, schema }).await?;
-        let streams = entries
-            .into_iter()
-            .filter_map(|entry| match entry {
-                StoredIdentity::Stream { schema, scope, item, stream, first } => Some(StreamIdentity {
-                    schema: Some(schema.into()),
-                    scope: scope.map(|scope| scope.to_string()),
-                    item: item.to_string(),
-                    stream: stream.to_string(),
-                    first: Some(first.into()),
-                }),
-                StoredIdentity::Object { .. } => None,
-            })
-            .collect();
+        let selection = IdentitySelection { kind: IdentityKind::Streams, schema };
+        let streams = listed(&storage, &selection, |entry: &StoredIdentity| match entry {
+            StoredIdentity::Stream { schema, scope, item, stream, first } => Some(StreamIdentity {
+                schema: Some(schema.clone().into()),
+                scope: scope.as_ref().map(|scope| scope.to_string()),
+                item: item.to_string(),
+                stream: stream.to_string(),
+                first: Some(first.clone().into()),
+            }),
+            StoredIdentity::Object { .. } => None,
+        })
+        .await?;
         Ok(StreamsListResponse { streams })
     }
 }
@@ -170,34 +167,42 @@ fn storage(context: &ExecutionContext) -> Result<Arc<StorageManager>, Error> {
     let resource = context.resource::<Option<Arc<StorageManager>>>().map_err(|_| Error::NotReady { domain: "registry storage" })?;
     resource.as_ref().clone().ok_or(Error::NotReady { domain: "registry storage" })
 }
-async fn stored<T>(storage: &StorageManager, selection: &T::Selection) -> Result<Vec<T>, Error>
-where
-    T: Entry + Clone,
-{
-    let through = storage.get_saved_position().sequence;
-    let mut after = 0;
-    let mut entries = Vec::new();
-    let limits = ReadLimits {
-        rows: NonZeroUsize::MAX,
+// Invalid Selections Reach the Caller With Their Action; Other Failures Stay Native.
+fn serving(error: Error) -> ServingError {
+    match error {
+        Error::InvalidInput { .. } => ServingError::Handler(Failure::new(FailureKind::Invalid, error.to_string())),
+        error => ServingError::Native(Arc::new(error)),
+    }
+}
+// Collects One Response Within the Storage Response Limits, Refusing a Larger Selection.
+async fn listed<T: Entry, M: prost::Message>(
+    storage: &StorageManager, selection: &T::Selection, mut select: impl FnMut(&T) -> Option<M>,
+) -> Result<Vec<M>, Error> {
+    let limits = storage.settings().response;
+    // One Row Past the Limit Reveals an Oversized Selection; Storage Bounds Each Page's Bytes Itself.
+    let page = ReadLimits {
+        rows: limits.batch_rows.saturating_add(1),
         bytes: NonZeroUsize::MAX,
     };
-    loop {
-        let page = storage.page::<T>(selection, after, limits).await?;
-        if page.entries().is_empty() {
-            break;
-        }
-        for entry in page.entries() {
-            after = entry.position().sequence;
-            if after > through {
-                break;
+    let through = storage.get_saved_position().sequence;
+    let (mut after, mut bytes, mut listed) = (0, 0, Vec::new());
+    while after < through {
+        let entries = storage.page::<T>(selection, after, page).await?;
+        let Some(last) = entries.entries().last() else { break };
+        after = last.position().sequence;
+        for entry in entries.entries().iter().filter(|entry| entry.position().sequence <= through) {
+            let Some(message) = select(entry) else { continue };
+            bytes += message.encoded_len();
+            listed.push(message);
+            if listed.len() > limits.batch_rows.get() || bytes > limits.batch_bytes.get() {
+                return Err(Error::InvalidInput {
+                    field: "registry listing",
+                    reason: "the selection exceeds the storage response limits; select one schema to narrow it",
+                });
             }
-            entries.push(entry.clone());
-        }
-        if after >= through {
-            break;
         }
     }
-    Ok(entries)
+    Ok(listed)
 }
 
 /* === Tests === */

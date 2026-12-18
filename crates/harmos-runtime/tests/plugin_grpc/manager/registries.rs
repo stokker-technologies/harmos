@@ -128,3 +128,31 @@ async fn typed_registries_preserve_models_and_hide_private_operations() {
     assert!(streams.list(StreamsListRequest { schema: None }).await.is_err());
     host.close().await;
 }
+
+#[tokio::test]
+async fn registry_listings_beyond_the_response_limits_ask_to_select_one_schema() {
+    let root = tempfile::tempdir().unwrap();
+    let backends = Backends::new();
+    let host = Host::start(root.path(), &backends).await;
+    host.runtime.operations.register_catalog(harmos_operations::host_catalog(), Default::default()).await.unwrap();
+    let graph = Schema::from_declaration(u64::DEFINITION, &Default::default()).unwrap();
+    let key = crate::storage::fixture::schema();
+    let rows = host.storage.settings().response.batch_rows.get();
+    for index in 0..=rows {
+        let id = Identifier::new(format!("{}{index}", key.id)).unwrap();
+        host.storage.write_schema(harmos_runtime::storage::SchemaKey { id, ..key.clone() }, graph.clone()).await.unwrap();
+    }
+    host.storage.flush().await.unwrap();
+
+    // More Schemas Than One Response Holds Are Refused With the Narrowing Action.
+    let mut schemas = SchemasClient::new(host.channel.clone());
+    let refused = schemas.list(SchemasListRequest { schema: None }).await.unwrap_err();
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert!(refused.message().contains("select one schema"), "{}", refused.message());
+
+    // One Selected Schema Still Lists.
+    let selected = format!("{}0", key.id);
+    let listed = schemas.list(SchemasListRequest { schema: Some(selected) }).await.unwrap().into_inner().schemas;
+    assert_eq!(listed.len(), 1);
+    host.close().await;
+}
