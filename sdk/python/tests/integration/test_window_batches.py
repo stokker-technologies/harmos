@@ -75,7 +75,7 @@ class WindowBatches(IsolatedAsyncioTestCase):
         expected = [None, 0.0, 2.5, None, 0.0, -1.0]
         values: Columns = [[]]
         for value in expected:
-            sample = reading(value=value) if value is not None else reading()
+            sample = reading(value=value) if value is not None else reading()  # ty: ignore[unknown-argument]  # Generated message classes take field keywords.
             append(values, sample)
         parts = batches(reading, values, len(expected), 58)
         self.assertGreater(len(parts), 1)
@@ -101,7 +101,7 @@ class WindowBatches(IsolatedAsyncioTestCase):
                 sequences.append(context.sequence)
                 self.row.Clear()
                 if context.sequence == 7:
-                    self.row.MergeFrom(reading(gain=1.5, count=-1, label="a", inner=inner(x=1), span=span(seconds=2)))
+                    self.row.MergeFrom(reading(gain=1.5, count=-1, label="a", inner=inner(x=1), span=span(seconds=2)))  # ty: ignore[unknown-argument]  # Generated message classes take field keywords.
                 return self.row
 
         endpoint = await Plugin(id="example", version="1.0.0", register=lambda ctx: ctx.register(Catalog(Reader()))).start("127.0.0.1:0")
@@ -223,7 +223,7 @@ class WindowBatches(IsolatedAsyncioTestCase):
         # Mixed Rows With Wide Varints, Strings and Messages Split at Sample Boundaries.
         reading, inner, _ = _reading()
         rows = [
-            reading(gain=index / 3, count=-index if index % 2 else index * 1_000_003, label="x" * (index % 7), inner=inner(x=index))
+            reading(gain=index / 3, count=-index if index % 2 else index * 1_000_003, label="x" * (index % 7), inner=inner(x=index))  # ty: ignore[unknown-argument]  # Generated message classes take field keywords.
             for index in range(50)
         ]
         columns: Columns = [[] for _ in reading.DESCRIPTOR.fields]
@@ -245,7 +245,7 @@ class WindowBatches(IsolatedAsyncioTestCase):
 
         # A Single Sample Beyond the Limit Fails the Window.
         wide: Columns = [[] for _ in reading.DESCRIPTOR.fields]
-        append(wide, reading(label="x" * 200))
+        append(wide, reading(label="x" * 200))  # ty: ignore[unknown-argument]  # Generated message classes take field keywords.
         self.assertRaises(ValueError, batches, reading, wide, 1, 120)
 
     async def test_windows_refuse_invalid_frames(self) -> None:

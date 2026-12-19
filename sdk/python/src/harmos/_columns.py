@@ -257,7 +257,7 @@ def _sizes(field: FieldDescriptor, values: list[object]) -> list[int]:
         element = message_factory.GetMessageClass(element_descriptor)
         lengths = []
         for value in values:
-            entry = element(value=value) if value is not None else element()
+            entry = element(value=value) if value is not None else element()  # ty: ignore[unknown-argument]  # Generated message classes take field keywords.
             lengths.append(entry.ByteSize())
         tag = _varint_bytes(field.number << 3)
         return [tag + _varint_bytes(length) + length for length in lengths]
