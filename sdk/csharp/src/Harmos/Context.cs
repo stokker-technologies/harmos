@@ -402,6 +402,9 @@ public sealed class Context
     cancelled.TrySetResult(reason);
   }
 
+  /// <summary>Whether its window or invocation ended; set before any waiting call fails.</summary>
+  internal bool Closed => root.cancelReason is not null;
+
   internal bool HasPendingCalls
   {
     get

@@ -71,6 +71,52 @@ struct Window {
   std::uint64_t sequence = 0;
 };
 
+// One Stream a Collection Fills; Its Rows May Have Any Fields.
+struct CollectionStream {
+  std::string id;
+  const google::protobuf::Descriptor *row = nullptr;
+  std::string description{};
+};
+// One Row a Collection Returns for One of Its Streams.
+struct CollectionRow {
+  std::string stream;
+  std::string type;
+  std::string bytes;
+  CollectionRow(std::string stream, const google::protobuf::Message &row)
+      : stream(std::move(stream)), type(row.GetDescriptor()->full_name()), bytes(row.SerializeAsString()) {}
+};
+// One Observer That Fills Several Streams: Each Tick Returns Any Number of Rows for Any of Them.
+struct Collection {
+  std::vector<CollectionStream> streams;
+  std::function<std::vector<CollectionRow>(Context &)> observer;
+  std::optional<google::protobuf::Duration> interval{};
+  std::string interval_setting{};
+  // Names a Plugin Duration Setting That Overrides the Host's Window Length.
+  std::string window_setting{};
+  std::function<void(Context &)> on_start{};
+  std::function<void(Context &)> on_stop{};
+  // Ends Sampling at the First Failed Tick; by Default It Leaves a Hole in Every Stream and Sampling Continues.
+  bool strict = false;
+};
+
+// A Stream and Its Observer Whose Row Type Is Known Only at Run Time. Give One of `sample`, Which Returns a Row, and `window`,
+// Which Returns a Message That Repeats Every Row Field with One Value per Sample.
+struct DynamicObserver {
+  std::string id;
+  const google::protobuf::Descriptor *row = nullptr;
+  std::string description{};
+  std::function<std::unique_ptr<google::protobuf::Message>(Context &)> sample{};
+  std::function<std::unique_ptr<google::protobuf::Message>(Context &, const Window &)> window{};
+  std::optional<google::protobuf::Duration> interval{};
+  std::string interval_setting{};
+  // Names a Plugin Duration Setting That Overrides the Host's Window Length.
+  std::string window_setting{};
+  std::function<void(Context &)> on_start{};
+  std::function<void(Context &)> on_stop{};
+  // Ends Sampling at the First Failure; by Default It Leaves a Hole and Sampling Continues.
+  bool strict = false;
+};
+
 struct Gap {
   std::uint64_t missed;
 };
@@ -118,7 +164,15 @@ struct StreamDefinition {
   // A Window Observer Answers a Whole Window with One Columns Message.
   std::function<std::unique_ptr<google::protobuf::Message>(Context &, const Window &)> window;
   std::function<void(Context &, std::function<void(std::string, std::optional<google::protobuf::Timestamp>)>)> producer;
+  // A Collection Observer Answers Each Tick of a Window with Rows of Any of Its Streams, Listed Here with Their Row Types.
+  std::function<std::vector<CollectionRow>(Context &)> collect;
+  std::map<std::string, std::string> members;
+  bool strict = false;
   std::shared_ptr<Sampling> sampling = std::make_shared<Sampling>();
+
+  bool observed() const {
+    return sample || window || collect;
+  }
 };
 struct Invocation;
 struct Watch {
@@ -390,6 +444,8 @@ public:
   }
   template <class R> Registrar &add(const Stream<R> &stream);
   template <class R> Registrar &add(const Observer<R> &observer);
+  Registrar &add(const Collection &collection);
+  Registrar &add(const DynamicObserver &observer);
   template <class T> Registrar &add(Descriptor<T>) {
     detail::merge(plugin_.messages_, detail::types(T::descriptor()));
     return *this;
@@ -652,6 +708,11 @@ public:
     definition.declaration.set_window_setting(std::move(id));
     return *this;
   }
+  // Ends Sampling at the First Failure; by Default a Failed Sample or Window Leaves a Hole and Sampling Continues.
+  Observer &strict() {
+    definition.strict = true;
+    return *this;
+  }
 };
 
 template <class R> Registrar &Registrar::add(const Stream<R> &stream) {
@@ -662,7 +723,7 @@ template <class R> Registrar &Registrar::add(const Observer<R> &observer) {
   for (auto &stream : plugin_.streams_) {
     if (stream.declaration.id() != observer.definition.declaration.id())
       continue;
-    if (stream.sample || stream.window || stream.producer || observer.definition.producer)
+    if (stream.observed() || stream.producer || observer.definition.producer)
       throw std::invalid_argument("Duplicate Stream Producer");
     const bool same_row = stream.declaration.row() == observer.definition.declaration.row();
     const bool same_types = detail::encode(stream.types) == detail::encode(observer.definition.types);
@@ -670,6 +731,7 @@ template <class R> Registrar &Registrar::add(const Observer<R> &observer) {
       throw std::invalid_argument("Observer Row Differs from Its Stream");
     stream.sample = observer.definition.sample;
     stream.window = observer.definition.window;
+    stream.strict = observer.definition.strict;
     stream.sampling = observer.definition.sampling;
     if (observer.definition.declaration.has_interval()) {
       *stream.declaration.mutable_interval() = observer.definition.declaration.interval();

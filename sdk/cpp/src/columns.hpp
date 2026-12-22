@@ -48,8 +48,9 @@ public:
   std::size_t size(std::uint64_t begin, std::uint64_t end) const;
   // The Columns Message Holding Samples [begin, end): Numeric Columns Packed, Others One Entry per Sample.
   std::string encode(std::uint64_t begin, std::uint64_t end) const;
-  // Splits All Samples into [begin, end) Parts Whose Framed InstanceSamplesResponse Fits `limit` Bytes.
-  std::vector<std::pair<std::uint64_t, std::uint64_t>> parts(std::size_t limit) const;
+  // Splits All Samples into [begin, end) Parts Whose Framed InstanceSamplesResponse Fits `limit` Bytes. The First Sample Sits at
+  // `offset` in the Window, and `last` Says Whether the Final One Completes It.
+  std::vector<std::pair<std::uint64_t, std::uint64_t>> parts(std::size_t limit, std::uint64_t offset = 0, bool last = true) const;
 
 private:
   struct Column {

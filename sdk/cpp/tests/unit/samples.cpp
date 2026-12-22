@@ -15,7 +15,7 @@
 
 // Third Party Imports
 #include <catch2/catch_test_macros.hpp>
-
+#include <catch2/generators/catch_generators.hpp>
 // Local Imports
 #include "generated/types.hpp"
 #include "harmos/plugin/v1/instance.grpc.pb.h"
@@ -59,6 +59,7 @@ using std::vector;
 namespace {
 using ::conformance::model::v1::Values;
 using harmos::conformance::Value;
+using harmos::plugin::CollectionRow;
 using harmos::plugin::Context;
 using harmos::plugin::v1::Instance;
 using harmos::plugin::v1::InstanceSamplesRequest;
@@ -164,19 +165,20 @@ public:
   ClientContext context;
   unique_ptr<ClientReaderWriter<InstanceSamplesRequest, InstanceSamplesResponse>> stream;
   bool finished = false;
-  explicit Samples(const SamplesHost &host, bool open = true) : stream(Instance::NewStub(host.channel)->Samples(&context)) {
+  explicit Samples(const SamplesHost &host, bool open = true) : Samples(host.channel) {
     if (open)
       this->open();
   }
+  explicit Samples(const shared_ptr<Channel> &channel) : stream(Instance::NewStub(channel)->Samples(&context)) {}
   ~Samples() {
     if (!finished) {
       context.TryCancel();
       stream->Finish();
     }
   }
-  void open() {
+  void open(const string &name = "example.rows") {
     InstanceSamplesRequest request;
-    request.mutable_open()->set_stream("example.rows");
+    request.mutable_open()->set_stream(name);
     request.mutable_open()->set_scope("opaque-scope");
     REQUIRE(stream->Write(request));
   }
@@ -191,11 +193,11 @@ public:
   void send(const InstanceSamplesRequest &request) {
     REQUIRE(stream->Write(request));
   }
-  void demand(bool active) {
+  void demand(const vector<string> &streams) {
     InstanceSamplesRequest request;
     auto *demand = request.mutable_demand();
-    if (active)
-      demand->add_streams("example.rows");
+    for (const auto &name : streams)
+      demand->add_streams(name);
     send(request);
     REQUIRE(read().has_demand());
   }
@@ -267,18 +269,18 @@ TEST_CASE("Observer Sampling Hooks Acquire First Release Last and Restart") {
   };
   Samples first(host);
   Samples second(host);
-  first.demand(true);
-  second.demand(true);
+  first.demand({"example.rows"});
+  second.demand({"example.rows"});
   REQUIRE(starts == 1);
   first.window(1, 1);
   REQUIRE(first.answer(1, host.message_bytes) == vector<string>{"sample"});
-  first.demand(false);
+  first.demand({});
   REQUIRE(stops == 0);
-  second.demand(false);
+  second.demand({});
   REQUIRE(stops == 1);
-  first.demand(true);
+  first.demand({"example.rows"});
   REQUIRE(starts == 2);
-  first.demand(false);
+  first.demand({});
   REQUIRE(stops == 2);
   REQUIRE(first.finish().ok());
   REQUIRE(second.finish().ok());
@@ -384,6 +386,213 @@ TEST_CASE("A Window Observer Answers the Whole Grant in Parts Within the Message
   REQUIRE(parts > 1);
   for (uint64_t index = 0; index < values.size(); ++index)
     REQUIRE(values[index] == little_endian(3 + index));
+  REQUIRE(samples.finish().ok());
+}
+
+TEST_CASE("A Failure Leaves a Hole and Sampling Continues") {
+  SECTION("Failed Samples Keep the Good Ones Around Them") {
+    SamplesHost host([](Context &context) {
+      if (context.sequence == 2 || context.sequence == 3)
+        throw runtime_error("Read Sensor: Reconnect the Cable");
+      return value(std::to_string(context.sequence));
+    });
+    Samples samples(host);
+    samples.window(1, 1, 4);
+    const auto before = samples.read().batch();
+    const auto hole = samples.read().batch();
+    const auto after = samples.read().batch();
+    REQUIRE((before.offset() == 0 && before.count() == 1 && !before.last() && !before.has_failure()));
+    REQUIRE((hole.offset() == 1 && hole.count() == 2 && !hole.last() && hole.columns().empty()));
+    REQUIRE(hole.failure() == "Read Sensor: Reconnect the Cable");
+    REQUIRE((after.offset() == 3 && after.count() == 1 && after.last() && !after.has_failure()));
+    REQUIRE(harmos::plugin::decode<Values>(before.columns()).value(0) == "1");
+    REQUIRE(harmos::plugin::decode<Values>(after.columns()).value(0) == "4");
+    samples.window(5, 5);
+    REQUIRE(samples.answer(1, host.message_bytes) == vector<string>{"5"});
+    REQUIRE(samples.finish().ok());
+  }
+  SECTION("A Failed Window Is One Hole Unless the Observer Is Strict") {
+    const auto strict = GENERATE(false, true);
+    SamplesHost host(
+        [](Context &, const harmos::plugin::Window &) -> Values {
+          throw runtime_error("Read Buffer: Restart the Device");
+        },
+        64);
+    host.streams[0].strict = strict;
+    Samples samples(host);
+    samples.window(1, 1, 3);
+    if (strict) {
+      REQUIRE(samples.refused().error_message() == "Read Buffer: Restart the Device");
+      return;
+    }
+    const auto hole = samples.read().batch();
+    REQUIRE((hole.offset() == 0 && hole.count() == 3 && hole.last()));
+    REQUIRE(hole.failure() == "Read Buffer: Restart the Device");
+    REQUIRE(samples.finish().ok());
+  }
+}
+
+namespace {
+// Serves What One Catalog Declares.
+class Served {
+public:
+  harmos::plugin::Plugin plugin{"example", "1.0.0"};
+  std::optional<harmos::plugin::Listener> listener;
+  shared_ptr<Channel> channel;
+
+  explicit Served(const std::function<void(harmos::plugin::Registrar &)> &catalog) {
+    plugin.add(catalog);
+    listener.emplace(plugin.start("127.0.0.1:0"));
+    channel = CreateChannel(listener->address(), InsecureChannelCredentials());
+  }
+};
+google::protobuf::Duration second() {
+  google::protobuf::Duration interval;
+  interval.set_seconds(1);
+  return interval;
+}
+// A Trip Stream and a Rail Stream.
+class Supply : public Served {
+public:
+  explicit Supply(std::function<vector<CollectionRow>(Context &)> observer, std::function<void(Context &)> stop = {})
+      : Served([&](harmos::plugin::Registrar &ctx) {
+          ctx.add(harmos::plugin::Collection{.streams = {{"example.trip", Value::descriptor()}, {"example.rail", Values::descriptor()}},
+                                             .observer = std::move(observer),
+                                             .interval = second(),
+                                             .on_stop = std::move(stop)});
+        }) {}
+};
+} // namespace
+
+TEST_CASE("An Observer May Learn Its Row Type at Run Time") {
+  harmos::plugin::DynamicObserver observer{.id = "example.rows", .row = Value::descriptor(), .interval = second()};
+  SECTION("It Returns a Row per Sample") {
+    observer.sample = [](Context &context) {
+      return std::make_unique<Value>(value(std::to_string(context.sequence)));
+    };
+  }
+  SECTION("It Returns a Window's Columns") {
+    observer.window = [](Context &, const harmos::plugin::Window &) {
+      auto columns = std::make_unique<Values>();
+      columns->add_value("1");
+      columns->add_value("2");
+      return columns;
+    };
+  }
+  Served served([&](harmos::plugin::Registrar &ctx) {
+    ctx.add(observer);
+  });
+  Samples samples(served.channel);
+  samples.open();
+  samples.window(1, 1, 2);
+  REQUIRE(samples.answer(2, 1024) == vector<string>{"1", "2"});
+  REQUIRE(samples.finish().ok());
+}
+
+TEST_CASE("A Run-Time Row Type Is Checked Like a Compiled One") {
+  harmos::plugin::DynamicObserver observer{.id = "example.rows", .row = Value::descriptor(), .interval = second()};
+  harmos::plugin::Plugin plugin("example", "1.0.0");
+  const auto add = [&](harmos::plugin::Registrar &ctx) {
+    ctx.add(observer);
+  };
+  REQUIRE_THROWS_AS(plugin.add(add), std::invalid_argument);
+  observer.window = [](Context &, const harmos::plugin::Window &) {
+    return std::make_unique<Value>();
+  };
+  observer.row = Values::descriptor();
+  REQUIRE_THROWS_AS(plugin.add(add), std::invalid_argument);
+  observer.row = Value::descriptor();
+  Served served(add);
+  Samples samples(served.channel);
+  samples.open();
+  samples.window(1, 1);
+  REQUIRE(samples.refused().error_code() == StatusCode::INTERNAL);
+}
+
+TEST_CASE("One Collection Fills Several Streams from One Read") {
+  // Tick 1 Fills Both Streams, Tick 2 Only One, Tick 3 None and Tick 4 Fails.
+  Supply supply([](Context &context) -> vector<CollectionRow> {
+    Values rail;
+    rail.add_value(std::to_string(context.sequence));
+    if (context.sequence == 1)
+      return {{"example.trip", value("over")}, {"example.rail", rail}, {"example.trip", value("under")}};
+    if (context.sequence == 2)
+      return {{"example.rail", rail}};
+    if (context.sequence == 3)
+      return {};
+    throw runtime_error("Read Supply: Reconnect It");
+  });
+  const auto declarations = supply.plugin.declarations();
+  REQUIRE(declarations.streams_size() == 2);
+  for (const auto &stream : declarations.streams())
+    REQUIRE(stream.collection() == "example.rail");
+  Samples samples(supply.channel);
+  samples.open("example.rail");
+  samples.demand({"example.rail", "example.trip"});
+  samples.window(1, 1, 4);
+  vector<harmos::plugin::v1::CollectionBatch> ticks;
+  for (uint64_t index = 0; index < 4; ++index) {
+    ticks.push_back(samples.read().collection());
+    REQUIRE((ticks.back().offset() == index && ticks.back().last() == (index == 3) && ticks.back().has_failure() == (index == 3)));
+  }
+  REQUIRE(ticks[0].streams_size() == 2);
+  REQUIRE(ticks[0].streams(0).stream() == "example.trip");
+  REQUIRE(harmos::plugin::decode<Value>(ticks[0].streams(0).rows(0)).value() == "over");
+  REQUIRE(harmos::plugin::decode<Value>(ticks[0].streams(0).rows(1)).value() == "under");
+  REQUIRE(harmos::plugin::decode<Values>(ticks[0].streams(1).rows(0)).value(0) == "1");
+  REQUIRE(ticks[1].streams_size() == 1);
+  REQUIRE(ticks[2].streams().empty());
+  REQUIRE(ticks[3].streams().empty());
+  REQUIRE(ticks[3].failure() == "Read Supply: Reconnect It");
+  REQUIRE(samples.finish().ok());
+}
+
+TEST_CASE("A Collection Refuses Rows It Did Not Declare") {
+  const string stream = GENERATE("example.other", "example.rail");
+  Supply supply([&](Context &) -> vector<CollectionRow> {
+    return {{stream, value("wrong")}};
+  });
+  Samples samples(supply.channel);
+  samples.open("example.rail");
+  samples.demand({"example.rail"});
+  samples.window(1, 1);
+  REQUIRE(samples.refused().error_message().find(stream) != string::npos);
+}
+
+TEST_CASE("Released Demand Interrupts the Window Before the Stop Hook") {
+  mutex recording;
+  vector<string> events;
+  promise<void> sampling;
+  const auto record = [&](string event) {
+    lock_guard lock(recording);
+    events.push_back(std::move(event));
+  };
+  const auto recorded = [&] {
+    lock_guard lock(recording);
+    return events;
+  };
+  Supply supply(
+      [&](Context &context) -> vector<CollectionRow> {
+        if (context.sequence == 1) {
+          sampling.set_value();
+          context.cancelled();
+          record("observer settled");
+        }
+        return {};
+      },
+      [&](Context &) {
+        record("stopped");
+      });
+  Samples samples(supply.channel);
+  samples.open("example.rail");
+  samples.demand({"example.rail"});
+  samples.window(1, 1);
+  sampling.get_future().get();
+  samples.demand({});
+  REQUIRE(recorded() == vector<string>{"observer settled", "stopped"});
+  samples.demand({"example.trip"});
+  samples.window(2, 2);
+  REQUIRE(samples.read().collection().last());
   REQUIRE(samples.finish().ok());
 }
 

@@ -224,6 +224,61 @@ Plugin &Plugin::lane(const Lane &lane) {
   return *this;
 }
 
+namespace {
+// What Both Run-Time Forms Declare Alike.
+template <class T> detail::StreamDefinition observed(const T &observer) {
+  detail::StreamDefinition definition;
+  definition.strict = observer.strict;
+  definition.sampling->start = observer.on_start;
+  definition.sampling->stop = observer.on_stop;
+  if (observer.interval)
+    *definition.declaration.mutable_interval() = *observer.interval;
+  definition.declaration.set_interval_setting(observer.interval_setting);
+  definition.declaration.set_window_setting(observer.window_setting);
+  return definition;
+}
+void describe(detail::StreamDefinition &definition, const string &id, const google::protobuf::Descriptor *row, const string &description) {
+  if (!row)
+    throw invalid_argument("Declare " + id + ": Give Its Row Type");
+  definition.declaration.set_id(id);
+  definition.declaration.set_row(string(row->full_name()));
+  definition.declaration.set_description(description);
+  definition.types = detail::types(row);
+  definition.row = row;
+}
+} // namespace
+
+Registrar &Registrar::add(const DynamicObserver &observer) {
+  if (!observer.sample == !observer.window)
+    throw invalid_argument("Declare " + observer.id + ": Give Either sample or window");
+  auto definition = observed(observer);
+  describe(definition, observer.id, observer.row, observer.description);
+  detail::validate_row(observer.row);
+  definition.sample = observer.sample;
+  definition.window = observer.window;
+  plugin_.streams_.push_back(std::move(definition));
+  return *this;
+}
+
+Registrar &Registrar::add(const Collection &collection) {
+  if (collection.streams.empty() || !collection.observer)
+    throw invalid_argument("Declare Collection: List at Least One Stream and Give an Observer");
+  auto definition = observed(collection);
+  definition.collect = collection.observer;
+  std::vector<detail::StreamDefinition> streams;
+  for (const auto &stream : collection.streams) {
+    describe(definition, stream.id, stream.row, stream.description);
+    definition.members.emplace(stream.id, definition.declaration.row());
+    streams.push_back(definition);
+  }
+  for (auto &stream : streams) {
+    stream.members = definition.members;
+    stream.declaration.set_collection(definition.members.begin()->first);
+    plugin_.streams_.push_back(std::move(stream));
+  }
+  return *this;
+}
+
 model::v1::Declarations Plugin::declarations() const {
   model::v1::Declarations declarations;
   set<string> lanes;
@@ -276,7 +331,7 @@ model::v1::Declarations Plugin::declarations() const {
       throw invalid_argument("Duplicate Stream");
     bool interval = stream.declaration.has_interval();
     bool setting = !stream.declaration.interval_setting().empty();
-    const bool observer = stream.sample || stream.window;
+    const bool observer = stream.observed();
     if (observer != (interval || setting))
       throw invalid_argument("Observer Requires an Interval");
     if (!observer && !stream.producer)

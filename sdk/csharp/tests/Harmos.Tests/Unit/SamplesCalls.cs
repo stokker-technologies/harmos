@@ -46,16 +46,16 @@ public sealed class SamplesCalls
     var second = new Call();
     var firstServing = service.Samples(first, first, first.Context);
     var secondServing = service.Samples(second, second, second.Context);
-    await first.Demand(true);
-    await second.Demand(true);
+    await first.Demand("google.fixture");
+    await second.Demand("google.fixture");
     Assert.Equal(1, starts);
     await first.Grant(1);
     Assert.Equal(1UL, (await first.ReadBatch()).Count);
-    await first.Demand(false);
+    await first.Demand();
     Assert.Equal(0, stops);
-    await second.Demand(false);
+    await second.Demand();
     Assert.Equal(1, stops);
-    await first.Demand(true);
+    await first.Demand("google.fixture");
     Assert.Equal(2, starts);
     first.Close();
     second.Close();
@@ -240,13 +240,19 @@ public sealed class SamplesCalls
   public async Task StreamEndCancelsTheUnansweredWindow()
   {
     Task<StringValue>? pending = null;
-    var service = Service(context => pending = context.Operation(Echo, new StringValue()));
+    var observed = 0;
+    var service = Service(context =>
+    {
+      observed++;
+      return pending = context.Operation(Echo, new StringValue());
+    });
     var call = new Call();
     var serving = service.Samples(call, call, call.Context);
-    await call.Grant(1);
+    await call.Grant(1, 2);
     Assert.NotNull((await call.Read()).Child);
     call.Close();
     await serving;
+    Assert.Equal(1, observed);
     await Assert.ThrowsAsync<RpcException>(async () => await pending!);
   }
 
@@ -345,7 +351,7 @@ public sealed class SamplesCalls
   }
 
   [Fact]
-  public async Task BothObserverFormsEncodeOneColumnPerFieldInSampleOrder()
+  public async Task EveryObserverFormEncodesOneColumnPerFieldInSampleOrder()
   {
     var rows = new[] { new Reading { Level = 1.5, Count = -2, Label = "a", Tag = new Tag { Name = "x" }, Total = 7 }, new Reading() };
     var columns = new ReadingColumns { Level = { 1.5, 0 }, Count = { -2, 0 }, Label = { "a", "" }, Tag = { new Tag { Name = "x" }, new Tag() }, Total = { 7, 0 } };
@@ -362,7 +368,9 @@ public sealed class SamplesCalls
       new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register("tests.fixture", new Duration { Seconds = 1 },
           context => Task.FromResult(rows[context.Sequence - 1]))),
       new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register<Reading, ReadingColumns>("tests.fixture", new Duration { Seconds = 1 },
-          (context, window) => Task.FromResult(columns)))
+          (context, window) => Task.FromResult(columns))),
+      new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register<Reading>("tests.fixture", new Duration { Seconds = 1 },
+          (context, window) => Task.FromResult<IReadOnlyList<Reading>>(rows)))
     };
     foreach (var plugin in plugins)
     {
@@ -424,16 +432,159 @@ public sealed class SamplesCalls
   }
 
   [Fact]
-  public async Task WindowObserverColumnsMustHoldOneValuePerSample()
+  public async Task WindowObserversMustAnswerEverySample()
   {
-    var plugin = new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register<Reading, ReadingColumns>("tests.fixture", new Duration { Seconds = 1 },
-        (context, window) => Task.FromResult(new ReadingColumns { Level = { 1 }, Count = { 1 }, Label = { "" }, Tag = { new Tag() } })));
-    var call = new Call("tests.fixture");
-    var serving = Serve(plugin).Samples(call, call, call.Context);
-    await call.Grant(1, 2);
-    var refusal = await Assert.ThrowsAsync<RpcException>(() => serving);
-    Assert.Equal(StatusCode.Internal, refusal.StatusCode);
+    Registration[] incomplete =
+    [
+      ctx => ctx.Register<Reading, ReadingColumns>("tests.fixture", new Duration { Seconds = 1 },
+          (context, window) => Task.FromResult(new ReadingColumns { Level = { 1 }, Count = { 1 }, Label = { "" }, Tag = { new Tag() } })),
+      ctx => ctx.Register<Reading>("tests.fixture", new Duration { Seconds = 1 }, (context, window) => Task.FromResult<IReadOnlyList<Reading>>([new()]))
+    ];
+    foreach (var registration in incomplete)
+    {
+      var call = new Call("tests.fixture");
+      var serving = Serve(new Harmos.Plugins.Plugin("tests", "1.0.0").Register(registration)).Samples(call, call, call.Context);
+      await call.Grant(1, 2);
+      var refusal = await Assert.ThrowsAsync<RpcException>(() => serving);
+      Assert.Equal(StatusCode.Internal, refusal.StatusCode);
+    }
   }
+
+  [Fact]
+  public async Task FailedSamplesLeaveAHoleAndSamplingContinues()
+  {
+    // A Device That Times Out Cancels Its Own Task, Which Is a Failed Sample and Not Closed Demand.
+    var service = Service(context => context.Sequence switch
+    {
+      2 => throw new InvalidOperationException("Read Sensor: Reconnect the Cable"),
+      3 => throw new TaskCanceledException("Read Sensor: Timed Out"),
+      _ => Task.FromResult(new StringValue { Value = $"sample{context.Sequence}" })
+    });
+    var call = new Call();
+    var serving = service.Samples(call, call, call.Context);
+    await call.Grant(1, 4);
+    SampleBatch[] parts = [await call.ReadBatch(), await call.ReadBatch(), await call.ReadBatch()];
+    Assert.Equal([(0UL, 1UL, false), (1UL, 2UL, false), (3UL, 1UL, true)], parts.Select(part => (part.Offset, part.Count, part.Last)));
+    Assert.Equal(["", "Read Sensor: Reconnect the Cable", ""], parts.Select(part => part.Failure));
+    Assert.True(parts[1].Columns.IsEmpty);
+    Assert.Equal(["sample1", "sample4"], new[] { parts[0], parts[2] }.SelectMany(part => Labels.Parser.ParseFrom(part.Columns).Value));
+    await call.Grant(5);
+    Assert.Equal(["sample5"], Labels.Parser.ParseFrom((await call.ReadBatch()).Columns).Value);
+    call.Close();
+    await serving;
+  }
+
+  [Fact]
+  public async Task AFailedWindowIsAHoleUnlessTheObserverIsStrict()
+  {
+    foreach (var strict in new[] { false, true })
+    {
+      var plugin = new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register<Reading, ReadingColumns>("tests.fixture",
+          new Duration { Seconds = 1 }, (context, window) => throw new InvalidOperationException("Read Buffer: Restart the Device"), strict: strict));
+      var call = new Call("tests.fixture");
+      var serving = Serve(plugin).Samples(call, call, call.Context);
+      await call.Grant(1, 3);
+      if (strict)
+      {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => serving);
+        continue;
+      }
+      var part = await call.ReadBatch();
+      Assert.Equal((0UL, 3UL, true, "Read Buffer: Restart the Device"), (part.Offset, part.Count, part.Last, part.Failure));
+      call.Close();
+      await serving;
+    }
+  }
+
+  [Fact]
+  public async Task OneCollectionFillsSeveralStreamsFromOneRead()
+  {
+    // Tick 1 Fills Both Streams, Tick 2 Only One, Tick 3 None and Tick 4 Fails.
+    var plugin = Collection(context => Task.FromResult<IReadOnlyList<(string, IMessage)>>(context.Sequence switch
+    {
+      1 => [("tests.trip", new StringValue { Value = "over" }), ("tests.rail", new Reading { Level = 1 }), ("tests.trip", new StringValue { Value = "under" })],
+      2 => [("tests.rail", new Reading { Level = 2 })],
+      3 => [],
+      _ => throw new InvalidOperationException("Read Supply: Reconnect It")
+    }));
+    var declared = plugin.Declarations().Streams;
+    Assert.Equal([("tests.trip", "tests.rail"), ("tests.rail", "tests.rail")], declared.Select(stream => (stream.Id, stream.Collection)));
+    var call = new Call("tests.rail");
+    var serving = Serve(plugin).Samples(call, call, call.Context);
+    await call.Demand("tests.rail", "tests.trip");
+    await call.Grant(1, 4);
+    var ticks = new List<CollectionBatch>();
+    do
+      ticks.Add((await call.Read()).Collection);
+    while (!ticks[^1].Last);
+    Assert.Equal([0UL, 1UL, 2UL, 3UL], ticks.Select(tick => tick.Offset));
+    Assert.Equal(["over", "under"], ticks[0].Streams.Single(rows => rows.Stream == "tests.trip").Rows.Select(row => StringValue.Parser.ParseFrom(row).Value));
+    Assert.Equal([1, 2], ticks.Take(2).Select(tick => Reading.Parser.ParseFrom(tick.Streams.Single(rows => rows.Stream == "tests.rail").Rows.Single()).Level));
+    Assert.All(ticks.Skip(1).Take(1), tick => Assert.Single(tick.Streams));
+    Assert.All(ticks.Skip(2), tick => Assert.Empty(tick.Streams));
+    Assert.Equal([false, false, false, true], ticks.Select(tick => tick.HasFailure));
+    Assert.Equal("Read Supply: Reconnect It", ticks[3].Failure);
+    call.Close();
+    await serving;
+  }
+
+  [Theory]
+  [InlineData("tests.other")]
+  [InlineData("tests.rail")]
+  public async Task ACollectionRefusesRowsItDidNotDeclare(string stream)
+  {
+    var plugin = Collection(context => Task.FromResult<IReadOnlyList<(string, IMessage)>>([(stream, new StringValue())]));
+    var call = new Call("tests.rail");
+    var serving = Serve(plugin).Samples(call, call, call.Context);
+    await call.Demand("tests.rail");
+    await call.Grant(1);
+    var refusal = await Assert.ThrowsAsync<RpcException>(() => serving);
+    Assert.Contains(stream, refusal.Status.Detail);
+  }
+
+  [Fact]
+  public async Task ReleasedDemandInterruptsTheWindowBeforeTheStopHook()
+  {
+    var events = new List<string>();
+    var sampling = new SemaphoreSlim(0);
+    var plugin = Collection(async context =>
+    {
+      if (context.Sequence > 1)
+        return [];
+      sampling.Release();
+      try
+      {
+        await Task.Delay(Timeout.Infinite, context.CancellationToken);
+      }
+      finally
+      {
+        events.Add("observer settled");
+      }
+      return [];
+    }, context =>
+    {
+      events.Add("stopped");
+      return Task.CompletedTask;
+    });
+    var call = new Call("tests.rail");
+    var serving = Serve(plugin).Samples(call, call, call.Context);
+    await call.Demand("tests.rail");
+    await call.Grant(1);
+    await sampling.WaitAsync();
+    await call.Demand();
+    Assert.Equal(["observer settled", "stopped"], events);
+    await call.Demand("tests.trip");
+    await call.Grant(2);
+    Assert.True((await call.Read()).Collection.Last);
+    call.Close();
+    await serving;
+    Assert.Equal(["observer settled", "stopped", "stopped"], events);
+  }
+
+  private static Harmos.Plugins.Plugin Collection(Func<Harmos.Plugins.Context, Task<IReadOnlyList<(string, IMessage)>>> observer,
+      Func<Harmos.Plugins.Context, Task>? onStop = null) => new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register(
+      [new CollectionStream("tests.trip", StringValue.Descriptor), new CollectionStream("tests.rail", Reading.Descriptor)],
+      new Duration { Seconds = 1 }, observer, onStop: onStop));
 
   private static PluginService Service(Func<Harmos.Plugins.Context, Task<StringValue>> observer, bool device = false)
   {
@@ -467,12 +618,9 @@ public sealed class SamplesCalls
     }
     public Task WriteAsync(InstanceSamplesResponse message) => output.Writer.WriteAsync(message).AsTask();
     public ValueTask Send(InstanceSamplesRequest message) => input.Writer.WriteAsync(message);
-    public async Task Demand(bool active)
+    public async Task Demand(params string[] streams)
     {
-      var request = new InstanceSamplesRequest { Demand = new CollectionDemand() };
-      if (active)
-        request.Demand.Streams.Add("google.fixture");
-      await Send(request);
+      await Send(new InstanceSamplesRequest { Demand = new CollectionDemand { Streams = { streams } } });
       Assert.Equal(InstanceSamplesResponse.FrameOneofCase.Demand, (await Read()).FrameCase);
     }
     public ValueTask Grant(ulong sequence, ulong count = 1) => Send(new InstanceSamplesRequest
