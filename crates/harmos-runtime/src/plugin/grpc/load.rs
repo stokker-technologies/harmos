@@ -25,6 +25,7 @@ use std::{
 
 // Third Party Imports
 use futures_util::{FutureExt, future::BoxFuture};
+use tokio::sync::oneshot;
 
 // Local Imports
 use super::Error;
@@ -63,6 +64,7 @@ pub struct Request {
 /// A Load's Invocation; Dropping It Unsettled Cancels the Operation, So Its Work Ends Where It Stands.
 struct Cancelling {
     invocation: crate::operations::NativeInvocation<Load>,
+    request: Request,
     settled: bool,
 }
 
@@ -119,6 +121,8 @@ impl Drop for Cancelling {
         if !self.settled {
             self.invocation.request_cancel();
         }
+        // Work a Cancellation or Deadline Overtook Before It Ran Is Dropped Here.
+        drop(self.request.work.lock().expect("plugin load lock is healthy").take());
     }
 }
 
@@ -147,8 +151,8 @@ pub(super) async fn load<T: Send + 'static>(
         Some(policy) => (policy, "per-call policy override"),
         None => (operations.registry.plugin_load, "GrpcPluginSettings.policy.load"),
     };
-    let loaded = match operations.submit_native_with::<Load>(request, policy) {
-        Ok(invocation) => Cancelling { invocation, settled: false }.await.map(|_| ()),
+    let loaded = match operations.submit_native_with::<Load>(request.clone(), policy) {
+        Ok(invocation) => Cancelling { invocation, request, settled: false }.await.map(|_| ()),
         Err(error) => Err(error),
     };
     let finished = outcome.lock().expect("plugin load outcome lock is healthy").take();
@@ -165,6 +169,34 @@ pub(super) async fn load<T: Send + 'static>(
     }
 }
 
+/// Run `work` Until `stopped` Resolves, as One Load Under `options`, or Within the Caller's Own Load Without Them.
+///
+/// Returns only once `work` is dropped, whether it finished, missed its deadline or was stopped: the operation names it
+/// admitted are free by then, so the plugin's next activation can admit them again.
+pub(super) async fn load_until<T: Send + 'static, S>(
+    operations: &Manager, plugin: &str, options: Option<LoadOptions>, stopped: impl Future<Output = S>,
+    work: impl Future<Output = Result<T, Error>> + Send + 'static,
+) -> Result<Result<T, Error>, S> {
+    let (held, dropped) = oneshot::channel::<()>();
+    let work = async move {
+        let _held = held;
+        work.await
+    };
+    let loading = async {
+        match options {
+            Some(options) => load(operations, plugin, options, work).await,
+            None => work.await,
+        }
+    };
+    let result = tokio::select! {
+        biased;
+        reason = stopped => Err(reason),
+        result = loading => Ok(result),
+    };
+    let _ = dropped.await;
+    result
+}
+
 /* === Tests === */
 
 #[cfg(test)]
@@ -173,7 +205,7 @@ mod tests {
 
     use tokio::sync;
 
-    use super::{Error, LoadOptions, load};
+    use super::{Error, LoadOptions, load, load_until};
     use crate::{Runtime, clock::Clock, clock::tests::Model};
 
     #[tokio::test]
@@ -211,6 +243,32 @@ mod tests {
         assert!(matches!(result, Err(Error::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof));
         assert!(process.try_lock().is_ok());
         assert_eq!(clock.now(), origin);
+        runtime.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn stopped_load_returns_after_its_work_released_what_it_admitted() {
+        let runtime = Runtime::<Model>::start_with((), (), |_| {}).await.unwrap();
+        let admission = Arc::new(());
+
+        // Stop a Load Before Its Work Ran, Then One Whose Work Is Under Way.
+        for running in [false, true] {
+            let held = admission.clone();
+            let (entered, entering) = sync::oneshot::channel();
+            let work = async move {
+                let _held = held;
+                let _ = entered.send(());
+                std::future::pending::<Result<(), Error>>().await
+            };
+            let stopped = async {
+                if running {
+                    entering.await.unwrap();
+                }
+            };
+            let result = load_until(&runtime.operations, "managed", Some(LoadOptions::default()), stopped, work).await;
+            assert!(matches!(result, Err(())));
+            assert_eq!(Arc::strong_count(&admission), 1, "running: {running}");
+        }
         runtime.stop().await.unwrap();
     }
 }

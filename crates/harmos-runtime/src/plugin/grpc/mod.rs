@@ -482,10 +482,11 @@ impl Attached {
                 let admission = operations.admit_grpc(&activation).inspect_err(|_| {
                     activation.connection.closed.send_replace(true);
                 })?;
-                activation.admission = Some(Arc::new(admission));
+                // The Manager May Still Queue Its Copy When This Start Is Cancelled, So Only This Load Holds the Admission.
                 if let Some(entry) = entry {
                     entry.manager.admitted(activation.clone()).await.map_err(|error| Error::Invalid(error.to_string()))?;
                 }
+                activation.admission = Some(Arc::new(admission));
                 *admitted.lock().expect("startup activation lock is healthy") = Some(activation.clone());
                 activation.initialize().await?;
                 let publications = Publications::open(&streams, &activation, &clock, &settings, &operations).await?;
@@ -501,19 +502,15 @@ impl Attached {
                 None => future::pending().await,
             }
         };
-        let setup = async {
-            match options {
-                Some(options) => load::load(&operations, &plugin, options, setup).await,
-                None => setup.await,
+        let stopped = async {
+            tokio::select! {
+                biased;
+                _ = dropped => Error::Invalid("Cancel Plugin Startup: attachment dropped".into()),
+                () = cancelled => Error::Invalid("Cancel Plugin Startup: entry stopped".into()),
+                () = participant.settling() => Error::Invalid("Stop Plugin Startup: host is shutting down".into()),
             }
         };
-        let result = tokio::select! {
-            biased;
-            _ = dropped => Err(Error::Invalid("Cancel Plugin Startup: attachment dropped".into())),
-            () = cancelled => Err(Error::Invalid("Cancel Plugin Startup: entry stopped".into())),
-            () = participant.settling() => Err(Error::Invalid("Stop Plugin Startup: host is shutting down".into())),
-            result = setup => result,
-        };
+        let result = load::load_until(&operations, &plugin, options, stopped, setup).await.unwrap_or_else(Err);
         // An Ended Load Has Released the Process, Whether It Finished, Missed Its Deadline or Was Cancelled.
         let mut process = launched.close().await;
         let admitted = admitted.lock().expect("startup activation lock is healthy").take();
@@ -965,11 +962,8 @@ async fn supervise<A: Application>(session: Session<A>, status: &watch::Sender<S
                     }
                 }
             };
-            let reconnected = tokio::select! {
-                biased;
-                _ = stopping(&mut stop, &mut participant) => None,
-                result = load::load(&operations, activation.owner(), LoadOptions::default(), attempt) => Some(result),
-            };
+            let stopped = stopping(&mut stop, &mut participant);
+            let reconnected = load::load_until(&operations, activation.owner(), Some(LoadOptions::default()), stopped, attempt).await.ok();
             let admitted = admitted.lock().expect("reconnect activation lock is healthy").take();
             if !matches!(reconnected, Some(Ok(_)))
                 && let Some(next) = admitted
