@@ -99,6 +99,24 @@ struct Collection {
   bool strict = false;
 };
 
+// A Stream and Its Observer Whose Row Type Is Known Only at Run Time. Give One of `sample`, Which Returns a Row, and `window`,
+// Which Returns a Message That Repeats Every Row Field with One Value per Sample.
+struct DynamicObserver {
+  std::string id;
+  const google::protobuf::Descriptor *row = nullptr;
+  std::string description{};
+  std::function<std::unique_ptr<google::protobuf::Message>(Context &)> sample{};
+  std::function<std::unique_ptr<google::protobuf::Message>(Context &, const Window &)> window{};
+  std::optional<google::protobuf::Duration> interval{};
+  std::string interval_setting{};
+  // Names a Plugin Duration Setting That Overrides the Host's Window Length.
+  std::string window_setting{};
+  std::function<void(Context &)> on_start{};
+  std::function<void(Context &)> on_stop{};
+  // Ends Sampling at the First Failure; by Default It Leaves a Hole and Sampling Continues.
+  bool strict = false;
+};
+
 struct Gap {
   std::uint64_t missed;
 };
@@ -427,6 +445,7 @@ public:
   template <class R> Registrar &add(const Stream<R> &stream);
   template <class R> Registrar &add(const Observer<R> &observer);
   Registrar &add(const Collection &collection);
+  Registrar &add(const DynamicObserver &observer);
   template <class T> Registrar &add(Descriptor<T>) {
     detail::merge(plugin_.messages_, detail::types(T::descriptor()));
     return *this;

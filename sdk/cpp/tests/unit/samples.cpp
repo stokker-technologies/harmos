@@ -433,27 +433,81 @@ TEST_CASE("A Failure Leaves a Hole and Sampling Continues") {
 }
 
 namespace {
-// Serves One Collection of a Trip Stream and a Rail Stream.
-class Supply {
+// Serves What One Catalog Declares.
+class Served {
 public:
   harmos::plugin::Plugin plugin{"example", "1.0.0"};
   std::optional<harmos::plugin::Listener> listener;
   shared_ptr<Channel> channel;
 
-  explicit Supply(std::function<vector<CollectionRow>(Context &)> observer, std::function<void(Context &)> stop = {}) {
-    google::protobuf::Duration interval;
-    interval.set_seconds(1);
-    plugin.add([&](harmos::plugin::Registrar &ctx) {
-      ctx.add(harmos::plugin::Collection{.streams = {{"example.trip", Value::descriptor()}, {"example.rail", Values::descriptor()}},
-                                         .observer = std::move(observer),
-                                         .interval = interval,
-                                         .on_stop = std::move(stop)});
-    });
+  explicit Served(const std::function<void(harmos::plugin::Registrar &)> &catalog) {
+    plugin.add(catalog);
     listener.emplace(plugin.start("127.0.0.1:0"));
     channel = CreateChannel(listener->address(), InsecureChannelCredentials());
   }
 };
+google::protobuf::Duration second() {
+  google::protobuf::Duration interval;
+  interval.set_seconds(1);
+  return interval;
+}
+// A Trip Stream and a Rail Stream.
+class Supply : public Served {
+public:
+  explicit Supply(std::function<vector<CollectionRow>(Context &)> observer, std::function<void(Context &)> stop = {})
+      : Served([&](harmos::plugin::Registrar &ctx) {
+          ctx.add(harmos::plugin::Collection{.streams = {{"example.trip", Value::descriptor()}, {"example.rail", Values::descriptor()}},
+                                             .observer = std::move(observer),
+                                             .interval = second(),
+                                             .on_stop = std::move(stop)});
+        }) {}
+};
 } // namespace
+
+TEST_CASE("An Observer May Learn Its Row Type at Run Time") {
+  harmos::plugin::DynamicObserver observer{.id = "example.rows", .row = Value::descriptor(), .interval = second()};
+  SECTION("It Returns a Row per Sample") {
+    observer.sample = [](Context &context) {
+      return std::make_unique<Value>(value(std::to_string(context.sequence)));
+    };
+  }
+  SECTION("It Returns a Window's Columns") {
+    observer.window = [](Context &, const harmos::plugin::Window &) {
+      auto columns = std::make_unique<Values>();
+      columns->add_value("1");
+      columns->add_value("2");
+      return columns;
+    };
+  }
+  Served served([&](harmos::plugin::Registrar &ctx) {
+    ctx.add(observer);
+  });
+  Samples samples(served.channel);
+  samples.open();
+  samples.window(1, 1, 2);
+  REQUIRE(samples.answer(2, 1024) == vector<string>{"1", "2"});
+  REQUIRE(samples.finish().ok());
+}
+
+TEST_CASE("A Run-Time Row Type Is Checked Like a Compiled One") {
+  harmos::plugin::DynamicObserver observer{.id = "example.rows", .row = Value::descriptor(), .interval = second()};
+  harmos::plugin::Plugin plugin("example", "1.0.0");
+  const auto add = [&](harmos::plugin::Registrar &ctx) {
+    ctx.add(observer);
+  };
+  REQUIRE_THROWS_AS(plugin.add(add), std::invalid_argument);
+  observer.window = [](Context &, const harmos::plugin::Window &) {
+    return std::make_unique<Value>();
+  };
+  observer.row = Values::descriptor();
+  REQUIRE_THROWS_AS(plugin.add(add), std::invalid_argument);
+  observer.row = Value::descriptor();
+  Served served(add);
+  Samples samples(served.channel);
+  samples.open();
+  samples.window(1, 1);
+  REQUIRE(samples.refused().error_code() == StatusCode::INTERNAL);
+}
 
 TEST_CASE("One Collection Fills Several Streams from One Read") {
   // Tick 1 Fills Both Streams, Tick 2 Only One, Tick 3 None and Tick 4 Fails.

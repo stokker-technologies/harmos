@@ -294,8 +294,10 @@ private:
         value = stream_->window(context, window);
       });
       auto &columns = add(0, window.count, failure);
-      if (!failure)
+      if (!failure) {
+        validate_columns(stream_->row, value->GetDescriptor());
         columns.extend(*value, window.count);
+      }
     } else {
       for (std::uint64_t index = 0; index < window.count; ++index) {
         const auto failure = attempt(window_state, window.sequence + index, [&](Context &context) {

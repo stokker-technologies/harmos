@@ -224,31 +224,57 @@ Plugin &Plugin::lane(const Lane &lane) {
   return *this;
 }
 
+namespace {
+// What Both Run-Time Forms Declare Alike.
+template <class T> detail::StreamDefinition observed(const T &observer) {
+  detail::StreamDefinition definition;
+  definition.strict = observer.strict;
+  definition.sampling->start = observer.on_start;
+  definition.sampling->stop = observer.on_stop;
+  if (observer.interval)
+    *definition.declaration.mutable_interval() = *observer.interval;
+  definition.declaration.set_interval_setting(observer.interval_setting);
+  definition.declaration.set_window_setting(observer.window_setting);
+  return definition;
+}
+void describe(detail::StreamDefinition &definition, const string &id, const google::protobuf::Descriptor *row, const string &description) {
+  if (!row)
+    throw invalid_argument("Declare " + id + ": Give Its Row Type");
+  definition.declaration.set_id(id);
+  definition.declaration.set_row(string(row->full_name()));
+  definition.declaration.set_description(description);
+  definition.types = detail::types(row);
+  definition.row = row;
+}
+} // namespace
+
+Registrar &Registrar::add(const DynamicObserver &observer) {
+  if (!observer.sample == !observer.window)
+    throw invalid_argument("Declare " + observer.id + ": Give Either sample or window");
+  auto definition = observed(observer);
+  describe(definition, observer.id, observer.row, observer.description);
+  detail::validate_row(observer.row);
+  definition.sample = observer.sample;
+  definition.window = observer.window;
+  plugin_.streams_.push_back(std::move(definition));
+  return *this;
+}
+
 Registrar &Registrar::add(const Collection &collection) {
   if (collection.streams.empty() || !collection.observer)
     throw invalid_argument("Declare Collection: List at Least One Stream and Give an Observer");
-  detail::StreamDefinition definition;
+  auto definition = observed(collection);
   definition.collect = collection.observer;
-  definition.strict = collection.strict;
-  definition.sampling->start = collection.on_start;
-  definition.sampling->stop = collection.on_stop;
+  std::vector<detail::StreamDefinition> streams;
   for (const auto &stream : collection.streams) {
-    if (!stream.row)
-      throw invalid_argument("Declare Collection: Give " + stream.id + " a Row Type");
-    definition.members.emplace(stream.id, stream.row->full_name());
+    describe(definition, stream.id, stream.row, stream.description);
+    definition.members.emplace(stream.id, definition.declaration.row());
+    streams.push_back(definition);
   }
-  if (collection.interval)
-    *definition.declaration.mutable_interval() = *collection.interval;
-  definition.declaration.set_interval_setting(collection.interval_setting);
-  definition.declaration.set_window_setting(collection.window_setting);
-  definition.declaration.set_collection(definition.members.begin()->first);
-  for (const auto &stream : collection.streams) {
-    definition.declaration.set_id(stream.id);
-    definition.declaration.set_row(string(stream.row->full_name()));
-    definition.declaration.set_description(stream.description);
-    definition.types = detail::types(stream.row);
-    definition.row = stream.row;
-    plugin_.streams_.push_back(definition);
+  for (auto &stream : streams) {
+    stream.members = definition.members;
+    stream.declaration.set_collection(definition.members.begin()->first);
+    plugin_.streams_.push_back(std::move(stream));
   }
   return *this;
 }
