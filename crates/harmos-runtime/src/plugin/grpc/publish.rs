@@ -1108,10 +1108,12 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                     }
                     for (writer, row) in staged {
                         let id = writer.stream().definition().id().to_owned();
+                        // A Demand That Ends While Its Row Waits for Admission Still Owes the Gap.
                         let receipt = writer
-                            .admit_clocked_row(row, gaps.remove(&id), &[clock, &host])
+                            .admit_clocked_row(row, gaps.get(&id).cloned(), &[clock, &host])
                             .await
                             .map_err(|error| admission(&id, error))?;
+                        gaps.remove(&id);
                         ingested_members.insert(id, (writer, receipt));
                     }
                     settled = through;
@@ -1155,12 +1157,13 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                                             scope: scope.clone(),
                                             source_unix_nanos: None,
                                         },
-                                        gaps.remove(&stream),
+                                        gaps.get(&stream).cloned(),
                                         &[clock, &host],
                                     )
                                     .await
                                     .map_err(|error| admission(&stream, error))?,
                             );
+                            gaps.remove(&stream);
                             ingested_through = receipt;
                             settled += u128::from(count);
                         }
