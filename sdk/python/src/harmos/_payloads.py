@@ -14,19 +14,22 @@
 import re
 import sys
 from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 from enum import Enum
 from functools import partial
 from operator import attrgetter
 from types import NoneType, UnionType
-from typing import Any, ClassVar, ForwardRef, NamedTuple, TypeVar, Union, Unpack, get_args, get_origin
+from typing import Annotated, Any, ClassVar, ForwardRef, Literal, NamedTuple, TypeVar, Union, Unpack, get_args, get_origin
 
 # Third Party Imports
 from google.protobuf.descriptor_pb2 import DescriptorProto, FieldDescriptorProto, FileDescriptorProto
 from google.protobuf.descriptor_pool import DescriptorPool
+from google.protobuf.duration_pb2 import Duration
 from google.protobuf.empty_pb2 import Empty
 from google.protobuf.message import Message
 from google.protobuf.message_factory import GetMessageClass
-from pydantic import BaseModel, ConfigDict
+from google.protobuf.timestamp_pb2 import Timestamp
+from pydantic import BaseModel, ConfigDict, Field
 
 # Local Imports
 
@@ -43,11 +46,20 @@ SCALARS: dict[object, FieldDescriptorProto.Type.ValueType] = {
     bool: FieldDescriptorProto.TYPE_BOOL,
     str: FieldDescriptorProto.TYPE_STRING,
     bytes: FieldDescriptorProto.TYPE_BYTES,
+    date: FieldDescriptorProto.TYPE_STRING,
 }
-SUPPORTED = "float, int, bool, str, bytes, an Int Enum, a Model, T | None, list[T] or dict[str, T]"
+# Marks the Integers That Cross as uint64.
+UNSIGNED = "harmos.unsigned"
+SUPPORTED = (
+    "float, int, UInt64, bool, str, bytes, date, datetime, timedelta, an Int or Text Enum, a Text Literal, a Model, "
+    "T | None, list[T] or dict[str, T]"
+)
+WELL_KNOWN: dict[object, type[Message]] = {datetime: Timestamp, timedelta: Duration}
 
 # Code-First Types Share One Pool Apart From Generated Protocol Types.
 POOL = DescriptorPool()
+for known in WELL_KNOWN.values():
+    POOL.AddSerializedFile(known.DESCRIPTOR.file.serialized_pb)
 MESSAGES: dict[type, type[Message]] = {}
 # Each Model's Field Plan Is Built With Its Message and Drives encode and decode.
 PLANS: dict[type, tuple["FieldPlan", ...]] = {}
@@ -55,6 +67,11 @@ NAMES: dict[str, type] = {}
 BUILDING: list[type] = []
 
 # === Types === #
+
+type _Shape = type[list] | type[dict] | None
+
+# An Integer From 0 Through 2**64 - 1, Exact on the Wire Where a Plain int Is Signed.
+UInt64 = Annotated[int, Field(ge=0, le=2**64 - 1), UNSIGNED]
 
 # === Classes === #
 
@@ -124,7 +141,8 @@ def message_class(model: type[Model]) -> type[Message]:
     BUILDING.append(model)
     try:
         plan = tuple(
-            _field(file, message, model, field, info.annotation, number)
+            # Pydantic Moves a Field's Own Annotated Metadata Off Its Annotation.
+            _field(file, message, model, field, UInt64 if UNSIGNED in info.metadata else info.annotation, number)
             for number, (field, info) in enumerate(model.model_fields.items(), start=1)
         )
     finally:
@@ -204,20 +222,40 @@ def _field(
         entry.type, type_name = _element(file, owner, field, annotation)
     if type_name:
         entry.type_name = type_name
+    if get_origin(element) is Annotated:
+        element = get_args(element)[0]
     # Nested Models Encode as Keyword Dicts the Message Constructor Builds in Place; Enums Cross as Their Int Values.
     if isinstance(element, type) and issubclass(element, Model):
         return FieldPlan(field, optional, _each(shape, partial(_fields, element)), _each(shape, partial(decode, element)))
     if isinstance(element, type) and issubclass(element, Enum):
         return FieldPlan(field, optional, _each(shape, attrgetter("value")), shape)
+    if element is date:
+        return FieldPlan(field, optional, _each(shape, date.isoformat), shape)
+    if element is datetime:
+        return FieldPlan(field, optional, _each(shape, partial(_instant, owner, field)), _each(shape, _moment))
+    if element is timedelta:
+        return FieldPlan(field, optional, _each(shape, _span), _each(shape, lambda value: value.ToTimedelta()))
     return FieldPlan(field, optional, None, shape)
 
 
 def _element(
     file: FileDescriptorProto, owner: type[Model], field: str, annotation: object
 ) -> tuple[FieldDescriptorProto.Type.ValueType, str]:
+    if get_origin(annotation) is Annotated:
+        if UNSIGNED in get_args(annotation):
+            return FieldDescriptorProto.TYPE_UINT64, ""
+        annotation = get_args(annotation)[0]
+    if get_origin(annotation) is Literal and all(type(value) is str for value in get_args(annotation)):
+        return FieldDescriptorProto.TYPE_STRING, ""
+    known = WELL_KNOWN.get(annotation)
+    if known is not None:
+        _depend(file, known.DESCRIPTOR.file.name)
+        return FieldDescriptorProto.TYPE_MESSAGE, f".{known.DESCRIPTOR.full_name}"
     if annotation in SCALARS:
         return SCALARS[annotation], ""
     if isinstance(annotation, type) and issubclass(annotation, Enum):
+        if len(annotation) and all(isinstance(member.value, str) for member in annotation):
+            return FieldDescriptorProto.TYPE_STRING, ""
         return FieldDescriptorProto.TYPE_ENUM, _enum(file, owner, field, annotation)
     if isinstance(annotation, type) and issubclass(annotation, Model):
         if annotation is owner:
@@ -237,7 +275,7 @@ def _enum(file: FileDescriptorProto, owner: type[Model], field: str, kind: type[
     if NAMES.get(name) is not kind:
         members = list(kind)
         if any(type(member.value) is not int for member in members):
-            raise ValueError(f"Declare Payload {owner.__name__}.{field}: Give {kind.__name__} Only Int Values")
+            raise ValueError(f"Declare Payload {owner.__name__}.{field}: Give {kind.__name__} Only Int or Only Text Values")
         if all(member.value != 0 for member in members):
             raise ValueError(f"Declare Payload {owner.__name__}.{field}: Give {kind.__name__} a Zero Member")
         _claim(name, kind)
@@ -251,6 +289,24 @@ def _enum(file: FileDescriptorProto, owner: type[Model], field: str, kind: type[
         POOL.Add(definition)
     _depend(file, location)
     return f".{name}"
+
+
+def _instant(owner: type[Model], field: str, value: datetime) -> dict[str, int]:
+    if value.utcoffset() is None:
+        raise ValueError(f"Encode {owner.__name__}.{field}: Give the datetime a Time Zone")
+    instant = Timestamp()
+    instant.FromDatetime(value)
+    return {"seconds": instant.seconds, "nanos": instant.nanos}
+
+
+def _moment(value: Timestamp) -> datetime:
+    return value.ToDatetime(tzinfo=UTC)
+
+
+def _span(value: timedelta) -> dict[str, int]:
+    span = Duration()
+    span.FromTimedelta(value)
+    return {"seconds": span.seconds, "nanos": span.nanos}
 
 
 def _depend(file: FileDescriptorProto, dependency: str) -> None:
@@ -267,7 +323,7 @@ def _fields(model: type[Model], value: Model) -> dict[str, object]:
     return fields
 
 
-def _each(shape: type[list] | type[dict] | None, convert: Callable[[Any], object]) -> Callable[[Any], object]:
+def _each(shape: _Shape, convert: Callable[[Any], object]) -> Callable[[Any], object]:
     if shape is list:
         return lambda items: [convert(item) for item in items]
     if shape is dict:
