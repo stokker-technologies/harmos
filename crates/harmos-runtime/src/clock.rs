@@ -273,6 +273,57 @@ pub(crate) mod tests {
         runtime.stop().await.unwrap();
     }
 
+    /// Tries to Move Scoped Time at the Instant an Answer Wakes Its Caller.
+    struct Delivery {
+        clock: Clock,
+        controller: Controller,
+        caller: std::task::Waker,
+        moved: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl std::task::Wake for Delivery {
+        fn wake(self: Arc<Self>) {
+            let before = self.clock.now();
+            let mut advance = Box::pin(self.controller.advance_by(Duration::from_secs(1)));
+            let _ = advance.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop()));
+            if self.clock.now() != before {
+                self.moved.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            self.caller.wake_by_ref();
+        }
+    }
+
+    #[tokio::test]
+    async fn scoped_time_stands_still_until_an_answer_wakes_its_caller() {
+        // Bind a Virtual Unit Whose Waits Are Already Released, So the Call Answers at Once.
+        let runtime = crate::Runtime::<Model>::start_with((), (), |_| {}).await.unwrap();
+        let batch = harmos_operations::execution::__private::Catalog::new().entry(wait_operation().unwrap());
+        runtime.register_batch(batch.lane(crate::operations::Lane::default())).await.unwrap();
+        let (clock, controller) = Clock::virtual_at(SystemTime::UNIX_EPOCH);
+        let unit = Arc::new(crate::operations::clock::Unit::new(clock.clone()));
+        unit.wind_down.request();
+        let mut context = crate::operations::CallContext::default();
+        context.insert(unit.wind_down.clone()).unwrap();
+        context.insert(unit).unwrap();
+
+        // The Answer Reaches the Caller While the Call Still Holds the Unit's Clock.
+        let mut call = Box::pin(runtime.operations.with_context(context).submit::<Wait>(Wait {}).unwrap());
+        let moved = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        std::future::poll_fn(|task| {
+            let delivery = Arc::new(Delivery {
+                clock: clock.clone(),
+                controller: controller.clone(),
+                caller: task.waker().clone(),
+                moved: moved.clone(),
+            });
+            call.as_mut().poll(&mut std::task::Context::from_waker(&delivery.into()))
+        })
+        .await
+        .unwrap();
+        assert!(!moved.load(std::sync::atomic::Ordering::SeqCst), "Scoped Time Moved Before the Caller Had Its Answer");
+        runtime.stop().await.unwrap();
+    }
+
     #[tokio::test]
     async fn wind_down_releases_native_scope_waits_without_recording_failure() {
         let (clock, _) = Clock::virtual_at(SystemTime::UNIX_EPOCH);

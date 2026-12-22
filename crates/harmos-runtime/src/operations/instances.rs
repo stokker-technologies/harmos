@@ -274,11 +274,13 @@ impl Instances {
                     drop(queued_driver);
                     match prepared.await {
                         Ok((mut prepared, cause)) => {
+                            // The Scoped Clock Stays Held Until the Answer Wakes Its Caller, So No Time Passes Between Them.
                             let activity = prepared.activity.take();
-                            let answer = crate::clock::scoped_activity(activity, execution::execute(owner, prepared, execution, cause))
-                                .instrument(dispatch)
-                                .await;
-                            let _ = reply.send(answer);
+                            crate::clock::scoped_activity(activity, async {
+                                let answer = execution::execute(owner, prepared, execution, cause).instrument(dispatch).await;
+                                let _ = reply.send(answer);
+                            })
+                            .await;
                         }
                         Err(_) => control.finished(),
                     }
