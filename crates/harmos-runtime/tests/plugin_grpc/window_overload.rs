@@ -18,8 +18,8 @@
 // Standard Library Imports
 use std::{
     fmt::{self, Write},
-    num::NonZeroU32,
-    sync::{Arc, Mutex},
+    num::{NonZeroU32, NonZeroUsize},
+    sync::{Arc, Mutex, atomic::Ordering},
     time::{Duration, SystemTime},
 };
 
@@ -424,8 +424,7 @@ async fn a_scope_receives_the_gap_its_stream_ends_on() {
     let attached = host.runtime.attach_grpc(Placement::Remote(sdk.address.clone()), settings).await.unwrap();
     let activation = attached.activation().unwrap();
     let clock = harmos_runtime::clock::Clock::with_clock(host.clock.clone());
-    let mut unit =
-        host.runtime.bind_grpc(&activation, "unit/trailing", clock, &harmos_runtime::operations::CallContext::default()).await.unwrap();
+    let mut unit = host.runtime.bind_grpc(&activation, "unit/trailing", clock, &CallContext::default()).await.unwrap();
     let mut trailing = unit.trailing_gaps().unwrap();
     let origin = host.clock.read();
     unit.start_samples(["fixture.interval"]).await.unwrap();
@@ -468,8 +467,7 @@ async fn a_scope_receives_the_gap_of_a_source_still_stalled_at_close() {
     let attached = host.runtime.attach_grpc(Placement::Remote(sdk.address.clone()), settings).await.unwrap();
     let activation = attached.activation().unwrap();
     let clock = harmos_runtime::clock::Clock::with_clock(host.clock.clone());
-    let mut unit =
-        host.runtime.bind_grpc(&activation, "unit/stalled", clock, &harmos_runtime::operations::CallContext::default()).await.unwrap();
+    let mut unit = host.runtime.bind_grpc(&activation, "unit/stalled", clock, &CallContext::default()).await.unwrap();
     let mut trailing = unit.trailing_gaps().unwrap();
     let origin = host.clock.read();
     unit.start_samples(["fixture.stalled"]).await.unwrap();
@@ -482,6 +480,49 @@ async fn a_scope_receives_the_gap_of_a_source_still_stalled_at_close() {
     let gap = streams::Gap { missed: 17, time };
     assert_eq!(trailing.try_recv(), Ok(TrailingGap { stream: "fixture.stalled".into(), gap }));
     assert!(host.samples_of("fixture.stalled").is_empty());
+    attached.stop("Story Complete").await.unwrap();
+    host.runtime.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_scope_receives_the_gap_of_a_row_still_waiting_for_storage() {
+    // The Second and Third Samples Fail, and a One-Row Window Holds the Fourth Until Storage Takes the First.
+    let host = HostFixture::new().await;
+    let sdk = host.sdk("flaky").await;
+    let settings = PlacementSettings {
+        stream_window: NonZeroUsize::new(1).unwrap(),
+        ..windows(Duration::from_secs(4))
+    };
+    let stop_deadline = host.clock.read().instant + settings.stop_grace;
+    let attached = host.runtime.attach_grpc(Placement::Remote(sdk.address.clone()), settings).await.unwrap();
+    let activation = attached.activation().unwrap();
+    let (clock, time) = Clock::virtual_at(SystemTime::UNIX_EPOCH);
+    let mut unit = host.runtime.bind_grpc(&activation, "unit/waiting", clock, &CallContext::default()).await.unwrap();
+    let mut trailing = unit.trailing_gaps().unwrap();
+    unit.start_samples(["fixture.flaky"]).await.unwrap();
+    host.signals.storage_hold.store(true, Ordering::SeqCst);
+    let advancing = time.advance_by(Duration::from_secs(4));
+    tokio::pin!(advancing);
+    tokio::select! {
+        () = &mut advancing => panic!("Hold the Fourth Sample Until Storage Advances"),
+        () = host.signals.storage_entered.notified() => {},
+    }
+
+    // Closing Abandons the Waiting Row, Whose Gap Then Reaches the Scope Instead.
+    let closing = unit.close();
+    tokio::pin!(closing);
+    tokio::select! {
+        result = &mut closing => panic!("Drain the Accepted Row Before Settling: {result:?}"),
+        () = host.clock.registered_at(stop_deadline) => {},
+    }
+    host.signals.storage_release.notify_one();
+    closing.await.unwrap();
+    advancing.await;
+    let time = SystemTime::UNIX_EPOCH + Duration::from_secs(2)..SystemTime::UNIX_EPOCH + Duration::from_secs(4);
+    let gap = streams::Gap { missed: 2, time };
+    assert_eq!(trailing.try_recv(), Ok(TrailingGap { stream: "fixture.flaky".into(), gap }));
+    assert_eq!(host.samples_of("fixture.flaky").len(), 1);
+    assert!(host.signals.gaps.lock().unwrap().is_empty(), "Carry the Gap on No Row");
     attached.stop("Story Complete").await.unwrap();
     host.runtime.stop().await.unwrap();
 }
