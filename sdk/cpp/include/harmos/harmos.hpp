@@ -82,8 +82,8 @@ struct CollectionRow {
   std::string stream;
   std::string type;
   std::string bytes;
-  CollectionRow(std::string stream, const google::protobuf::Message &row)
-      : stream(std::move(stream)), type(row.GetDescriptor()->full_name()), bytes(row.SerializeAsString()) {}
+  CollectionRow(std::string target, const google::protobuf::Message &row)
+      : stream(std::move(target)), type(row.GetDescriptor()->full_name()), bytes(row.SerializeAsString()) {}
 };
 // One Observer That Fills Several Streams: Each Tick Returns Any Number of Rows for Any of Them.
 struct Collection {
