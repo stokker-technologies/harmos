@@ -128,15 +128,23 @@ public sealed class Registrar
   {
     var row = new TRow().Descriptor;
     var fields = Columns.Mirror(row, new TColumns().Descriptor, stream);
-    return AddInterval([new CollectionStream(stream, row, description)], "", interval, intervalSetting, windowSetting, async (context, window, limit) =>
-    {
-      var count = Columns.Capacity(window, stream);
-      var (value, failure) = await Sample(context, context => observer(context, window), strict);
-      var run = failure is null
-          ? new Run(0, count, Columns.FromColumns(row, fields, value ?? throw Columns.Failed($"Observe {stream}: Return the Window's Columns"), window, stream))
-          : new Run(0, count, null, failure);
-      return Run.Answer([run], limit, stream);
-    }, onStart, onStop);
+    return AddWindow(new CollectionStream(stream, row, description), interval, observer, intervalSetting, windowSetting, onStart, onStop, strict,
+        (columns, window) => Columns.FromColumns(row, fields, columns, window, stream));
+  }
+
+  /// <summary>Declare an interval stream whose observer answers each host window with one row per sample, in order.</summary>
+  /// <remarks>Columns avoid one message per sample at high rates. A failed window leaves a hole and sampling continues;
+  /// <paramref name="strict"/> ends sampling at the first failure.</remarks>
+  public Registrar Register<TRow>(string stream, Duration? interval, Func<Context, Window, Task<IReadOnlyList<TRow>>> observer,
+      string description = "", string intervalSetting = "", string windowSetting = "",
+      Func<Context, Task>? onStart = null, Func<Context, Task>? onStop = null, bool strict = false) where TRow : class, IMessage<TRow>, new()
+  {
+    var row = new TRow().Descriptor;
+    var fields = Columns.RowFields(row, stream);
+    return AddWindow(new CollectionStream(stream, row, description), interval, observer, intervalSetting, windowSetting, onStart, onStop, strict,
+        (rows, window) => (ulong)rows.Count == window.Count && !rows.Contains(null)
+            ? Columns.FromRows(row, fields, rows)
+            : throw Columns.Failed($"Observe {stream}: Return {window.Count} Rows, One per Sample, Not {rows.Count}"));
   }
 
   /// <summary>Declare one observer that fills several streams: each tick returns any number of rows for any of them.</summary>
@@ -228,6 +236,17 @@ public sealed class Registrar
     }
     catch (Exception error) when (!strict && !context.Closed) { return (default, error.Message); }
   }
+
+  private Registrar AddWindow<TAnswer>(CollectionStream stream, Duration? interval, Func<Context, Window, Task<TAnswer>> observer,
+      string intervalSetting, string windowSetting, Func<Context, Task>? onStart, Func<Context, Task>? onStop, bool strict,
+      Func<TAnswer, Window, Columns> read) =>
+      AddInterval([stream], "", interval, intervalSetting, windowSetting, async (context, window, limit) =>
+      {
+        var count = Columns.Capacity(window, stream.Id);
+        var (answer, failure) = await Sample(context, context => observer(context, window), strict);
+        var columns = failure is null ? read(answer ?? throw Columns.Failed($"Observe {stream.Id}: Return the Window's Samples"), window) : null;
+        return Run.Answer([new Run(0, count, columns, failure ?? "")], limit, stream.Id);
+      }, onStart, onStop);
 
   private Registrar AddInterval(IReadOnlyList<CollectionStream> members, string collection, Duration? interval, string intervalSetting,
       string windowSetting, Func<Context, Window, int, Task<IReadOnlyList<InstanceSamplesResponse>>> observer, Func<Context, Task>? onStart, Func<Context, Task>? onStop)

@@ -351,7 +351,7 @@ public sealed class SamplesCalls
   }
 
   [Fact]
-  public async Task BothObserverFormsEncodeOneColumnPerFieldInSampleOrder()
+  public async Task EveryObserverFormEncodesOneColumnPerFieldInSampleOrder()
   {
     var rows = new[] { new Reading { Level = 1.5, Count = -2, Label = "a", Tag = new Tag { Name = "x" }, Total = 7 }, new Reading() };
     var columns = new ReadingColumns { Level = { 1.5, 0 }, Count = { -2, 0 }, Label = { "a", "" }, Tag = { new Tag { Name = "x" }, new Tag() }, Total = { 7, 0 } };
@@ -368,7 +368,9 @@ public sealed class SamplesCalls
       new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register("tests.fixture", new Duration { Seconds = 1 },
           context => Task.FromResult(rows[context.Sequence - 1]))),
       new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register<Reading, ReadingColumns>("tests.fixture", new Duration { Seconds = 1 },
-          (context, window) => Task.FromResult(columns)))
+          (context, window) => Task.FromResult(columns))),
+      new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register<Reading>("tests.fixture", new Duration { Seconds = 1 },
+          (context, window) => Task.FromResult<IReadOnlyList<Reading>>(rows)))
     };
     foreach (var plugin in plugins)
     {
@@ -430,15 +432,22 @@ public sealed class SamplesCalls
   }
 
   [Fact]
-  public async Task WindowObserverColumnsMustHoldOneValuePerSample()
+  public async Task WindowObserversMustAnswerEverySample()
   {
-    var plugin = new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register<Reading, ReadingColumns>("tests.fixture", new Duration { Seconds = 1 },
-        (context, window) => Task.FromResult(new ReadingColumns { Level = { 1 }, Count = { 1 }, Label = { "" }, Tag = { new Tag() } })));
-    var call = new Call("tests.fixture");
-    var serving = Serve(plugin).Samples(call, call, call.Context);
-    await call.Grant(1, 2);
-    var refusal = await Assert.ThrowsAsync<RpcException>(() => serving);
-    Assert.Equal(StatusCode.Internal, refusal.StatusCode);
+    Registration[] incomplete =
+    [
+      ctx => ctx.Register<Reading, ReadingColumns>("tests.fixture", new Duration { Seconds = 1 },
+          (context, window) => Task.FromResult(new ReadingColumns { Level = { 1 }, Count = { 1 }, Label = { "" }, Tag = { new Tag() } })),
+      ctx => ctx.Register<Reading>("tests.fixture", new Duration { Seconds = 1 }, (context, window) => Task.FromResult<IReadOnlyList<Reading>>([new()]))
+    ];
+    foreach (var registration in incomplete)
+    {
+      var call = new Call("tests.fixture");
+      var serving = Serve(new Harmos.Plugins.Plugin("tests", "1.0.0").Register(registration)).Samples(call, call, call.Context);
+      await call.Grant(1, 2);
+      var refusal = await Assert.ThrowsAsync<RpcException>(() => serving);
+      Assert.Equal(StatusCode.Internal, refusal.StatusCode);
+    }
   }
 
   [Fact]
