@@ -92,6 +92,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let memory = destination.join("../../harmos-domain/src/message/allocation/protobuf.rs");
     fs::create_dir_all(memory.parent().ok_or("missing payload memory parent")?)?;
     fs::copy(output.path().join("memory.rs"), memory)?;
+    // A Published Crate Reads Only Its Own Files, So the Runtime Carries the SDK's Component World.
+    let world = destination.join("../../harmos-runtime/wit/harmos.wit");
+    fs::create_dir_all(world.parent().ok_or("missing component world parent")?)?;
+    fs::copy(destination.join("../../../sdk/rust/wit/harmos.wit"), world)?;
     let destination = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/rust/src/context/types");
     fs::create_dir_all(&destination)?;
     for entry in fs::read_dir(&destination)? {

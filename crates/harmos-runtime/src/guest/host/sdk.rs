@@ -58,7 +58,7 @@ mod bindings {
     /* === Macros === */
 
     wasmtime::component::bindgen!({
-        path: "../../sdk/rust/wit",
+        path: "wit",
         world: "plugin",
         exports: { default: async | store },
     });
