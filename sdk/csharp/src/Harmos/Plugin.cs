@@ -256,8 +256,12 @@ public sealed class Plugin(string id, string version, StorageTransferSettings? t
 
     var builder = WebApplication.CreateSlimBuilder();
     builder.Logging.ClearProviders();
-    builder.WebHost.ConfigureKestrel(options => options.Listen(endpoint.Address, endpoint.Port,
-        listener => listener.Protocols = HttpProtocols.Http2));
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+      // A Host Holds One Call per Observed Stream on One Connection, and Kestrel Accepts Only 100 of Them by Default.
+      options.Limits.Http2.MaxStreamsPerConnection = int.MaxValue;
+      options.Listen(endpoint.Address, endpoint.Port, listener => listener.Protocols = HttpProtocols.Http2);
+    });
     var maximum = Transfer.MessageBytes(transferSettings);
     builder.Services.AddGrpc(options => { options.MaxReceiveMessageSize = maximum; options.MaxSendMessageSize = maximum; });
     builder.Services.AddSingleton(provider => Service(snapshot, (ulong)maximum, remote, provider.GetRequiredService<IHostApplicationLifetime>()));
