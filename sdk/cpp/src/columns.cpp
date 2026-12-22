@@ -253,17 +253,17 @@ string Columns::encode(uint64_t begin, uint64_t end) const {
   return output;
 }
 
-std::vector<std::pair<uint64_t, uint64_t>> Columns::parts(size_t limit) const {
+std::vector<std::pair<uint64_t, uint64_t>> Columns::parts(size_t limit, uint64_t offset, bool last) const {
   std::vector<std::pair<uint64_t, uint64_t>> result;
   uint64_t begin = 0;
   while (begin < count_) {
     auto end = begin;
-    while (end < count_ && framed_size(begin, end + 1 - begin, size(begin, end + 1), end + 1 == count_) <= limit)
+    while (end < count_ && framed_size(offset + begin, end + 1 - begin, size(begin, end + 1), last && end + 1 == count_) <= limit)
       ++end;
     if (end == begin) {
-      const auto needed = framed_size(begin, 1, size(begin, begin + 1), begin + 1 == count_);
+      const auto needed = framed_size(offset + begin, 1, size(begin, begin + 1), last && begin + 1 == count_);
       throw TransportError(8, "Answer Window: Shrink " + string(row_->full_name()) + " Rows to Fit the " + to_string(limit) +
-                                  "-Byte Message Limit; Sample " + to_string(begin) + " Needs " + to_string(needed) + " Bytes");
+                                  "-Byte Message Limit; Sample " + to_string(offset + begin) + " Needs " + to_string(needed) + " Bytes");
     }
     result.emplace_back(begin, end);
     begin = end;

@@ -224,6 +224,35 @@ Plugin &Plugin::lane(const Lane &lane) {
   return *this;
 }
 
+Registrar &Registrar::add(const Collection &collection) {
+  if (collection.streams.empty() || !collection.observer)
+    throw invalid_argument("Declare Collection: List at Least One Stream and Give an Observer");
+  detail::StreamDefinition definition;
+  definition.collect = collection.observer;
+  definition.strict = collection.strict;
+  definition.sampling->start = collection.on_start;
+  definition.sampling->stop = collection.on_stop;
+  for (const auto &stream : collection.streams) {
+    if (!stream.row)
+      throw invalid_argument("Declare Collection: Give " + stream.id + " a Row Type");
+    definition.members.emplace(stream.id, stream.row->full_name());
+  }
+  if (collection.interval)
+    *definition.declaration.mutable_interval() = *collection.interval;
+  definition.declaration.set_interval_setting(collection.interval_setting);
+  definition.declaration.set_window_setting(collection.window_setting);
+  definition.declaration.set_collection(definition.members.begin()->first);
+  for (const auto &stream : collection.streams) {
+    definition.declaration.set_id(stream.id);
+    definition.declaration.set_row(string(stream.row->full_name()));
+    definition.declaration.set_description(stream.description);
+    definition.types = detail::types(stream.row);
+    definition.row = stream.row;
+    plugin_.streams_.push_back(definition);
+  }
+  return *this;
+}
+
 model::v1::Declarations Plugin::declarations() const {
   model::v1::Declarations declarations;
   set<string> lanes;
@@ -276,7 +305,7 @@ model::v1::Declarations Plugin::declarations() const {
       throw invalid_argument("Duplicate Stream");
     bool interval = stream.declaration.has_interval();
     bool setting = !stream.declaration.interval_setting().empty();
-    const bool observer = stream.sample || stream.window;
+    const bool observer = stream.observed();
     if (observer != (interval || setting))
       throw invalid_argument("Observer Requires an Interval");
     if (!observer && !stream.producer)

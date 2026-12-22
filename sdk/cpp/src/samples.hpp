@@ -129,21 +129,28 @@ public:
     }
     if (input.has_demand()) {
       const auto &selected = input.demand().streams();
-      if (stream_->producer || selected.size() > 1 || (selected.size() == 1 && selected[0] != stream_->declaration.id())) {
-        refuse("Select This Observer's Stream Once or Release It");
+      const bool wanted = !selected.empty();
+      if (stream_->producer || !selectable(selected)) {
+        refuse("Select Each of This Observer's Streams at Most Once or Release Them");
         return;
       }
-      {
-        std::lock_guard lock(state_->mutex);
-        if (state_->window_active) {
+      if (state_->window_active) {
+        if (wanted) {
           refuse("Change Sampling Demand After the Window Is Answered");
           return;
         }
-      }
-      if (worker.joinable())
+        released_ = true;
+      } else if (worker.joinable()) {
         worker.join();
-      const bool wanted = !selected.empty();
-      worker = std::thread([this, wanted] {
+      }
+      worker = std::thread([this, wanted, answering = std::move(worker)]() mutable {
+        if (answering.joinable()) {
+          // Released Demand Drops the Window and Settles Its Observer Before the Stop Hook Runs.
+          cancel_children(window_, "Sampling Demand Released");
+          answering.join();
+          state_->window_active = false;
+          released_ = false;
+        }
         try {
           if (sampling_ != wanted) {
             if (!wanted)
@@ -177,7 +184,7 @@ public:
       return;
     }
     const auto &grant = input.window();
-    if (!stream_->sample && !stream_->window) {
+    if (!stream_->observed()) {
       refuse("Send Windows Only to Interval Streams");
       return;
     }
@@ -215,14 +222,19 @@ public:
     *window_state->request.mutable_capturing_executions() = grant.capturing_executions();
     window_state->requirements = state_->requirements;
     window_state->plugin = state_->plugin;
+    window_ = window_state;
     const Window window{grant.start(), grant.period(), grant.count(), grant.sequence()};
     worker = std::thread([this, window_state, window] {
       try {
         answer(window_state, window);
       } catch (const TransportError &error) {
+        if (released_)
+          return;
         end({static_cast<grpc::StatusCode>(error.code), error.what()});
         closed();
       } catch (const std::exception &error) {
+        if (released_)
+          return;
         end({grpc::StatusCode::INTERNAL, error.what()});
         closed();
       }
@@ -231,6 +243,15 @@ public:
   }
 
 private:
+  using Response = plugin::v1::InstanceSamplesResponse;
+  // Consecutive Samples of a Window: Their Columns, or the Failure That Leaves Them a Hole.
+  struct Run {
+    std::uint64_t offset;
+    std::uint64_t count;
+    Columns columns;
+    std::optional<std::string> failure;
+  };
+
   const std::vector<StreamDefinition> &streams_;
   const StreamDefinition *stream_ = nullptr;
   std::shared_ptr<Invocation> state_;
@@ -238,43 +259,131 @@ private:
   std::recursive_mutex window_mutex_;
   std::uint64_t sequence_ = 0;
   bool sampling_ = false;
+  std::shared_ptr<Invocation> window_;
+  // Set While Released Demand Drops the Unanswered Window.
+  std::atomic<bool> released_ = false;
 
   void answer(const std::shared_ptr<Invocation> &window_state, const Window &window) {
-    // Run the Observer, Then Close the Window's Children Before Any Part Is Sent.
-    Columns columns(stream_->row);
-    if (stream_->window) {
-      Context context(window_state);
-      context.sequence = window.sequence;
-      columns.extend(*stream_->window(context, window), window.count);
-    } else {
-      for (std::uint64_t index = 0; index < window.count; ++index) {
-        Context context(window_state);
-        context.sequence = window.sequence + index;
-        columns.append(*stream_->sample(context));
-      }
-    }
+    // Run the Observer and Build Every Part, Then Close the Window's Children Before Any Part Is Sent.
+    auto parts = stream_->collect ? collected(window_state, window) : sampled(window_state, window);
+    if (released_)
+      return;
     state_->accepting_children = false;
     cancel_children(window_state, "Samples Window Answered");
-    const auto parts = columns.parts(message_bytes_);
-    for (const auto &[begin, end] : parts) {
-      plugin::v1::InstanceSamplesResponse response;
-      auto *batch = response.mutable_batch();
-      batch->set_offset(begin);
-      batch->set_count(end - begin);
-      batch->set_columns(columns.encode(begin, end));
-      batch->set_last(end == window.count);
-      if (!batch->last()) {
-        write(std::move(response));
+    for (std::size_t index = 0; index + 1 < parts.size(); ++index)
+      write(std::move(parts[index]));
+    // The Last Part Answers the Window; the Host May Grant the Next One Once It Arrives.
+    std::lock_guard lock(window_mutex_);
+    {
+      std::lock_guard state_lock(state_->mutex);
+      state_->window_active = false;
+    }
+    write(std::move(parts.back()));
+  }
+  std::vector<Response> sampled(const std::shared_ptr<Invocation> &window_state, const Window &window) {
+    std::vector<Run> runs;
+    const auto add = [&](std::uint64_t offset, std::uint64_t count, const std::optional<std::string> &failure) -> Columns & {
+      if (runs.empty() || runs.back().failure.has_value() != failure.has_value())
+        runs.push_back({offset, 0, Columns(stream_->row), failure});
+      runs.back().count += count;
+      return runs.back().columns;
+    };
+    std::unique_ptr<google::protobuf::Message> value;
+    if (stream_->window) {
+      const auto failure = attempt(window_state, window.sequence, [&](Context &context) {
+        value = stream_->window(context, window);
+      });
+      auto &columns = add(0, window.count, failure);
+      if (!failure)
+        columns.extend(*value, window.count);
+    } else {
+      for (std::uint64_t index = 0; index < window.count; ++index) {
+        const auto failure = attempt(window_state, window.sequence + index, [&](Context &context) {
+          value = stream_->sample(context);
+        });
+        auto &columns = add(index, 1, failure);
+        if (!failure)
+          columns.append(*value);
+      }
+    }
+    std::vector<Response> parts;
+    const auto part = [&](std::uint64_t offset, std::uint64_t count) {
+      auto *batch = parts.emplace_back().mutable_batch();
+      batch->set_offset(offset);
+      batch->set_count(count);
+      batch->set_last(offset + count == window.count);
+      return batch;
+    };
+    for (const auto &run : runs) {
+      if (run.failure) {
+        part(run.offset, run.count)->set_failure(*run.failure);
         continue;
       }
-      // The Last Part Answers the Window; the Host May Grant the Next One Once It Arrives.
-      std::lock_guard lock(window_mutex_);
-      {
-        std::lock_guard state_lock(state_->mutex);
-        state_->window_active = false;
-      }
-      write(std::move(response));
+      for (const auto &[begin, end] : run.columns.parts(message_bytes_, run.offset, &run == &runs.back()))
+        part(run.offset + begin, end - begin)->set_columns(run.columns.encode(begin, end));
     }
+    return parts;
+  }
+  std::vector<Response> collected(const std::shared_ptr<Invocation> &window_state, const Window &window) {
+    const auto &name = stream_->declaration.collection();
+    std::vector<Response> ticks;
+    for (std::uint64_t index = 0; index < window.count; ++index) {
+      std::vector<CollectionRow> rows;
+      const auto failure = attempt(window_state, window.sequence + index, [&](Context &context) {
+        rows = stream_->collect(context);
+      });
+      auto &response = ticks.emplace_back();
+      auto *batch = response.mutable_collection();
+      batch->set_offset(index);
+      batch->set_last(index + 1 == window.count);
+      if (failure)
+        batch->set_failure(*failure);
+      std::map<std::string, plugin::v1::CollectionRows *> groups;
+      for (auto &row : rows) {
+        const auto member = stream_->members.find(row.stream);
+        if (member == stream_->members.end() || member->second != row.type)
+          throw std::invalid_argument("Observe " + name + ": Return Rows of This Collection's Streams With Their Declared Types, Not " +
+                                      row.type + " for " + row.stream);
+        auto *&group = groups[row.stream];
+        if (!group) {
+          group = batch->add_streams();
+          group->set_stream(row.stream);
+        }
+        group->add_rows(std::move(row.bytes));
+      }
+      if (response.ByteSizeLong() > message_bytes_)
+        throw TransportError(8, "Answer " + name + ": One Tick Needs " + std::to_string(response.ByteSizeLong()) +
+                                    " Bytes but the Plugin Message Limit Is " + std::to_string(message_bytes_) +
+                                    "; Return Fewer or Smaller Rows per Tick");
+    }
+    return ticks;
+  }
+  // Runs the Author's Handler Once; Its Failure Is a Hole Unless Demand Closed or Every Failure Ends Sampling.
+  std::optional<std::string> attempt(const std::shared_ptr<Invocation> &window_state, std::uint64_t sequence,
+                                     const std::function<void(Context &)> &handler) {
+    const auto demanded = [&] {
+      std::lock_guard lock(state_->mutex);
+      return !released_ && !state_->closed;
+    };
+    if (!demanded())
+      throw TransportError(1, "Sample: Demand Closed");
+    Context context(window_state);
+    context.sequence = sequence;
+    try {
+      handler(context);
+      return {};
+    } catch (const std::exception &error) {
+      if (stream_->strict || !demanded())
+        throw;
+      return error.what();
+    }
+  }
+  template <class Streams> bool selectable(const Streams &selected) const {
+    std::set<std::string> streams;
+    for (const auto &stream : selected)
+      if (!streams.insert(stream).second || !(stream_->collect ? stream_->members.contains(stream) : stream == stream_->declaration.id()))
+        return false;
+    return true;
   }
   static bool valid_timestamp(const google::protobuf::Timestamp &at) {
     return at.seconds() >= -62135596800LL && at.seconds() <= 253402300799LL && at.nanos() >= 0 && at.nanos() < 1000000000;
