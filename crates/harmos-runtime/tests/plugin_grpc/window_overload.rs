@@ -33,7 +33,7 @@ use super::{invoke_support::HostFixture, support};
 use harmos_runtime::operations::CallContext;
 use harmos_runtime::{
     clock::{Clock, Source},
-    plugin::grpc::{Attached, Error, IntervalLag, ObserverReport, Placement, PlacementSettings},
+    plugin::grpc::{Attached, Error, IntervalLag, ObserverReport, Placement, PlacementSettings, TrailingGap},
     streams::{self, Item},
 };
 
@@ -408,6 +408,80 @@ async fn the_unscoped_demand_samples_only_while_its_stream_is_watched() {
     drop(watching);
     controller.advance_by(Duration::from_secs(20)).await;
     assert_eq!(starts(&host).len(), 2, "Stop Granting Windows When the Last Watcher Leaves");
+    attached.stop("Story Complete").await.unwrap();
+    host.runtime.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_scope_receives_the_gap_its_stream_ends_on() {
+    // One-Second Samples in Four-Second Windows; a Wake More Than Eight Seconds Late Skips to the Present.
+    let host = HostFixture::new().await;
+    let sdk = host.sdk("interval").await;
+    let settings = PlacementSettings {
+        interval_lag: IntervalLag::new(NonZeroU32::new(2).unwrap(), NonZeroU32::new(3).unwrap()),
+        ..windows(Duration::from_secs(4))
+    };
+    let attached = host.runtime.attach_grpc(Placement::Remote(sdk.address.clone()), settings).await.unwrap();
+    let activation = attached.activation().unwrap();
+    let clock = harmos_runtime::clock::Clock::with_clock(host.clock.clone());
+    let mut unit =
+        host.runtime.bind_grpc(&activation, "unit/trailing", clock, &harmos_runtime::operations::CallContext::default()).await.unwrap();
+    let mut trailing = unit.trailing_gaps().unwrap();
+    let origin = host.clock.read();
+    unit.start_samples(["fixture.interval"]).await.unwrap();
+    host.clock.registered_at(origin.instant + Duration::from_secs(4)).await;
+    host.clock.advance_by(Duration::from_secs(4));
+    stored(&host, "fixture.interval", 4).await;
+
+    // The Demand Wakes Nine Seconds Past Its Window, Skips Thirteen Samples and Waits for the Next Window.
+    host.clock.registered_at(origin.instant + Duration::from_secs(8)).await;
+    host.clock.advance_by(Duration::from_secs(13));
+    host.clock.registered_at(origin.instant + Duration::from_secs(20)).await;
+
+    // Samples Stop Before Another Row, So the Scope Itself Receives the Gap by the Time They Have Stopped.
+    unit.stop_samples().await.unwrap();
+    let time = origin.date + Duration::from_secs(5)..origin.date + Duration::from_secs(18);
+    let gap = streams::Gap { missed: 13, time };
+    assert_eq!(trailing.try_recv(), Ok(TrailingGap { stream: "fixture.interval".into(), gap }));
+    assert!(trailing.try_recv().is_err(), "Report One Trailing Gap Once");
+    assert_eq!(host.samples_of("fixture.interval").len(), 4);
+    assert!(host.signals.gaps.lock().unwrap().is_empty(), "Carry the Gap on No Row");
+
+    // A Demand That Ends on Time Leaves None.
+    unit.start_samples(["fixture.interval"]).await.unwrap();
+    host.clock.registered_at(origin.instant + Duration::from_secs(21)).await;
+    unit.close().await.unwrap();
+    assert!(trailing.try_recv().is_err(), "Report No Gap Within the Tolerated Lag");
+    attached.stop("Story Complete").await.unwrap();
+    host.runtime.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_scope_receives_the_gap_of_a_source_still_stalled_at_close() {
+    // One-Second Samples in Four-Second Windows From a Source That Never Answers, Tolerating Eight Seconds of Lag.
+    let host = HostFixture::new().await;
+    let sdk = host.sdk("stalled").await;
+    let settings = PlacementSettings {
+        interval_lag: IntervalLag::new(NonZeroU32::new(2).unwrap(), NonZeroU32::new(3).unwrap()),
+        ..windows(Duration::from_secs(4))
+    };
+    let attached = host.runtime.attach_grpc(Placement::Remote(sdk.address.clone()), settings).await.unwrap();
+    let activation = attached.activation().unwrap();
+    let clock = harmos_runtime::clock::Clock::with_clock(host.clock.clone());
+    let mut unit =
+        host.runtime.bind_grpc(&activation, "unit/stalled", clock, &harmos_runtime::operations::CallContext::default()).await.unwrap();
+    let mut trailing = unit.trailing_gaps().unwrap();
+    let origin = host.clock.read();
+    unit.start_samples(["fixture.stalled"]).await.unwrap();
+    host.clock.registered_at(origin.instant + Duration::from_secs(4)).await;
+
+    // The Scope Closes Thirteen Seconds After the Window the Source Still Holds.
+    host.clock.advance_by(Duration::from_secs(17));
+    unit.close().await.unwrap();
+    let time = origin.date + Duration::from_secs(1)..origin.date + Duration::from_secs(18);
+    let gap = streams::Gap { missed: 17, time };
+    assert_eq!(trailing.try_recv(), Ok(TrailingGap { stream: "fixture.stalled".into(), gap }));
+    assert!(host.samples_of("fixture.stalled").is_empty());
     attached.stop("Story Complete").await.unwrap();
     host.runtime.stop().await.unwrap();
 }

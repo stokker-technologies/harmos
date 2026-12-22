@@ -35,7 +35,7 @@ use tokio::{
 
 // Local Imports
 use super::call_ids::CallIds;
-use super::scoped::{ObserverReport, ObserverReports};
+use super::scoped::{ObserverReport, ObserverReports, TrailingGap, TrailingGaps};
 use super::{Activation, Error, PlacementSettings, model};
 use crate::operations::Manager;
 use crate::operations::clock::{Unit, WindowCall};
@@ -707,6 +707,20 @@ fn skip(gaps: &mut BTreeMap<String, Gap>, id: String, time: Range<SystemTime>, m
     Ok(())
 }
 
+/// How Far `now` Lies Past the End of the Window Owing the Sample After `granted`, and the Last Sample Due by Then.
+fn overdue(origin: Instant, granted: u128, cadence: &Cadence, now: Instant) -> Result<(Duration, u128), Error> {
+    let (period, window) = (cadence.period.as_nanos(), cadence.window.as_nanos());
+    let end = origin + span(((granted + 1) * period).div_ceil(window) * window)?;
+    Ok((now.saturating_duration_since(end), now.saturating_duration_since(origin).as_nanos() / period))
+}
+
+/// The Samples After `granted` Through `through` as a Gap's Extent and Count.
+fn hole(origin: SystemTime, granted: u128, through: u128, period_nanos: u128) -> Result<(Range<SystemTime>, u64), Error> {
+    let missed = u64::try_from(through - granted)
+        .map_err(|_| invalid("Skip Sample Windows: reduce elapsed time or the sample rate to fit the sample count"))?;
+    Ok((tick_date(origin, granted + 1, period_nanos)?..tick_date(origin, through + 1, period_nanos)?, missed))
+}
+
 /// The Span of `nanos` Nanoseconds, Refused Past the Clock's Range.
 fn span(nanos: u128) -> Result<Duration, Error> {
     let seconds = u64::try_from(nanos / 1_000_000_000).map_err(|_| invalid("Grant Sample Window: the schedule left the clock's range"))?;
@@ -803,6 +817,12 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
     let seen = Arc::new(Mutex::new(CallIds::default()));
     let mut ingested_through = None;
     let mut ingested_members = BTreeMap::new();
+    // The Schedule Outlives Its Loop, So the Demand's End Can Tell What It Still Owed.
+    let mut origin = clock.read();
+    let mut granted = 0_u128;
+    let mut settled = 0_u128;
+    let mut active = BTreeSet::new();
+    let mut gaps = BTreeMap::<String, Gap>::new();
     // A Scoped Interval Demand Joins Its Unit's Window Schedule; Its Windows' Call Trees Are Marked.
     let unit = cadence.and(operations.call_context().get::<Arc<Unit>>().cloned());
     let operations = match &unit {
@@ -815,13 +835,7 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
     };
     let outcome = {
         let work = async {
-            let Some(Cadence {
-                period,
-                window,
-                lag,
-                consecutive_lag_windows,
-            }) = cadence
-            else {
+            let Some(interval) = cadence else {
                 let row = row.as_ref().expect("device stream row");
                 // A Device Stream Publishes Whenever Its Device Produces a Sample.
                 let mut sequence = 0;
@@ -874,15 +888,19 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                     lease.ingested_at(receipt).await.map_err(invalid)?;
                 }
             };
+            let Cadence {
+                period,
+                window,
+                lag,
+                consecutive_lag_windows,
+            } = interval;
             // Samples Sit on a Fixed Grid From the Origin; Window Ends Sit on Their Own Grid From It.
             let period_nanos = period.as_nanos();
             let window_nanos = window.as_nanos();
             let wire_period = prost_types::Duration::try_from(period).map_err(invalid)?;
-            let mut origin = clock.read();
-            let mut granted = 0_u128;
+            origin = clock.read();
             let mut sequence = 0_u64;
             let mut lagging = 0_u32;
-            let mut gaps = BTreeMap::<String, Gap>::new();
             let mut streak = Streak {
                 plugin: caller.description.id.clone(),
                 stream: stream.clone(),
@@ -891,7 +909,6 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                 reports: operations.call_context().get::<ObserverReports>().map(|reports| reports.0.clone()),
             };
             let schedule = unit.as_ref().map(|unit| unit.windows.schedule(origin.instant + period));
-            let mut active = BTreeSet::new();
             loop {
                 let listened = gate.as_ref().map_or_else(|| selected.clone(), Gate::listened);
                 if active != listened {
@@ -905,7 +922,7 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                         activity.wait(gate.until(true)).await;
                     }
                     origin = clock.read();
-                    granted = 0;
+                    (granted, settled) = (0, 0);
                     lagging = 0;
                     continue;
                 }
@@ -940,9 +957,8 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                 }
                 // One Reading Ends the Window: a Late or Advanced Clock Extends It to Where Time Reached.
                 let reading = clock.read();
-                let through = reading.instant.saturating_duration_since(origin.instant).as_nanos() / period_nanos;
+                let (behind, through) = overdue(origin.instant, granted, &interval, reading.instant)?;
                 // Skip Stale Samples Without Ending Any Member's Publication or Enlarging Its Next Window.
-                let behind = reading.instant.saturating_duration_since(end);
                 if behind > lag {
                     lagging += 1;
                     if lagging >= consecutive_lag_windows {
@@ -953,14 +969,10 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                             consecutive_windows: lagging,
                         });
                     }
-                    let start = u64::try_from(granted + 1)
-                        .map_err(|_| invalid("Skip Sample Windows: reduce elapsed time or the sample rate to fit the sample count"))?;
-                    let end = u64::try_from(through + 1)
-                        .map_err(|_| invalid("Skip Sample Windows: reduce elapsed time or the sample rate to fit the sample count"))?;
-                    let time = tick_date(origin.date, start.into(), period_nanos)?..tick_date(origin.date, end.into(), period_nanos)?;
+                    let (time, missed) = hole(origin.date, granted, through, period_nanos)?;
                     let affected = if members.is_empty() { BTreeSet::from([stream.clone()]) } else { active.clone() };
                     for id in affected {
-                        skip(&mut gaps, id, time.clone(), end - start)?;
+                        skip(&mut gaps, id, time.clone(), missed)?;
                     }
                     granted = through;
                     if let Some(schedule) = &schedule {
@@ -1040,7 +1052,7 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                     change_demand(&input, &output, &stream, &BTreeSet::new()).await?;
                     active.clear();
                     origin = clock.read();
-                    granted = 0;
+                    (granted, settled) = (0, 0);
                     lagging = 0;
                     continue;
                 };
@@ -1102,6 +1114,7 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                             .map_err(|error| admission(&id, error))?;
                         ingested_members.insert(id, (writer, receipt));
                     }
+                    settled = through;
                     for (writer, receipt) in ingested_members.values() {
                         writer.ingested_at(*receipt).await.map_err(invalid)?;
                     }
@@ -1118,6 +1131,7 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                                 tick_date(origin.date, first, period_nanos)?..tick_date(origin.date, end, period_nanos)?,
                                 part.count,
                             )?;
+                            settled = end - 1;
                             streak.failed(failure, part.count);
                             continue;
                         }
@@ -1129,7 +1143,8 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                         prost::encoding::uint64::encode(batch::PERIOD_NANOS, &(period_nanos as u64), &mut stored);
                         prost::encoding::uint64::encode(batch::COUNT, &part.count, &mut stored);
                         prost::encoding::bytes::encode(batch::COLUMNS, &part.columns, &mut stored);
-                        for (first, _, payload) in row.decode_batch(&stored, part.count, period_nanos as u64)? {
+                        settled = granted + u128::from(part.offset);
+                        for (first, count, payload) in row.decode_batch(&stored, part.count, period_nanos as u64)? {
                             receipt = Some(
                                 lease
                                     .admit_clocked_row(
@@ -1147,6 +1162,7 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                                     .map_err(|error| admission(&stream, error))?,
                             );
                             ingested_through = receipt;
+                            settled += u128::from(count);
                         }
                     }
                     if let Some(receipt) = receipt {
@@ -1188,6 +1204,7 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
             },
         }
     };
+    let ended = clock.read().instant;
     for (_, (writer, receipt)) in ingested_members {
         let _ingesting = host.activity("Drain Accepted Collection Rows");
         if parent.is_some() {
@@ -1203,6 +1220,23 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
             lease.drained_at(published).await.map_err(|error| invalid(format!("Close Scoped Samples: {error}")))?;
         } else {
             lease.ingested_at(published).await.map_err(invalid)?;
+        }
+    }
+    // No Later Row Can Carry These Gaps, So the Scope's Owner Receives Them; a Window Still Unanswered Past the Lag Is One.
+    if let (Some(cadence), Some(trailing)) = (cadence, operations.call_context().get::<TrailingGaps>()) {
+        // A Demand That Ends While It Stores a Window Owes Only What It Has Neither Stored nor Skipped.
+        let granted = granted.max(settled);
+        let (behind, through) = overdue(origin.instant, granted, &cadence, ended)?;
+        if behind > cadence.lag {
+            let (time, missed) = hole(origin.date, granted, through, cadence.period.as_nanos())?;
+            let affected = if members.is_empty() { BTreeSet::from([stream.clone()]) } else { active };
+            for id in affected {
+                skip(&mut gaps, id, time.clone(), missed)?;
+            }
+        }
+        for (stream, gap) in gaps {
+            tracing::warn!(target: "harmos::observer", plugin = %caller.description.id, %stream, missed = gap.missed, "samples ended on a gap");
+            let _ = trailing.0.send(TrailingGap { stream, gap });
         }
     }
     outcome?;
