@@ -261,7 +261,9 @@ run = [
 [tasks."check:rust"]
 hide = true
 description = "Check Rust"
-run = ["cargo-machete --skip-target-dir"]
+run = ["cargo-machete --skip-target-dir", "{{vars.tools}} harmos_tools.package.published"]
+# Packaged Files Are the Same on Every Platform, So Only the Unix Check Compiles Them.
+run_windows = ["cargo-machete --skip-target-dir"]
 
 [tasks."build:rust:bench"]
 hide = true

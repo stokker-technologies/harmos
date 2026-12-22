@@ -137,6 +137,10 @@ fn generated_code_matches_proto() -> Result<(), Box<dyn Error>> {
         let committed = root.join("sdk/rust/src/context/types").join(path.file_name().unwrap());
         assert!(fs::read(&path)? == fs::read(committed)?, "Generated Context Types Differ: {}; Regenerate the Rust SDK", path.display());
     }
+    assert!(
+        fs::read(root.join("sdk/rust/wit/harmos.wit"))? == fs::read(root.join("crates/harmos-runtime/wit/harmos.wit"))?,
+        "Runtime Component World Differs; Regenerate the Rust SDK"
+    );
     codegen::generate_client_fixture(&compiler, &includes, output.path())?;
     for name in [
         "application.host.v1.rs",
