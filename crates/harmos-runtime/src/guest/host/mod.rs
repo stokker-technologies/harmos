@@ -167,13 +167,15 @@ impl Epochs {
     fn start(engine: &WasmEngine, clock: crate::clock::Clock) -> Arc<Self> {
         let epochs = Arc::new(Self { engine: engine.clone() });
         let ticking = Arc::downgrade(&epochs);
+        // Virtual Time Waits for the Thread to Start and Between Its Ticks, So It Never Jumps Past One.
+        let activity = clock.activity("guest epochs");
         std::thread::spawn(move || {
             let executor =
                 tokio::runtime::Builder::new_current_thread().enable_time().build().expect("the guest epoch clock executor builds");
             while let Some(epochs) = ticking.upgrade() {
                 epochs.engine.increment_epoch();
                 drop(epochs);
-                executor.block_on(async { clock.sleep(TICK).await });
+                executor.block_on(activity.wait(clock.sleep(TICK)));
             }
         });
 
@@ -592,5 +594,22 @@ mod tests {
         drop(epochs);
         wake.send(()).unwrap();
         assert!(observed.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn virtual_time_never_jumps_past_a_guest_tick() {
+        // Drive Time Through Many Ticks of the Independent Thread, Checking Every Step the Clock Takes.
+        let (clock, controller) = Clock::virtual_at(std::time::SystemTime::UNIX_EPOCH);
+        let _epochs = Epochs::start(&WasmEngine::default(), clock.clone());
+        let mut advancing = Box::pin(controller.advance_by(TICK * 200));
+        let mut before = clock.now();
+        std::future::poll_fn(|context| {
+            let polled = advancing.as_mut().poll(context);
+            let now = clock.now();
+            assert!(now - before <= TICK, "Virtual Time Jumped {:?} Past the Guest's Next Tick", now - before);
+            before = now;
+            polled
+        })
+        .await;
     }
 }
