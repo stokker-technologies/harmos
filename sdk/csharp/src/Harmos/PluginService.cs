@@ -203,7 +203,7 @@ internal sealed class PluginService(InstanceGetResponse description, Dictionary<
     using var readingStopped = CancellationTokenSource.CreateLinkedTokenSource(call.CancellationToken);
     Task<bool>? reading = null;
     Task? producing = null;
-    Task<Columns>? observing = null;
+    Task<IReadOnlyList<InstanceSamplesResponse>>? observing = null;
     Context? windowContext = null;
     CancellationTokenSource? windowStopped = null;
     var active = false;
@@ -218,8 +218,8 @@ internal sealed class PluginService(InstanceGetResponse description, Dictionary<
           if (input.Current.FrameCase == InstanceSamplesRequest.FrameOneofCase.Demand)
           {
             var selected = input.Current.Demand.Streams;
-            if (selected.Count > 1 || (selected.Count == 1 && selected[0] != open.Stream))
-              throw Invalid("Change Sampling Demand: Select This Observer's Stream Once or Release It");
+            if (selected.Distinct().Count() != selected.Count || !publication.Streams.IsSupersetOf(selected))
+              throw Invalid("Change Sampling Demand: Select Each of This Observer's Streams at Most Once or Release Them");
             var wanted = selected.Count != 0;
             if (active != wanted)
             {
@@ -251,9 +251,10 @@ internal sealed class PluginService(InstanceGetResponse description, Dictionary<
           };
           if (context.WindDownRequested)
             windowContext.RequestWindDown();
-          observing = publication.Observer(windowContext, window);
+          observing = publication.Observer(windowContext, window, limit);
           reading = input.MoveNext(readingStopped.Token);
           Task<bool>? available = null;
+          var released = false;
           while (true)
           {
             if (reading.IsCompleted)
@@ -267,6 +268,9 @@ internal sealed class PluginService(InstanceGetResponse description, Dictionary<
                 reading = input.MoveNext(readingStopped.Token);
                 continue;
               }
+              released = input.Current.FrameCase == InstanceSamplesRequest.FrameOneofCase.Demand && input.Current.Demand.Streams.Count == 0;
+              if (released)
+                break;
               if (input.Current.FrameCase != InstanceSamplesRequest.FrameOneofCase.Child)
                 throw Invalid("Read Samples: Send Only Child Replies Until the Unanswered Window's Last Part");
               await windowContext.Reply(input.Current.Child);
@@ -280,15 +284,25 @@ internal sealed class PluginService(InstanceGetResponse description, Dictionary<
               available = frames.Reader.WaitToReadAsync(windowStopped.Token).AsTask();
             await Task.WhenAny(observing, reading, available);
           }
-          var columns = await observing;
+          if (released)
+          {
+            // Released Demand Drops the Window and Settles Its Observer Before the Stop Hook Runs.
+            await windowContext.Cancel("Sampling Demand Released");
+            await observing.ContinueWith(task => _ = task.Exception, TaskScheduler.Default);
+            lastCall = windowContext.LastCall;
+            (observing, windowContext) = (null, null);
+            windowStopped.Dispose();
+            windowStopped = null;
+            continue;
+          }
+          var answer = await observing;
           await windowContext.Cancel("Samples Window Answered");
           await windowContext.FlushCancellations();
           while (frames.Reader.TryRead(out var frame))
             await output.WriteAsync(SampleChild(frame), call.CancellationToken);
           lastCall = windowContext.LastCall;
-          foreach (var part in columns.Parts(limit, open.Stream))
+          foreach (var response in answer)
           {
-            var response = new InstanceSamplesResponse { Batch = part };
             if (response.CalculateSize() > limit)
               throw new RpcException(new global::Grpc.Core.Status(StatusCode.Internal, $"Answer {open.Stream}: A Part Exceeds the {limit}-Byte Message Limit; Report This SDK Defect"));
             await output.WriteAsync(response, call.CancellationToken);

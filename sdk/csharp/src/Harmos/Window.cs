@@ -17,7 +17,10 @@ namespace Harmos.Plugins;
 /// <param name="Sequence">One-based sequence of the window's first sample within the Samples call.</param>
 public sealed record Window(Timestamp Start, Duration Period, ulong Count, ulong Sequence)
 {
-  internal Timestamp SampleTime(ulong index)
+  /// <summary>The context of one sample, with its own sequence and time.</summary>
+  internal Context Context(Context window, int index) => window.Sample(Sequence + (ulong)index, SampleTime((ulong)index));
+
+  private Timestamp SampleTime(ulong index)
   {
     var nanos = (Int128)Start.Seconds * 1_000_000_000 + Start.Nanos + ((Int128)Period.Seconds * 1_000_000_000 + Period.Nanos) * index;
     var seconds = nanos / 1_000_000_000;
@@ -28,6 +31,31 @@ public sealed record Window(Timestamp Start, Duration Period, ulong Count, ulong
       remainder += 1_000_000_000;
     }
     return new Timestamp { Seconds = (long)seconds, Nanos = (int)remainder };
+  }
+}
+
+/// <summary>One stream a collection observer fills; its rows may have any fields.</summary>
+public sealed record CollectionStream(string Id, MessageDescriptor Row, string Description = "");
+
+/// <summary>Consecutive samples of one window: their columns, or the failure that leaves them a hole.</summary>
+internal sealed record Run(int Start, int Count, Columns? Columns, string Failure = "")
+{
+  /// <summary>Answer the whole window; every part is built before the first is sent, so an oversized sample sends nothing.</summary>
+  internal static IReadOnlyList<InstanceSamplesResponse> Answer(IReadOnlyList<Run> runs, int limit, string stream)
+  {
+    var parts = new List<InstanceSamplesResponse>();
+    foreach (var run in runs)
+    {
+      var last = ReferenceEquals(run, runs[^1]);
+      if (run.Columns is not null)
+        parts.AddRange(run.Columns.Parts(limit, stream, run.Start, last).Select(part => new InstanceSamplesResponse { Batch = part }));
+      else
+        parts.Add(new InstanceSamplesResponse
+        {
+          Batch = new SampleBatch { Offset = (ulong)run.Start, Count = (ulong)run.Count, Failure = run.Failure, Last = last }
+        });
+    }
+    return parts;
   }
 }
 
@@ -85,17 +113,17 @@ internal sealed class Columns
     return (int)window.Count;
   }
 
-  internal static Columns FromRows(MessageDescriptor row, FieldDescriptor[] fields, IMessage[] rows)
+  internal static Columns FromRows(MessageDescriptor row, FieldDescriptor[] fields, IReadOnlyList<IMessage> rows)
   {
     var values = new object?[fields.Length][];
     for (var column = 0; column < fields.Length; column++)
     {
       var field = fields[column];
-      values[column] = new object?[rows.Length];
-      for (var sample = 0; sample < rows.Length; sample++)
+      values[column] = new object?[rows.Count];
+      for (var sample = 0; sample < rows.Count; sample++)
         values[column][sample] = Normalize(field, field.Accessor.GetValue(rows[sample]));
     }
-    return new Columns(row.FullName, fields, values, rows.Length);
+    return new Columns(row.FullName, fields, values, rows.Count);
   }
 
   internal static Columns FromColumns(MessageDescriptor row, FieldDescriptor[] fields, IMessage columns, Window window, string stream)
@@ -118,9 +146,11 @@ internal sealed class Columns
   /// <summary>A plugin-side window failure; the message names the author's action.</summary>
   internal static RpcException Failed(string message) => new(new Status(StatusCode.Internal, message));
 
-  /// <summary>Split the window into parts whose framed samples response fits the message limit.</summary>
+  /// <summary>Split these samples into parts whose framed samples response fits the message limit.</summary>
+  /// <param name="offset">The window index of the first sample here.</param>
+  /// <param name="last">Whether the final sample here completes the window.</param>
   /// <remarks>Every boundary is found before the first part is encoded, so an oversized sample sends nothing.</remarks>
-  internal IEnumerable<SampleBatch> Parts(int limit, string stream)
+  internal IEnumerable<SampleBatch> Parts(int limit, string stream, int offset, bool last)
   {
     var bounds = new List<(int Start, int Samples, long[] Lengths)>();
     var payload = new long[fields.Length];
@@ -133,7 +163,7 @@ internal sealed class Columns
         sizes[column] = EntrySize(column, sample);
         payload[column] += sizes[column];
       }
-      if (Framed(payload, start, sample + 1 - start, sample + 1 == count) <= limit)
+      if (Framed(payload, offset + start, sample + 1 - start, last && sample + 1 == count) <= limit)
         continue;
       if (sample > start)
       {
@@ -144,17 +174,17 @@ internal sealed class Columns
         start = sample;
         Array.Copy(sizes, payload, sizes.Length);
       }
-      var single = Framed(payload, start, 1, sample + 1 == count);
+      var single = Framed(payload, offset + start, 1, last && sample + 1 == count);
       if (single > limit)
         throw new RpcException(new Status(StatusCode.ResourceExhausted,
             $"Answer {stream}: One {row} Sample Needs {single} Bytes but the Plugin Message Limit Is {limit}; " +
             "Raise the Plugin's message_bytes or Shrink the Row"));
     }
     bounds.Add((start, count - start, payload));
-    return bounds.Select((bound, index) => Part(bound.Lengths, bound.Start, bound.Samples, index == bounds.Count - 1));
+    return bounds.Select((bound, index) => Part(bound.Lengths, offset, bound.Start, bound.Samples, last && index == bounds.Count - 1));
   }
 
-  private SampleBatch Part(long[] lengths, int start, int samples, bool last)
+  private SampleBatch Part(long[] lengths, int offset, int start, int samples, bool last)
   {
     var bytes = new byte[ColumnBytes(lengths)];
     var output = new CodedOutputStream(bytes);
@@ -177,7 +207,7 @@ internal sealed class Columns
     }
     output.Flush();
     output.CheckNoSpaceLeft();
-    return new SampleBatch { Offset = (ulong)start, Count = (ulong)samples, Columns = UnsafeByteOperations.UnsafeWrap(bytes), Last = last };
+    return new SampleBatch { Offset = (ulong)(offset + start), Count = (ulong)samples, Columns = UnsafeByteOperations.UnsafeWrap(bytes), Last = last };
   }
 
   private long Framed(long[] payload, int start, int samples, bool last)
