@@ -55,7 +55,7 @@ from harmos._generated.proto.plugin.v1.instance_pb2 import (
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request, Response
 from harmos._generated.proto.plugin.v1.launches_pb2 import LaunchesAnnounceRequest
 from harmos._generated.proto.plugin.v1.launches_pb2_grpc import LaunchesStub
-from harmos._generated.proto.plugin.v1.stream_pb2 import CollectionDemandResponse, Sample, SampleBatch
+from harmos._generated.proto.plugin.v1.stream_pb2 import CollectionBatch, CollectionDemandResponse, Sample, SampleBatch
 
 from ._columns import Columns, OversizedSampleError, append, batches, extract
 from ._contracts import Lane, Operation, Stream, Window, message_types
@@ -83,6 +83,7 @@ STARTED_AT.GetCurrentTime()
 
 type Observer = Callable[[Context], Awaitable[Message]]
 type WindowObserver = Callable[[Context, Window], Awaitable[Message]]
+type Collector = Callable[[Context], Awaitable[Sequence[tuple[str, Message]]]]
 type Producer = Callable[[Context, Publisher], Awaitable[None]]
 type Hook = Callable[[Context], Awaitable[None]]
 
@@ -98,7 +99,7 @@ class Registrar:
 
     def __init__(self) -> None:
         self.operations: list[tuple[Operation[Message, Message], Handler]] = []
-        self.streams: list[tuple[Stream, Observer | WindowObserver | Producer, bool]] = []
+        self.streams: list[tuple[Stream, Observer | WindowObserver | Collector | Producer, bool]] = []
         self.hooks: dict[str, list[Hook]] = {}
         self.requires: list[Operation] = []
         self.sections: list[Message] = []
@@ -129,13 +130,15 @@ class Catalog:
 
     def _registrations(
         self,
-    ) -> tuple[list[tuple[Operation[Message, Message], Handler]], list[tuple[Stream, Observer | WindowObserver | Producer, bool]]]:
+    ) -> tuple[
+        list[tuple[Operation[Message, Message], Handler]], list[tuple[Stream, Observer | WindowObserver | Collector | Producer, bool]]
+    ]:
         # Preserve Declaration Order While Honoring Subclass Overrides.
         methods = {}
         for cls in reversed(type(self.instance).__mro__):
             methods.update(vars(cls))
         operations: list[tuple[Operation[Message, Message], Handler]] = []
-        streams: list[tuple[Stream, Observer | WindowObserver | Producer, bool]] = []
+        streams: list[tuple[Stream, Observer | WindowObserver | Collector | Producer, bool]] = []
         for name, method in methods.items():
             definition = getattr(method, "__harmos_operation__", None)
             if isinstance(definition, Operation):
@@ -219,7 +222,9 @@ class Plugin:
 
     def _registrations(
         self,
-    ) -> tuple[list[tuple[Operation[Message, Message], Handler]], list[tuple[Stream, Observer | WindowObserver | Producer, bool]]]:
+    ) -> tuple[
+        list[tuple[Operation[Message, Message], Handler]], list[tuple[Stream, Observer | WindowObserver | Collector | Producer, bool]]
+    ]:
         return self._operations, self._streams
 
     def declarations(self) -> Declarations:
@@ -264,8 +269,9 @@ class Plugin:
                     raise ValueError("Invalid Observer Interval")
                 if interval.seconds == 0 and interval.nanos == 0:
                     raise ValueError("Positive Observer Interval Required")
-            declarations.streams.add().CopyFrom(definition.declaration())
-            _merge(files, definition.row)
+            for member in definition.members or (definition,):
+                declarations.streams.add().CopyFrom(member.declaration())
+                _merge(files, member.row)
         sections = list(self.sections)
         if self.settings:
             sections.append(SettingsDeclarations(values=self.settings))
@@ -418,6 +424,7 @@ class _SamplesScope:
         self.served = served
         self.instance = instance
         self.context: Context | None = None
+        self.answering: Task[None] | None = None
         self.next = [0]
         self.retired: set[int] = set()
         self.wind_down = asyncio.Event()
@@ -545,7 +552,7 @@ class _Service:
             first.open.stream, first.open.scope, self.description.id, self.requires, self.served, getattr(handler, "__self__", None)
         )
         sampling = self.sampling.get(definition.id)
-        reading = asyncio.create_task(_read_publish(request_iterator, observing, scope, windows, output, sampling))
+        reading = asyncio.create_task(_read_publish(request_iterator, definition, observing, scope, windows, output, sampling))
         running = asyncio.create_task(_produce(handler, scope, definition, observing, windows, output, self.description.message_bytes))
         sequence = 0
         try:
@@ -729,12 +736,14 @@ async def _read_invoke(
 
 async def _read_publish(
     input: AsyncIterator[InstanceSamplesRequest],
+    definition: Stream,
     observing: bool,
     scope: _SamplesScope,
     windows: Queue[tuple[Window, Context]],
     output: Queue[Sample | InstanceSamplesResponse | _FaultError | None],
     sampling: _Sampling | None,
 ) -> None:
+    selectable = {member.id for member in definition.members} or {scope.stream}
     try:
         async for frame in input:
             kind = frame.WhichOneof("frame")
@@ -742,11 +751,14 @@ async def _read_publish(
                 scope.wind_down.set()
                 continue
             if kind == "demand":
-                if sampling is None or frame.demand.streams not in ([], [scope.stream]):
-                    raise ProtocolError("Change Sampling Demand: Select This Observer's Stream Once or Release It")
-                if scope.context is not None:
+                selected = list(frame.demand.streams)
+                if sampling is None or not selectable.issuperset(selected) or len(set(selected)) != len(selected):
+                    raise ProtocolError("Change Sampling Demand: Select Each of This Observer's Streams at Most Once or Release Them")
+                if scope.context is not None and selected:
                     raise ProtocolError("Change Sampling Demand: Wait Until the Window Is Answered")
-                await sampling.change(scope, bool(frame.demand.streams))
+                if not selected:
+                    await _interrupt(scope, windows)
+                await sampling.change(scope, bool(selected))
                 await output.put(InstanceSamplesResponse(demand=CollectionDemandResponse()))
                 continue
             if kind == "child":
@@ -760,6 +772,8 @@ async def _read_publish(
                 raise ProtocolError("Read Samples: Device Streams Do Not Accept Windows")
             if scope.context is not None:
                 raise ProtocolError("Read Samples: Previous Window Is Unanswered")
+            if definition.members and not scope.active:
+                raise ProtocolError("Read Samples: Select the Collection's Streams Before Granting a Window")
             window = _window(frame.window)
             execution = Context(
                 Request(operation=scope.stream, scope=scope.scope),
@@ -814,7 +828,7 @@ def _window(window: stream_pb2.Window) -> Window:
 
 
 async def _produce(
-    handler: Observer | WindowObserver | Producer,
+    handler: Observer | WindowObserver | Collector | Producer,
     scope: _SamplesScope,
     definition: Stream,
     observing: bool,
@@ -832,55 +846,17 @@ async def _produce(
             return
         while True:
             window, execution = await windows.get()
-            # Consecutive Runs From Their First Sample: Sampled Columns, or the Failure That Leaves Them a Hole.
-            runs: list[tuple[int, Columns | str]] = []
-            if definition.columns is None:
-                for index in range(window.count):
-                    execution.sequence = window.sequence + index
-                    try:
-                        row = await cast(Observer, handler)(execution)
-                    except Exception as error:
-                        if definition.strict or isinstance(error, ProtocolError):
-                            raise
-                        _sample_failed(scope, error)
-                        if not runs or not isinstance(runs[-1][1], str):
-                            runs.append((index, str(error)))
-                        continue
-                    if not isinstance(row, definition.row):
-                        raise TypeError("Answer Samples Window: Observer Returned the Wrong Protobuf Type")
-                    if not runs or isinstance(runs[-1][1], str):
-                        runs.append((index, [[] for _ in definition.row.DESCRIPTOR.fields]))
-                    append(cast(Columns, runs[-1][1]), row)
-            else:
-                try:
-                    result = await cast(WindowObserver, handler)(execution, window)
-                except Exception as error:
-                    if definition.strict or isinstance(error, ProtocolError):
-                        raise
-                    _sample_failed(scope, error)
-                    runs.append((0, str(error)))
-                else:
-                    if not isinstance(result, definition.columns):
-                        raise TypeError("Answer Samples Window: Window Observer Returned the Wrong Columns Type")
-                    runs.append((0, extract(definition.row, result, window.count)))
-            parts: list[SampleBatch] = []
-            for (start, run), end in zip(runs, [*(start for start, _ in runs[1:]), window.count], strict=True):
-                if isinstance(run, str):
-                    parts.append(SampleBatch(offset=start, count=end - start, failure=run))
-                    continue
-                for part in batches(definition.row, run, end - start, limit):
-                    part.offset += start
-                    part.last = False
-                    parts.append(part)
-            parts[-1].last = True
-            await execution._cancel("Samples Window Answered")
-            if isinstance(execution._output, _SamplesOutput):
-                execution._output.active = False
-            execution._output = None
-            for part in parts:
-                if part.last:
-                    scope.context = None
-                await output.put(InstanceSamplesResponse(batch=part))
+            answering = scope.answering = asyncio.ensure_future(_answer(handler, scope, definition, window, execution, output, limit))
+            try:
+                # An Interrupted Window Stays Unanswered; the Next One Follows New Demand.
+                await asyncio.wait((answering,))
+            finally:
+                answering.cancel()
+                await asyncio.gather(answering, return_exceptions=True)
+            if not answering.cancelled():
+                answering.result()
+            elif scope.context is execution:
+                raise RuntimeError("Answer Samples Window: Observer Cancelled Itself")
     except ProtocolError as error:
         await output.put(_FaultError(StatusCode.INVALID_ARGUMENT, str(error)))
     except OversizedSampleError as error:
@@ -888,6 +864,129 @@ async def _produce(
     except Exception as error:
         _LOG.exception("Stream %s Failed", scope.stream)
         await output.put(_FaultError(StatusCode.INTERNAL, str(error)))
+
+
+async def _answer(
+    handler: Observer | WindowObserver | Collector | Producer,
+    scope: _SamplesScope,
+    definition: Stream,
+    window: Window,
+    execution: Context,
+    output: Queue[Sample | InstanceSamplesResponse | _FaultError | None],
+    limit: int,
+) -> None:
+    # Consecutive Runs From Their First Sample: Sampled Columns, or the Failure That Leaves Them a Hole.
+    runs: list[tuple[int, Columns | str]] = []
+    if definition.members:
+        await _answer_collection(cast(Collector, handler), scope, definition, window, execution, output, limit)
+        return
+    if definition.columns is None:
+        for index in range(window.count):
+            execution.sequence = window.sequence + index
+            try:
+                row = await cast(Observer, handler)(execution)
+            except Exception as error:
+                if definition.strict or isinstance(error, ProtocolError):
+                    raise
+                _sample_failed(scope, error)
+                if not runs or not isinstance(runs[-1][1], str):
+                    runs.append((index, str(error)))
+                continue
+            if not isinstance(row, definition.row):
+                raise TypeError("Answer Samples Window: Observer Returned the Wrong Protobuf Type")
+            if not runs or isinstance(runs[-1][1], str):
+                runs.append((index, [[] for _ in definition.row.DESCRIPTOR.fields]))
+            append(cast(Columns, runs[-1][1]), row)
+    else:
+        try:
+            result = await cast(WindowObserver, handler)(execution, window)
+        except Exception as error:
+            if definition.strict or isinstance(error, ProtocolError):
+                raise
+            _sample_failed(scope, error)
+            runs.append((0, str(error)))
+        else:
+            if not isinstance(result, definition.columns):
+                raise TypeError("Answer Samples Window: Window Observer Returned the Wrong Columns Type")
+            runs.append((0, extract(definition.row, result, window.count)))
+    parts: list[SampleBatch] = []
+    for (start, run), end in zip(runs, [*(start for start, _ in runs[1:]), window.count], strict=True):
+        if isinstance(run, str):
+            parts.append(SampleBatch(offset=start, count=end - start, failure=run))
+            continue
+        for part in batches(definition.row, run, end - start, limit):
+            part.offset += start
+            part.last = False
+            parts.append(part)
+    parts[-1].last = True
+    await _close_window(execution, "Samples Window Answered")
+    for part in parts:
+        if part.last:
+            scope.context = None
+        await output.put(InstanceSamplesResponse(batch=part))
+
+
+async def _answer_collection(
+    handler: Collector,
+    scope: _SamplesScope,
+    definition: Stream,
+    window: Window,
+    execution: Context,
+    output: Queue[Sample | InstanceSamplesResponse | _FaultError | None],
+    limit: int,
+) -> None:
+    """Send One Batch per Tick; a Failed Tick Carries No Rows and Stays a Hole in Every Member."""
+    rows = {member.id: member.row for member in definition.members}
+    for index in range(window.count):
+        execution.sequence = window.sequence + index
+        batch = CollectionBatch(offset=index, last=index + 1 == window.count)
+        try:
+            values = await handler(execution)
+        except Exception as error:
+            if definition.strict or isinstance(error, ProtocolError):
+                raise
+            _sample_failed(scope, error)
+            batch.failure = str(error)
+        else:
+            groups: dict[str, list[bytes]] = {}
+            for stream, row in values:
+                if stream not in rows or not isinstance(row, rows[stream]):
+                    raise TypeError(
+                        f"Answer Samples Window: Return Rows of This Collection's Streams With Their Declared Types, Not {stream}"
+                    )
+                groups.setdefault(stream, []).append(row.SerializeToString())
+            for stream, values in groups.items():
+                batch.streams.add(stream=stream, rows=values)
+        response = InstanceSamplesResponse(collection=batch)
+        if response.ByteSize() > limit:
+            raise OversizedSampleError(
+                f"Answer Samples Window: One Tick of {definition.id} Needs {response.ByteSize()} Bytes, Beyond the {limit}-Byte"
+                " Message Limit; return fewer or smaller rows per tick"
+            )
+        if batch.last:
+            await _close_window(execution, "Samples Window Answered")
+            scope.context = None
+        await output.put(response)
+
+
+async def _close_window(execution: Context, reason: str) -> None:
+    """Settle a Window's Child Calls and Refuse Further Ones."""
+    await execution._cancel(reason)
+    if isinstance(execution._output, _SamplesOutput):
+        execution._output.active = False
+    execution._output = None
+
+
+async def _interrupt(scope: _SamplesScope, windows: Queue[tuple[Window, Context]]) -> None:
+    """Released Demand Drops a Granted Window and Settles Its Handler Before the Stop Hook Runs."""
+    execution, scope.context = scope.context, None
+    while not windows.empty():
+        windows.get_nowait()
+    if scope.answering is not None:
+        scope.answering.cancel()
+        await asyncio.gather(scope.answering, return_exceptions=True)
+    if execution is not None:
+        await _close_window(execution, "Sampling Demand Released")
 
 
 # === Entry Point === #

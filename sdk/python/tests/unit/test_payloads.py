@@ -12,16 +12,18 @@
 # === Imports === #
 
 # Standard Library Imports
-from enum import Enum, IntEnum
+from datetime import UTC, date, datetime, timedelta, timezone
+from enum import Enum, IntEnum, StrEnum
+from typing import Annotated, Literal
 from unittest import TestCase
 
 # Third Party Imports
 from google.protobuf.descriptor_pb2 import FieldDescriptorProto, FileDescriptorProto
-from pydantic import create_model
+from pydantic import Field, create_model
 
 # Local Imports
 from harmos._contracts import message_types
-from harmos.plugin import Model, Request, decode, encode, message_class, reply_type
+from harmos.plugin import Model, Request, UInt64, decode, encode, message_class, reply_type
 
 # Type Checking Imports
 
@@ -72,8 +74,39 @@ class Answer(Fixture):
     by_name: dict[str, Station]
 
 
+class Color(StrEnum):
+    RED = "red"
+    BLUE = "blue"
+
+
 class Text(Enum):
     NONE = "none"
+
+
+class Mixed(Enum):
+    NAME = "name"
+    NUMBER = 1
+
+
+class Naive(Fixture):
+    at: datetime
+
+
+class Calibration(Fixture):
+    color: Color
+    text: Text | None
+    mode: Literal["fast", "slow"]
+    modes: list[Literal["fast", "slow"]]
+    day: date
+    at: datetime
+    last: datetime | None
+    history: list[datetime]
+    period: timedelta
+    delays: dict[str, timedelta]
+    register: UInt64
+    registers: list[UInt64]
+    spare: UInt64 | None
+    share: Annotated[float, Field(ge=0, le=1)]
 
 
 class Sparse(IntEnum):
@@ -133,12 +166,64 @@ class TypedOwnPayloads(TestCase):
             message = encode(answer)
             self.assertEqual(decode(Answer, type(message).FromString(message.SerializeToString())), answer)
 
+    def test_text_choices_times_and_unsigned_integers_keep_their_values(self) -> None:
+        kinds = {
+            field.name: (field.type, field.message_type.full_name if field.message_type else "")
+            for field in message_class(Calibration).DESCRIPTOR.fields
+        }
+        text, message = (FieldDescriptorProto.TYPE_STRING, ""), FieldDescriptorProto.TYPE_MESSAGE
+        self.assertEqual([kinds[name] for name in ("color", "text", "mode", "modes", "day")], [text] * 5)
+        self.assertEqual(kinds["at"], (message, "google.protobuf.Timestamp"))
+        self.assertEqual(kinds["period"], (message, "google.protobuf.Duration"))
+        self.assertEqual([kinds[name][0] for name in ("register", "registers", "spare")], [FieldDescriptorProto.TYPE_UINT64] * 3)
+        instant = datetime(2026, 12, 22, 9, 30, 0, 250_000, tzinfo=UTC)
+        for value in (
+            Calibration(
+                color=Color.BLUE,
+                text=Text.NONE,
+                mode="slow",
+                modes=["fast", "slow"],
+                day=date(2026, 12, 22),
+                at=instant.astimezone(timezone(timedelta(hours=1))),
+                last=instant,
+                history=[instant],
+                period=timedelta(milliseconds=-1500),
+                delays={"settle": timedelta(seconds=2)},
+                register=2**64 - 1,
+                registers=[0, 2**63],
+                spare=0,
+                share=0.5,
+            ),
+            Calibration(
+                color=Color.RED,
+                text=None,
+                mode="fast",
+                modes=[],
+                day=date.min,
+                at=instant,
+                last=None,
+                history=[],
+                period=timedelta(),
+                delays={},
+                register=0,
+                registers=[],
+                spare=None,
+                share=0,
+            ),
+        ):
+            encoded = encode(value)
+            self.assertEqual(decode(Calibration, type(encoded).FromString(encoded.SerializeToString())), value)
+        self.assertRaises(ValueError, decode, Calibration, message_class(Calibration)())
+        self.assertRaisesRegex(ValueError, r"^Encode Naive\.at: Give the datetime a Time Zone$", encode, Naive(at=datetime(2026, 1, 1)))
+
     def test_reply_resolves_through_a_product_base_and_a_quoted_name(self) -> None:
         self.assertIs(reply_type(Ask), Answer)
         self.assertEqual(message_class(Ask).DESCRIPTOR.full_name, "fixture.unit.Ask")
 
     def test_unsupported_fields_are_refused_naming_the_field(self) -> None:
-        for index, annotation in enumerate((set[int], list[int] | None, dict[int, str], list[list[int]], int | str, Text, Sparse)):
+        for index, annotation in enumerate(
+            (set[int], list[int] | None, dict[int, str], list[list[int]], int | str, Mixed, Sparse, Literal[1, 2])
+        ):
             refused = create_model(f"Refused{index}", __base__=Fixture, value=annotation)
             self.assertRaisesRegex(ValueError, rf"^Declare Payload Refused{index}\.value: ", message_class, refused)
 

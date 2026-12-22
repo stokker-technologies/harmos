@@ -29,10 +29,10 @@ from harmos import MessageSettings
 from harmos._columns import Columns, append, batches, columns_type, extract
 from harmos._generated.proto.plugin.v1.instance_pb2 import InstanceGetRequest, InstanceSamplesRequest, InstanceSamplesResponse
 from harmos._generated.proto.plugin.v1.instance_pb2_grpc import InstanceStub
-from harmos._generated.proto.plugin.v1.stream_pb2 import SampleBatch, SamplesSelection, Window
+from harmos._generated.proto.plugin.v1.stream_pb2 import CollectionDemand, SampleBatch, SamplesSelection, Window
 
 # Local Imports
-from harmos.plugin import Catalog, Context, Plugin, observer, publisher, window_observer
+from harmos.plugin import Catalog, Context, Plugin, Stream, collection, observer, publisher, window_observer
 from harmos.plugin import Window as Granted
 from tests.fixtures.conformance import Graph, Value, Values, plugin
 from tests.support import calls
@@ -218,6 +218,57 @@ class WindowBatches(IsolatedAsyncioTestCase):
             await stream.write(InstanceSamplesRequest(window=Window(start=START, period=SECOND, count=2, sequence=sequence)))
             answers.append(await _answer(stream))
         self.assertEqual(answers, [[(0, 2, [b"1", b"2"])], [(0, 2, "Sensor Offline")], [(0, 2, [b"5", b"6"])]])
+
+    async def test_a_collection_fills_several_streams_from_one_read(self) -> None:
+        rail, trip = Stream("example.sensor", Value, description="Rail"), Stream("example.trip", Graph.Nested)
+
+        class Supply:
+            reads = 0
+
+            @collection(streams=[trip, rail], interval=SECOND)
+            async def read(self, context: Context) -> list[tuple[str, Message]]:
+                self.reads += 1
+                if context.sequence == 3:
+                    raise RuntimeError("Supply Offline")
+                if context.sequence == 5:
+                    return [("example.other", Value())]
+                rows: list[tuple[str, Message]] = [("example.sensor", Value(value=str(context.sequence).encode()))]
+                if context.sequence == 2:
+                    rows += [("example.trip", Graph.Nested()), ("example.sensor", Value(value=b"again"))]
+                return rows
+
+        supply = Supply()
+        declared = Plugin(id="example", version="1.0.0", register=lambda ctx: ctx.register(Catalog(supply))).declarations().streams
+        self.assertEqual(
+            [(item.id, item.collection, item.interval, item.description) for item in declared],
+            [("example.trip", "example.sensor", SECOND, ""), ("example.sensor", "example.sensor", SECOND, "Rail")],
+        )
+        stream = await self._open(supply)
+        await stream.write(InstanceSamplesRequest(demand=CollectionDemand(streams=["example.trip", "example.sensor"])))
+        self.assertEqual((await stream.read()).WhichOneof("frame"), "demand")
+        await stream.write(InstanceSamplesRequest(window=Window(start=START, period=SECOND, count=4, sequence=1)))
+        ticks = [(await stream.read()).collection for _ in range(4)]
+        self.assertEqual(
+            [(tick.offset, tick.last, tick.failure) for tick in ticks],
+            [(0, False, ""), (1, False, ""), (2, False, "Supply Offline"), (3, True, "")],
+        )
+        self.assertEqual(
+            [{group.stream: len(group.rows) for group in tick.streams} for tick in ticks],
+            [{"example.sensor": 1}, {"example.sensor": 2, "example.trip": 1}, {}, {"example.sensor": 1}],
+        )
+        self.assertEqual(supply.reads, 4)
+
+        # A Row of an Undeclared Stream Ends the Call.
+        await stream.write(InstanceSamplesRequest(window=Window(start=START, period=SECOND, count=1, sequence=5)))
+        with self.assertRaises(AioRpcError) as raised:
+            await stream.read()
+        self.assertEqual(raised.exception.code(), StatusCode.INTERNAL)
+
+        # A Collection Takes Windows Only While Its Streams Are Selected.
+        idle = await self._open(Supply())
+        await idle.write(InstanceSamplesRequest(window=Window(start=START, period=SECOND, count=1, sequence=1)))
+        await self._refused(idle)
+        self.assertRaises(ValueError, collection, streams=[], interval=SECOND)
 
     def test_splitting_keeps_every_part_within_a_small_limit(self) -> None:
         # Mixed Rows With Wide Varints, Strings and Messages Split at Sample Boundaries.

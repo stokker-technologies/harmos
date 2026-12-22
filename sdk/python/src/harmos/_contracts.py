@@ -11,8 +11,8 @@
 # === Imports === #
 
 # Standard Library Imports
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import TYPE_CHECKING, cast
 
@@ -121,6 +121,9 @@ class Stream:
     on_start: Callable[["Context"], Awaitable[None]] | None = None
     on_stop: Callable[["Context"], Awaitable[None]] | None = None
     strict: bool = False
+    # The Streams One Handler Fills Together; Such a Collection Is Named After Its First Member by Identifier.
+    members: tuple["Stream", ...] = ()
+    collection: str = ""
 
     def declaration(self) -> StreamDeclaration:
         return StreamDeclaration(
@@ -130,6 +133,7 @@ class Stream:
             interval_setting=self.interval_setting,
             description=self.description,
             window_setting=self.window_setting,
+            collection=self.collection,
         )
 
 
@@ -218,6 +222,33 @@ def window_observer[F: Callable](
     columns_type(row, id)
     check_columns(row, columns, id)
     definition = Stream(id, row, interval, interval_setting, description, window_setting, columns, on_start, on_stop, strict)
+
+    def decorate(handler: F) -> F:
+        handler.__dict__["__harmos_observer__"] = definition
+        return handler
+
+    return decorate
+
+
+def collection[F: Callable](
+    *,
+    streams: Sequence[Stream],
+    interval: Duration | None = None,
+    interval_setting: str = "",
+    window_setting: str = "",
+    on_start: Callable[["Context"], Awaitable[None]] | None = None,
+    on_stop: Callable[["Context"], Awaitable[None]] | None = None,
+    strict: bool = False,
+) -> Callable[[F], F]:
+    """Declare One Observer Filling Several Streams: Each Tick Returns `(stream id, row)` Pairs, Any Number per Stream."""
+    if not streams:
+        raise ValueError("Declare Collection: List at Least One Stream")
+    name = min(stream.id for stream in streams)
+    members = tuple(
+        Stream(stream.id, stream.row, interval, interval_setting, stream.description, window_setting, collection=name) for stream in streams
+    )
+    first = next(member for member in members if member.id == name)
+    definition = replace(first, on_start=on_start, on_stop=on_stop, strict=strict, members=members)
 
     def decorate(handler: F) -> F:
         handler.__dict__["__harmos_observer__"] = definition

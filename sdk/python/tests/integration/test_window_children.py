@@ -165,6 +165,53 @@ class WindowChildren(IsolatedAsyncioTestCase):
         await stopped.wait()
         self.assertEqual(released, acquired)
 
+    async def test_releasing_demand_interrupts_a_window_before_cleanup(self) -> None:
+        events: list[str] = []
+        entered = Event()
+
+        async def stop(context: Context) -> None:
+            events.append("stopped")
+
+        class Sensor:
+            @observer("conformance.sensor", row=Value, interval=Duration(seconds=1), on_stop=stop)
+            async def sample(self, context: Context) -> Value:
+                if context.sequence > 1:
+                    return Value(value=b"fresh")
+                entered.set()
+                try:
+                    await Event().wait()
+                finally:
+                    events.append("cancelled")
+                return Value()
+
+        endpoint = await Plugin(id="conformance", version="1.0.0", register=lambda ctx: ctx.register(Catalog(Sensor()))).start(
+            "127.0.0.1:0"
+        )
+        self.addAsyncCleanup(endpoint.stop)
+        channel = grpc.aio.insecure_channel(endpoint.address)
+        self.addAsyncCleanup(channel.close)
+        stream = InstanceStub(channel).Samples()
+        self.addCleanup(stream.cancel)
+        await stream.write(InstanceSamplesRequest(open=SamplesSelection(stream="conformance.sensor")))
+        demand = InstanceSamplesRequest(demand=CollectionDemand(streams=["conformance.sensor"]))
+        await stream.write(demand)
+        await stream.read()
+        await stream.write(
+            InstanceSamplesRequest(window=Window(start=Timestamp(seconds=1), period=Duration(seconds=1), count=3, sequence=1))
+        )
+        await entered.wait()
+        await stream.write(InstanceSamplesRequest(demand=CollectionDemand()))
+        self.assertEqual((await stream.read()).WhichOneof("frame"), "demand")
+        self.assertEqual(events, ["cancelled", "stopped"])
+
+        # New Demand Samples Again on the Same Call.
+        await stream.write(demand)
+        await stream.read()
+        await stream.write(
+            InstanceSamplesRequest(window=Window(start=Timestamp(seconds=9), period=Duration(seconds=1), count=1, sequence=4))
+        )
+        self.assertEqual((await stream.read()).batch.count, 1)
+
     async def test_observer_children_keep_window_scope_and_reject_invalid_traffic(self) -> None:
         # Declare Typed Settings and Serve the Observer.
         reader = Reader()
