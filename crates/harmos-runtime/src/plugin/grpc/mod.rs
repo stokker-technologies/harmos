@@ -32,7 +32,7 @@ pub use invoke::CallError;
 pub use launches::{HOST_ENDPOINT, LAUNCH_TOKEN, Launch, Launches};
 pub use load::{Load, LoadOptions};
 pub use managed::{Managed, Started};
-pub use scoped::{ObserverReport, ScopedBinding};
+pub use scoped::{ObserverReport, ScopedBinding, TrailingGap};
 
 /* === Imports === */
 

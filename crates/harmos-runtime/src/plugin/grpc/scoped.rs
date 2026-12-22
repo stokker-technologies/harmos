@@ -27,6 +27,7 @@ use crate::{
     Application, Runtime,
     clock::Clock,
     operations::{CallContext, Manager, clock::Unit},
+    streams::Gap,
 };
 use harmos_operations::clock::WindDown;
 
@@ -56,6 +57,14 @@ pub struct ScopedBinding {
     close: watch::Sender<bool>,
     completed: watch::Receiver<Option<Outcome>>,
     reports: Option<mpsc::UnboundedReceiver<ObserverReport>>,
+    trailing: Option<mpsc::UnboundedReceiver<TrailingGap>>,
+}
+
+/// Samples an Interval Stream Owed When Its Demand Ended, Which No Later Row Can Carry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrailingGap {
+    pub stream: String,
+    pub gap: Gap,
 }
 
 /// An Observer Failure Streak in This Scope: Sent Once When It Starts and Once When the Observer Recovers.
@@ -73,6 +82,9 @@ pub struct ObserverReport {
 
 /// Where the Scope's Sample Demands Send Their Observer Reports.
 pub(super) struct ObserverReports(pub mpsc::UnboundedSender<ObserverReport>);
+
+/// Where the Scope's Sample Demands Send the Gaps They End On.
+pub(super) struct TrailingGaps(pub mpsc::UnboundedSender<TrailingGap>);
 
 #[derive(Clone)]
 pub(super) struct Generation(Arc<()>);
@@ -123,6 +135,8 @@ impl ScopedBinding {
         context.insert(unit.clone()).map_err(|error| Error::Invalid(format!("Bind Scoped Plugin: {error}")))?;
         let (reporter, reports) = mpsc::unbounded_channel();
         context.insert(ObserverReports(reporter)).map_err(|error| Error::Invalid(format!("Bind Scoped Plugin: {error}")))?;
+        let (trailer, trailing) = mpsc::unbounded_channel();
+        context.insert(TrailingGaps(trailer)).map_err(|error| Error::Invalid(format!("Bind Scoped Plugin: {error}")))?;
         let operations = operations.with_context(context);
         let (close, closing) = watch::channel(false);
         let (completed, completion) = watch::channel(None);
@@ -155,6 +169,7 @@ impl ScopedBinding {
             close,
             completed: completion,
             reports: Some(reports),
+            trailing: Some(trailing),
         })
     }
 }
@@ -310,6 +325,13 @@ impl ScopedBinding {
     /// Take the Scope's Observer Failure and Recovery Reports; Only the First Call Receives Them.
     pub fn observer_reports(&mut self) -> Option<mpsc::UnboundedReceiver<ObserverReport>> {
         self.reports.take()
+    }
+
+    /// Take the Gaps the Scope's Streams End On; Only the First Call Receives Them.
+    ///
+    /// A Demand's Trailing Gaps Have Arrived Once the `stop_samples` or `close` That Ended It Returns.
+    pub fn trailing_gaps(&mut self) -> Option<mpsc::UnboundedReceiver<TrailingGap>> {
+        self.trailing.take()
     }
 
     pub fn operations(&self) -> &Manager {

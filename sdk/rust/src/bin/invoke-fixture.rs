@@ -463,6 +463,18 @@ fn main() -> Result<()> {
                 Ok(())
             })
             .expect("Register Plugin Declarations")
+    } else if mode == "stalled" {
+        // The Source Never Answers, So Its First Window Stays Outstanding.
+        let stream = Stream::<Value>::new("fixture.stalled");
+        let observer = Observer::new(&stream, async |_: &Context| std::future::pending::<Result<Value>>().await)
+            .every(prost_types::Duration { seconds: 1, nanos: 0 });
+        Plugin::new("fixture", "1.0.0")
+            .register(|ctx| {
+                ctx.register(stream)?;
+                ctx.register(observer)?;
+                Ok(())
+            })
+            .expect("Register Plugin Declarations")
     } else if mode == "dense" {
         // One-Microsecond Readings Without a Window Setting: the Host's Window Length Alone Sizes Each Window.
         let stream = Stream::<Reading>::new("fixture.dense");
