@@ -63,14 +63,13 @@ fn main() -> Result<()> {
             ..Default::default()
         }],
     };
-    let plugin = Plugin::new("example", "1.0.0")
-        .register(|ctx| {
-            ctx.register(settings)?;
-            ctx.register(HostOperation::PluginsSettingsList)?;
-            ctx.register(Operation::new("example.echo", echo).visibility(Visibility::Public))?;
-            Ok(())
-        })
-        .expect("Register Plugin Declarations");
+    let plugin = Plugin::new("example", "1.0.0", |ctx| {
+        ctx.register(settings)?;
+        ctx.register(HostOperation::PluginsSettingsList)?;
+        ctx.register(Operation::new("example.echo", Visibility::Public, echo))?;
+        Ok(())
+    })
+    .expect("Register Plugin Declarations");
     plugin.run()
 }
 

@@ -64,7 +64,7 @@ impl Credentials for NoSecrets {
 async fn plugin_sources_read_through_the_file_service_a_client_cannot_call() {
     // Attach an SDK Plugin That Registers Nothing but Serves Its Files
     let host = HostFixture::new().await;
-    let mut listener = Plugin::new("reader", "1.0.0").start("127.0.0.1:0").await.unwrap();
+    let mut listener = Plugin::new("reader", "1.0.0", |_| Ok(())).unwrap().start("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}", listener.address());
     let plugin = host.runtime.attach_grpc(Placement::Remote(address), support::settings()).await.unwrap();
 

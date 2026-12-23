@@ -20,10 +20,7 @@ use std::{
     collections::BTreeMap,
     marker::PhantomData,
     mem, result,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex, OnceLock},
 };
 
 // Third Party Imports
@@ -49,14 +46,53 @@ use harmos_protocol::transfer;
 
 /* === Structs === */
 
+/// A Typed Stream; Compose It With `..Stream::new(id)`.
 pub struct Stream<T: Message> {
-    pub(crate) definition: StreamDefinition,
+    pub id: String,
+    pub description: String,
+    /// Publishes Rows When the Device Has Them; an Observer Samples Them Instead.
+    pub producer: Option<Producer<T>>,
+}
+
+/// A Device Handler That Publishes a Stream's Rows.
+pub struct Producer<T: Message> {
+    handler: Arc<dyn Handler>,
     marker: PhantomData<fn() -> T>,
 }
 
-/// Answers Each Granted Window With Its Samples as Columns.
+/// Answers Each Granted Window With Its Samples as Columns; Compose It With `..Observer::new(&stream, handler)`.
 #[derive(Clone)]
 pub struct Observer {
+    pub sampler: Sampler,
+    pub interval: Option<Duration>,
+    /// Names a Plugin Duration Setting That Overrides the Interval.
+    pub interval_setting: String,
+    /// Names a Plugin Duration Setting That Overrides the Host's Window Length.
+    pub window_setting: String,
+    pub on_start: Option<Hook>,
+    pub on_stop: Option<Hook>,
+    /// Ends Sampling at the First Failure; by Default It Leaves a Hole and Sampling Continues.
+    pub strict: bool,
+}
+
+/// One Handler Publishing Zero or More Rows to Each Declared Stream per Tick; Compose It With `..Collection::new(handler)`.
+pub struct Collection {
+    pub streams: Vec<CollectionStream>,
+    pub sampler: Sampler,
+    pub interval: Option<Duration>,
+    pub interval_setting: String,
+    pub window_setting: String,
+    pub on_start: Option<Hook>,
+    pub on_stop: Option<Hook>,
+    pub strict: bool,
+}
+
+/// One Stream a Collection Fills, Converted From Its Typed `Stream`.
+pub struct CollectionStream(pub(crate) StreamDefinition);
+
+/// The Typed Sampling Handler of an Observer or a Collection.
+#[derive(Clone)]
+pub struct Sampler {
     pub(crate) stream: String,
 
     #[cfg_attr(
@@ -66,36 +102,25 @@ pub struct Observer {
     pub(crate) handler: Arc<dyn Handler>,
 
     pub(crate) columns: Option<result::Result<Columns, String>>,
-    pub(crate) interval: Option<Duration>,
-    pub(crate) interval_setting: String,
-    pub(crate) window_setting: String,
-    pub(crate) members: Arc<Mutex<BTreeMap<String, String>>>,
-    pub(crate) lifecycle: Arc<Lifecycle>,
-}
+    /// The Collection's Streams and Their Row Types, Set When It Registers.
+    pub(crate) members: Arc<OnceLock<BTreeMap<String, String>>>,
 
-/// One Handler Publishing Zero or More Rows to Each Declared Stream per Tick.
-pub struct Collection {
-    pub(crate) observer: Observer,
-    pub(crate) streams: Vec<StreamDefinition>,
-}
-
-/// An Owned Typed Publication Handle for One Collection Tick.
-#[derive(Clone)]
-pub struct CollectionOutput {
-    members: Arc<Mutex<BTreeMap<String, String>>>,
-    tick: Arc<Mutex<Tick>>,
-}
-
-pub(crate) struct Lifecycle {
     #[cfg_attr(
         target_arch = "wasm32",
         allow(dead_code, reason = "guest metadata rejects observers; native Samples demands own this count")
     )]
-    pub(crate) active: sync::Mutex<usize>,
+    pub(crate) active: Arc<sync::Mutex<usize>>,
+}
 
-    pub(crate) completed: Arc<AtomicBool>,
-    pub(crate) start: Option<Arc<dyn Handler>>,
-    pub(crate) stop: Option<Arc<dyn Handler>>,
+/// Runs When a Stream's First Listener Arrives or Its Last One Leaves, or When a Guest Shuts Down.
+#[derive(Clone)]
+pub struct Hook(pub(crate) Arc<dyn Handler>);
+
+/// An Owned Typed Publication Handle for One Collection Tick.
+#[derive(Clone)]
+pub struct CollectionOutput {
+    members: Arc<OnceLock<BTreeMap<String, String>>>,
+    tick: Arc<Mutex<Tick>>,
 }
 
 struct Tick {
@@ -109,14 +134,10 @@ struct TickScope(Arc<Mutex<Tick>>);
 
 struct Collect<H> {
     handler: H,
-    members: Arc<Mutex<BTreeMap<String, String>>>,
-    strict: bool,
+    members: Arc<OnceLock<BTreeMap<String, String>>>,
 }
 
-struct Hook<H> {
-    handler: H,
-    completed: Arc<AtomicBool>,
-}
+struct Run<H>(H);
 
 /// One Granted Window: `count` Samples, the First at `start`, Each One `period` Later.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,13 +172,11 @@ pub(crate) struct Runs {
 struct Observe<T, H> {
     handler: H,
     columns: Option<Columns>,
-    strict: bool,
     marker: PhantomData<fn() -> T>,
 }
 /// Calls a Window Observer Once per Window.
 struct ObserveWindow<C, H> {
     handler: H,
-    strict: bool,
     marker: PhantomData<fn() -> C>,
 }
 struct Produce<T, H> {
@@ -174,19 +193,18 @@ struct Produce<T, H> {
 impl<T: Message> Clone for Stream<T> {
     fn clone(&self) -> Self {
         Self {
-            definition: self.definition.clone(),
-            marker: PhantomData,
+            id: self.id.clone(),
+            description: self.description.clone(),
+            producer: self.producer.clone(),
         }
     }
 }
 
-impl Lifecycle {
-    fn new() -> Self {
+impl<T: Message> Clone for Producer<T> {
+    fn clone(&self) -> Self {
         Self {
-            active: sync::Mutex::new(0),
-            completed: Arc::new(AtomicBool::new(false)),
-            start: None,
-            stop: None,
+            handler: self.handler.clone(),
+            marker: PhantomData,
         }
     }
 }
@@ -203,30 +221,43 @@ impl Drop for TickScope {
 impl<T: Message> Stream<T> {
     pub fn new(id: impl Into<String>) -> Self {
         Self {
-            definition: StreamDefinition {
-                declaration: StreamDeclaration {
-                    id: id.into(),
-                    row: T::name(),
-                    ..Default::default()
-                },
-                types: T::types(),
-                producer: None,
-            },
-            marker: PhantomData,
+            id: id.into(),
+            description: String::new(),
+            producer: None,
         }
     }
+}
 
-    pub fn publish_on<H>(mut self, handler: H) -> Self
+impl<T: Message> Producer<T> {
+    pub fn new<H>(handler: H) -> Self
     where
         H: for<'a> AsyncFn(&'a Context, Publisher<T>) -> Result<()> + Send + Sync + 'static,
     {
-        self.definition.producer = Some(Arc::new(Produce { handler, marker: PhantomData }));
-        self
+        Self {
+            handler: Arc::new(Produce { handler, marker: PhantomData }),
+            marker: PhantomData,
+        }
     }
+}
 
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.definition.declaration.description = description.into();
-        self
+impl<T: Message> From<Stream<T>> for StreamDefinition {
+    fn from(stream: Stream<T>) -> Self {
+        Self {
+            declaration: StreamDeclaration {
+                id: stream.id,
+                row: T::name(),
+                description: stream.description,
+                ..Default::default()
+            },
+            types: T::types(),
+            producer: stream.producer.map(|producer| producer.handler),
+        }
+    }
+}
+
+impl<T: Message> From<Stream<T>> for CollectionStream {
+    fn from(stream: Stream<T>) -> Self {
+        Self(stream.into())
     }
 }
 
@@ -238,21 +269,12 @@ impl Observer {
         H: for<'a> AsyncFn(&'a Context) -> Result<T> + Send + Sync + 'static,
     {
         let columns = Columns::of::<T>();
-        Self {
-            stream: stream.definition.declaration.id.clone(),
-            handler: Arc::new(Observe {
-                handler,
-                columns: columns.clone().ok(),
-                strict: false,
-                marker: PhantomData,
-            }),
-            columns: Some(columns),
-            interval: None,
-            interval_setting: String::new(),
-            window_setting: String::new(),
-            members: Arc::new(Mutex::new(BTreeMap::new())),
-            lifecycle: Arc::new(Lifecycle::new()),
-        }
+        let handler = Observe {
+            handler,
+            columns: columns.clone().ok(),
+            marker: PhantomData,
+        };
+        Self::sampling(stream, handler, columns)
     }
 
     /// Observe a Whole Window per Call; `C` Repeats Every Field of `T` With Its Number and Type.
@@ -263,146 +285,71 @@ impl Observer {
         H: for<'a> AsyncFn(&'a Context, &'a Window) -> Result<C> + Send + Sync + 'static,
     {
         let columns = Columns::of::<T>().and_then(|columns| columns.check::<C>().map(|()| columns));
+        Self::sampling(stream, ObserveWindow { handler, marker: PhantomData }, columns)
+    }
+
+    fn sampling<T: Message>(stream: &Stream<T>, handler: impl Handler + 'static, columns: result::Result<Columns, String>) -> Self {
         Self {
-            stream: stream.definition.declaration.id.clone(),
-            handler: Arc::new(ObserveWindow {
-                handler,
-                strict: false,
-                marker: PhantomData,
-            }),
-            columns: Some(columns),
+            sampler: Sampler {
+                stream: stream.id.clone(),
+                handler: Arc::new(handler),
+                columns: Some(columns),
+                members: Default::default(),
+                active: Default::default(),
+            },
             interval: None,
             interval_setting: String::new(),
             window_setting: String::new(),
-            members: Arc::new(Mutex::new(BTreeMap::new())),
-            lifecycle: Arc::new(Lifecycle::new()),
+            on_start: None,
+            on_stop: None,
+            strict: false,
         }
-    }
-
-    pub fn every(mut self, interval: Duration) -> Self {
-        self.interval = Some(interval);
-        self
-    }
-
-    /// End the Stream at the First Failed Sample; by Default a Failed Sample Stays a Hole and Sampling Continues.
-    pub fn strict(mut self) -> Self {
-        Arc::get_mut(&mut self.handler).expect("unregistered observer").strict();
-        self
-    }
-
-    pub fn interval_setting(mut self, setting: impl Into<String>) -> Self {
-        self.interval_setting = setting.into();
-        self
-    }
-
-    /// Name a Plugin Duration Setting That Overrides the Host's Window Length for This Stream.
-    pub fn window_setting(mut self, setting: impl Into<String>) -> Self {
-        self.window_setting = setting.into();
-        self
-    }
-
-    pub fn on_start<H>(mut self, hook: H) -> Self
-    where
-        H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
-    {
-        let lifecycle = Arc::get_mut(&mut self.lifecycle).expect("unregistered observer");
-        lifecycle.start = Some(Arc::new(Hook {
-            handler: hook,
-            completed: lifecycle.completed.clone(),
-        }));
-        self
-    }
-
-    pub fn on_stop<H>(mut self, hook: H) -> Self
-    where
-        H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
-    {
-        let lifecycle = Arc::get_mut(&mut self.lifecycle).expect("unregistered observer");
-        lifecycle.stop = Some(Arc::new(Hook {
-            handler: hook,
-            completed: lifecycle.completed.clone(),
-        }));
-        self
     }
 }
 
 impl Collection {
-    pub fn operation<H>(handler: H) -> Self
+    pub fn new<H>(handler: H) -> Self
     where
         H: for<'a> AsyncFn(&'a Context, CollectionOutput) -> Result<()> + Send + Sync + 'static,
     {
-        let members = Arc::new(Mutex::new(BTreeMap::new()));
+        let members = Arc::new(OnceLock::new());
         Self {
-            observer: Observer {
-                stream: String::new(),
-                handler: Arc::new(Collect {
-                    handler,
-                    members: members.clone(),
-                    strict: false,
-                }),
-                columns: None,
-                interval: None,
-                interval_setting: String::new(),
-                window_setting: String::new(),
-                members,
-                lifecycle: Arc::new(Lifecycle::new()),
-            },
             streams: Vec::new(),
+            sampler: Sampler {
+                stream: String::new(),
+                handler: Arc::new(Collect { handler, members: members.clone() }),
+                columns: None,
+                members,
+                active: Default::default(),
+            },
+            interval: None,
+            interval_setting: String::new(),
+            window_setting: String::new(),
+            on_start: None,
+            on_stop: None,
+            strict: false,
         }
     }
+}
 
-    pub fn stream<T: Message>(mut self, stream: Stream<T>) -> Self {
-        self.observer
-            .members
-            .lock()
-            .expect("collection members lock is healthy")
-            .insert(stream.definition.declaration.id.clone(), T::name());
-        self.streams.push(stream.definition);
-        self
-    }
-
-    pub fn every(mut self, interval: Duration) -> Self {
-        self.observer.interval = Some(interval);
-        self
-    }
-
-    pub fn interval_setting(mut self, setting: impl Into<String>) -> Self {
-        self.observer.interval_setting = setting.into();
-        self
-    }
-
-    /// End the Collection at the First Failed Tick; by Default a Failed Tick Stays a Hole and Sampling Continues.
-    pub fn strict(mut self) -> Self {
-        self.observer = self.observer.strict();
-        self
-    }
-
-    pub fn on_start<H>(mut self, hook: H) -> Self
+impl Hook {
+    pub fn new<H>(hook: H) -> Self
     where
         H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
     {
-        self.observer = self.observer.on_start(hook);
-        self
-    }
-
-    pub fn on_stop<H>(mut self, hook: H) -> Self
-    where
-        H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
-    {
-        self.observer = self.observer.on_stop(hook);
-        self
+        Self(Arc::new(Run(hook)))
     }
 }
 
 impl CollectionOutput {
     /// Publish a Registered Member's Typed Row; Errors Are Returned by the Handler's Completion.
     pub fn publish<T: Message>(&self, stream: &Stream<T>, value: T) {
-        let id = &stream.definition.declaration.id;
+        let id = &stream.id;
         let mut tick = self.tick.lock().expect("collection output lock is healthy");
         if tick.closed || tick.failed.is_some() {
             return;
         }
-        if self.members.lock().expect("collection members lock is healthy").get(id) != Some(&T::name()) {
+        if self.members.get().and_then(|members| members.get(id)) != Some(&T::name()) {
             tick.failed = Some(Status::invalid_argument(format!(
                 "Publish Collection Row `{id}`: select a declared member with its registered message type"
             )));
@@ -454,7 +401,7 @@ where
                     tick.closed = true;
                     let failure = match result {
                         Ok(()) => None,
-                        Err(error) if self.strict => return Err(error),
+                        Err(error) if context.strict => return Err(error),
                         Err(error) => Some(error.to_string()),
                     };
                     if let Some(error) = tick.failed.take() {
@@ -482,13 +429,9 @@ where
             Ok(Vec::new())
         })
     }
-
-    fn strict(&mut self) {
-        self.strict = true;
-    }
 }
 
-impl<H> Handler for Hook<H>
+impl<H> Handler for Run<H>
 where
     H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
 {
@@ -497,8 +440,7 @@ where
     }
     fn execute<'a>(&'a self, context: &'a Context, _: Vec<u8>) -> LocalFuture<'a, Result<Vec<u8>>> {
         Box::pin(async move {
-            (self.handler)(context).await?;
-            self.completed.store(true, Ordering::Release);
+            (self.0)(context).await?;
             Ok(Vec::new())
         })
     }
@@ -548,7 +490,7 @@ where
                 sample.sequence = window.sequence + index;
                 let (row, failure) = match (self.handler)(&sample).await {
                     Ok(row) => (Some(row.encode_to_vec()), None),
-                    Err(error) if self.strict => return Err(error),
+                    Err(error) if context.strict => return Err(error),
                     Err(error) => (None, Some(error.to_string())),
                 };
                 match runs.last_mut() {
@@ -577,10 +519,6 @@ where
             Ok(prost::Message::encode_to_vec(&answer))
         })
     }
-
-    fn strict(&mut self) {
-        self.strict = true;
-    }
 }
 
 impl<C, H> Handler for ObserveWindow<C, H>
@@ -600,7 +538,7 @@ where
                     columns: columns.encode_to_vec(),
                     ..Default::default()
                 },
-                Err(error) if self.strict => return Err(error),
+                Err(error) if context.strict => return Err(error),
                 Err(error) => SampleBatch {
                     count: window.count,
                     failure: Some(error.to_string()),
@@ -609,10 +547,6 @@ where
             };
             Ok(prost::Message::encode_to_vec(&Runs { runs: vec![run] }))
         })
-    }
-
-    fn strict(&mut self) {
-        self.strict = true;
     }
 }
 

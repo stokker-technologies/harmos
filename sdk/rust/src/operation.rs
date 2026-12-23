@@ -23,7 +23,7 @@ use prost_types::FileDescriptorSet;
 use tonic::Status;
 
 // Local Imports
-use crate::{Context, Message, Result, Visibility};
+use crate::{Context, Message, Result, Visibility, plugin::Lane};
 use harmos_protocol::model::OperationContract;
 use harmos_protocol::model::OperationPolicy;
 
@@ -37,12 +37,25 @@ pub(crate) type LocalFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 
 /* === Structs === */
 
+/// A Plugin Operation; Compose It With `..Operation::new(id, visibility, handler)`.
 #[derive(Clone)]
 pub struct Operation {
-    pub(crate) contract: OperationContract,
+    pub id: String,
+    pub visibility: Visibility,
+    pub description: String,
+    pub lane: Option<Lane>,
+    pub policy: Option<OperationPolicy>,
+    pub replay_safe: bool,
+    pub handler: OperationHandler,
+}
+
+/// An Operation's Typed Handler With Its Request and Response Messages.
+#[derive(Clone)]
+pub struct OperationHandler {
+    pub(crate) run: Arc<dyn Handler>,
     pub(crate) types: FileDescriptorSet,
-    pub(crate) handler: Arc<dyn Handler>,
-    pub(crate) lane: Option<crate::plugin::Lane>,
+    request: String,
+    response: String,
 }
 
 struct TypedHandler<Q, R, H> {
@@ -57,58 +70,47 @@ struct TypedHandler<Q, R, H> {
 pub(crate) trait Handler: Send + Sync {
     fn validate(&self, payload: &[u8]) -> result::Result<(), Status>;
     fn execute<'a>(&'a self, context: &'a Context, payload: Vec<u8>) -> LocalFuture<'a, Result<Vec<u8>>>;
-
-    /// End an Observer at Its First Failed Sample Instead of Leaving a Hole; Other Handlers Take No Samples.
-    fn strict(&mut self) {}
 }
 
 /* === Implementations === */
 
 impl Operation {
-    pub fn new<Q, R, H>(id: impl Into<String>, handler: H) -> Self
+    pub fn new<Q, R, H>(id: impl Into<String>, visibility: Visibility, handler: H) -> Self
     where
         Q: Message,
         R: Message,
         H: for<'a> AsyncFn(&'a Context, Q) -> Result<R> + Send + Sync + 'static,
     {
-        let id = id.into();
         let mut types = Q::types();
         crate::message::merge_descriptor_types(&mut types, R::types());
         Self {
-            contract: OperationContract {
-                id,
+            id: id.into(),
+            visibility,
+            description: String::new(),
+            lane: None,
+            policy: None,
+            replay_safe: false,
+            handler: OperationHandler {
+                run: Arc::new(TypedHandler { handler, marker: PhantomData }),
+                types,
                 request: Q::name(),
                 response: R::name(),
-                visibility: Visibility::Unspecified as i32,
-                ..Default::default()
             },
-            types,
-            handler: Arc::new(TypedHandler { handler, marker: PhantomData }),
-            lane: None,
         }
     }
 
-    pub fn lane(mut self, lane: &crate::plugin::Lane) -> Self {
-        self.contract.lane = lane.name().to_owned();
-        self.lane = Some(lane.clone());
-        self
-    }
-
-    pub fn visibility(mut self, visibility: Visibility) -> Self {
-        self.contract.visibility = visibility as i32;
-        self
-    }
-    pub fn policy(mut self, policy: OperationPolicy) -> Self {
-        self.contract.policy = Some(policy);
-        self
-    }
-    pub fn replay_safe(mut self) -> Self {
-        self.contract.replay_safe = true;
-        self
-    }
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.contract.description = description.into();
-        self
+    pub(crate) fn contract(&self) -> OperationContract {
+        OperationContract {
+            id: self.id.clone(),
+            request: self.handler.request.clone(),
+            response: self.handler.response.clone(),
+            visibility: self.visibility as i32,
+            description: self.description.clone(),
+            lane: self.lane.as_ref().map(|lane| lane.name().to_owned()).unwrap_or_default(),
+            policy: self.policy,
+            replay_safe: self.replay_safe,
+            ..Default::default()
+        }
     }
 }
 

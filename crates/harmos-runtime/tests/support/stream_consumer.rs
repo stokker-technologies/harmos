@@ -57,7 +57,7 @@ struct State {
 pub fn plugin() -> Plugin {
     let state = Arc::new(State::default());
     let receiver = state.clone();
-    let consume = Operation::new("consumption.consume", async move |context: &Context, _: Progress| {
+    let consume = Operation::new("consumption.consume", Visibility::Public, async move |context: &Context, _: Progress| {
         let mut rows = context.subscribe::<Payload>("consumption.payload", NonZeroUsize::new(1024 * 1024).unwrap()).await?;
         receiver.ready.store(true, Ordering::Release);
         receiver.changed.notify_waiters();
@@ -75,9 +75,8 @@ pub fn plugin() -> Plugin {
             receiver.changed.notify_waiters();
         }
         Ok(())
-    })
-    .visibility(Visibility::Public);
-    let progress = Operation::new("consumption.progress", async move |_: &Context, request: Progress| {
+    });
+    let progress = Operation::new("consumption.progress", Visibility::Public, async move |_: &Context, request: Progress| {
         loop {
             let changed = state.changed.notified();
             let (rows, bytes) = *state.totals.lock().unwrap();
@@ -90,14 +89,12 @@ pub fn plugin() -> Plugin {
             }
             changed.await;
         }
+    });
+    Plugin::new("consumption", env!("CARGO_PKG_VERSION"), |ctx| {
+        ctx.register(HostOperation::SubscriptionsSubscribe)?;
+        ctx.register(consume)?;
+        ctx.register(progress)?;
+        Ok(())
     })
-    .visibility(Visibility::Public);
-    Plugin::new("consumption", env!("CARGO_PKG_VERSION"))
-        .register(|ctx| {
-            ctx.register(HostOperation::SubscriptionsSubscribe)?;
-            ctx.register(consume)?;
-            ctx.register(progress)?;
-            Ok(())
-        })
-        .expect("Register Plugin Declarations")
+    .expect("Register Plugin Declarations")
 }

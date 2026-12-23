@@ -29,10 +29,10 @@ use tokio::sync::watch;
 
 // Local Imports
 use super::{
-    Registration,
+    Initialize, Registration,
     context::{Import, Transport},
 };
-use crate::{Context, Error, Plugin, Result, context::ChildTransport, operation::LocalFuture};
+use crate::{Context, Error, Plugin, Result, context::ChildTransport, operation::LocalFuture, plugin::Hook};
 use harmos_protocol::model::Classification;
 use harmos_protocol::model::Failure;
 use harmos_protocol::plugin::GuestInitialize;
@@ -179,8 +179,8 @@ impl Session {
                     let mut context = context;
                     context.queue.child = Some(self.transport(context.guest_transport()?.context.clone(), true));
                     slot.failed_initialization.set(true);
-                    if let Some(initialize_callback) = &self.registration.initialize {
-                        initialize_callback.run(&context, initialize.configuration).await.map_err(|error| mapped(&context, error))?;
+                    if let Some(Initialize(configure)) = &self.registration.on_initialize {
+                        configure.execute(&context, initialize.configuration).await.map_err(|error| mapped(&context, error))?;
                     }
                     slot.failed_initialization.set(false);
                     self.initialized.set(true);
@@ -188,8 +188,8 @@ impl Session {
                 }
                 if operation == "harmos.shutdown" {
                     self.closed.set(true);
-                    if let Some(shutdown) = &self.registration.shutdown {
-                        shutdown.run(&context).await.map_err(|error| mapped(&context, error))?;
+                    if let Some(Hook(shutdown)) = &self.registration.on_shutdown {
+                        shutdown.execute(&context, Vec::new()).await.map_err(|error| mapped(&context, error))?;
                     }
                     self.initialized.set(false);
                     return Ok(Vec::new());
@@ -200,11 +200,12 @@ impl Session {
                 let handler = self
                     .registration
                     .plugin
+                    .catalog
                     .operations
                     .iter()
-                    .find(|entry| entry.contract.id == operation)
+                    .find(|entry| entry.id == operation)
                     .ok_or_else(|| invalid("Unknown Guest Operation"))?;
-                handler.handler.execute(&context, slot.prepare.payload.clone()).await.map_err(|error| mapped(&context, error))
+                handler.handler.run.execute(&context, slot.prepare.payload.clone()).await.map_err(|error| mapped(&context, error))
             }
             guest_command::Phase::Cancel(invocation) => {
                 if let Ok(slot) = self.slot(invocation) {
@@ -223,7 +224,7 @@ impl Session {
                 }
                 let operation = self.local(&slot.prepare.operation)?;
                 if operation == "harmos.shutdown" || slot.failed_initialization.get() {
-                    for cleanup in self.registration.plugin.cleanup.iter().chain(&self.registration.cleanup) {
+                    for cleanup in self.registration.plugin.on_stop.iter().chain(&self.registration.on_cleanup) {
                         cleanup()?;
                     }
                 }
@@ -259,11 +260,12 @@ impl Session {
             let handler = self
                 .registration
                 .plugin
+                .catalog
                 .operations
                 .iter()
-                .find(|entry| entry.contract.id == operation)
+                .find(|entry| entry.id == operation)
                 .expect("declarations and handlers share one builder");
-            handler.handler.validate(&prepare.payload)?;
+            handler.handler.run.validate(&prepare.payload)?;
             let occupied = self
                 .slots
                 .borrow()
@@ -380,17 +382,16 @@ mod tests {
     #[tokio::test]
     async fn guest_attempt_maps_original_errors_and_retains_handler_identity() {
         for map in [false, true] {
-            let mut plugin = Plugin::new("fixture", "1.0.0")
-                .register(|ctx| {
-                    ctx.register(Operation::new("fixture.fail", fail).visibility(Visibility::Public))?;
-                    Ok(())
-                })
-                .unwrap();
+            let mut plugin = Plugin::new("fixture", "1.0.0", |ctx| {
+                ctx.register(Operation::new("fixture.fail", Visibility::Public, fail))?;
+                Ok(())
+            })
+            .unwrap();
             if map {
-                plugin = plugin.failure_mapper(|error| {
+                plugin.failure_mapper = Some(Arc::new(|error| {
                     assert!(error.downcast_ref::<io::Error>().is_some());
                     Some(Error::failure(Classification::Transient, "sensor_unavailable", "Sensor Is Unavailable", "Reconnect Sensor"))
-                });
+                }));
             }
             let adapter = Adapter::new(Registration::new(plugin), |_| Box::pin(async { panic!("No Child Import Expected") })).unwrap();
             adapter.0.initialized.set(true);

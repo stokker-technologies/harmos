@@ -17,6 +17,9 @@ mod install_itself;
 
 /* === Imports === */
 
+// Local Imports
+use harmos::plugin::Plugin;
+
 /* === Constants === */
 
 /* === Macros === */
@@ -40,12 +43,8 @@ fn main() -> harmos::Result<()> {
     if arguments.first().is_some_and(|argument| argument == "--install-itself") {
         return install_itself::run(&arguments[1..]);
     }
-    let plugin = conformance::plugin();
-    if arguments.iter().any(|argument| argument == "--remote") {
-        plugin.remote().run()
-    } else {
-        plugin.run()
-    }
+    let remote = arguments.iter().any(|argument| argument == "--remote");
+    Plugin { remote, ..conformance::plugin() }.run()
 }
 
 /* === Tests === */

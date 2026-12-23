@@ -68,7 +68,7 @@ struct Echo {
 
 #[tokio::test]
 async fn addressable_listener_waits_for_clean_stop() {
-    let mut listener = Plugin::new("example", "1.0.0").start("127.0.0.1:0").await.unwrap();
+    let mut listener = Plugin::new("example", "1.0.0", |_| Ok(())).unwrap().start("127.0.0.1:0").await.unwrap();
     let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
     client.stop(InstanceStopRequest { reason: "Story Stop".into() }).await.unwrap();
     listener.wait().await.unwrap();
@@ -79,7 +79,7 @@ async fn owned_listener_ends_accepted_calls_and_restarts() {
     // Hold an Accepted Invocation Open Without Depending on Scheduler Timing.
     let entered = Arc::new(Notify::new());
     let stopped = Arc::new(AtomicUsize::new(0));
-    let operation = Operation::new("example.echo", {
+    let operation = Operation::new("example.echo", Visibility::Public, {
         let entered = entered.clone();
         async move |_: &Context, request: Echo| {
             // An Author's Future May Be Local Even When the Caller Uses No LocalSet.
@@ -88,15 +88,17 @@ async fn owned_listener_ends_accepted_calls_and_restarts() {
             future::pending::<()>().await;
             Ok((*local).clone())
         }
-    })
-    .visibility(Visibility::Public);
-    let plugin = Plugin::new("example", "1.0.0").register(|catalog| catalog.register(operation)).unwrap().on_stop({
-        let stopped = stopped.clone();
-        move || {
-            stopped.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        }
     });
+    let plugin = Plugin {
+        on_stop: vec![Box::new({
+            let stopped = stopped.clone();
+            move || {
+                stopped.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        })],
+        ..Plugin::new("example", "1.0.0", |catalog| catalog.register(operation)).unwrap()
+    };
 
     // Bind Port Zero and Invoke Through the Returned Concrete Address.
     let mut listener = plugin.start("127.0.0.1:0").await.unwrap();
@@ -127,7 +129,7 @@ async fn owned_listener_ends_accepted_calls_and_restarts() {
     assert_eq!(stopped.load(Ordering::SeqCst), 1);
     assert_eq!(client.get(InstanceGetRequest { revision: 1, ..Default::default() }).await.unwrap_err().code(), Code::Unavailable);
     assert!(InstanceClient::connect(url).await.is_err());
-    let mut second = Plugin::new("second", "1.0.0").start(address.to_string()).await.unwrap();
+    let mut second = Plugin::new("second", "1.0.0", |_| Ok(())).unwrap().start(address.to_string()).await.unwrap();
     let mut client = InstanceClient::connect(format!("http://{}", second.address())).await.unwrap();
     assert_eq!(client.get(InstanceGetRequest { revision: 1, ..Default::default() }).await.unwrap().into_inner().id, "second");
     second.close().await.unwrap();
@@ -136,18 +138,20 @@ async fn owned_listener_ends_accepted_calls_and_restarts() {
 #[tokio::test]
 async fn remote_stop_and_close_run_cleanup_once() {
     let stopped = Arc::new(AtomicUsize::new(0));
-    let mut listener = Plugin::new("remote", "1.0.0")
-        .remote()
-        .on_stop({
+    let mut listener = Plugin {
+        on_stop: vec![Box::new({
             let stopped = stopped.clone();
             move || {
                 stopped.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             }
-        })
-        .start("127.0.0.1:0")
-        .await
-        .unwrap();
+        })],
+        remote: true,
+        ..Plugin::new("remote", "1.0.0", |_| Ok(())).unwrap()
+    }
+    .start("127.0.0.1:0")
+    .await
+    .unwrap();
     let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
     client.stop(InstanceStopRequest::default()).await.unwrap();
     client.stop(InstanceStopRequest::default()).await.unwrap();
@@ -160,21 +164,23 @@ async fn remote_stop_and_close_run_cleanup_once() {
 #[tokio::test]
 async fn cleanup_failure_still_releases_the_listener() {
     let stopped = Arc::new(AtomicUsize::new(0));
-    let mut listener = Plugin::new("failure", "1.0.0")
-        .on_stop({
+    let mut listener = Plugin {
+        on_stop: vec![Box::new({
             let stopped = stopped.clone();
             move || {
                 stopped.fetch_add(1, Ordering::SeqCst);
                 Err(crate::Error::Invalid("Stop Plugin: Release the Device".into()))
             }
-        })
-        .start("127.0.0.1:0")
-        .await
-        .unwrap();
+        })],
+        ..Plugin::new("failure", "1.0.0", |_| Ok(())).unwrap()
+    }
+    .start("127.0.0.1:0")
+    .await
+    .unwrap();
     let address = listener.address();
     assert!(listener.close().await.is_err());
     listener.close().await.unwrap();
     assert_eq!(stopped.load(Ordering::SeqCst), 1);
-    let mut second = Plugin::new("second", "1.0.0").start(address.to_string()).await.unwrap();
+    let mut second = Plugin::new("second", "1.0.0", |_| Ok(())).unwrap().start(address.to_string()).await.unwrap();
     second.close().await.unwrap();
 }

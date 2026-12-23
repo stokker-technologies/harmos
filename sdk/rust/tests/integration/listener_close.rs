@@ -27,7 +27,7 @@ use tonic::Code;
 
 // Local Imports
 use super::support;
-use harmos::plugin::{Context, Plugin, Publisher, Stream};
+use harmos::plugin::{Context, Plugin, Producer, Publisher, Stream};
 use harmos_protocol::plugin::instance_client::InstanceClient;
 
 /* === Constants === */
@@ -70,30 +70,33 @@ async fn close_ends_host_held_samples() {
     let producing = Arc::new(Notify::new());
     let released = Arc::new(AtomicBool::new(false));
     let hooked = Arc::new(AtomicBool::new(false));
-    let device = Stream::<Reading>::new("listener.device").publish_on({
-        let producing = producing.clone();
-        let released = released.clone();
-        async move |context: &Context, _: Publisher<Reading>| {
-            let _released = Released(released.clone());
-            producing.notify_one();
-            context.cancelled().await;
-            Ok(())
-        }
-    });
-    let mut listener = Plugin::new("listener", "1.0.0")
-        .register(|ctx| ctx.register(device))
-        .unwrap()
-        .on_stop({
+    let device = Stream {
+        producer: Some(Producer::new({
+            let producing = producing.clone();
+            let released = released.clone();
+            async move |context: &Context, _: Publisher<Reading>| {
+                let _released = Released(released.clone());
+                producing.notify_one();
+                context.cancelled().await;
+                Ok(())
+            }
+        })),
+        ..Stream::<Reading>::new("listener.device")
+    };
+    let mut listener = Plugin {
+        on_stop: vec![Box::new({
             let released = released.clone();
             let hooked = hooked.clone();
             move || {
                 hooked.store(!released.load(Ordering::SeqCst), Ordering::SeqCst);
                 Ok(())
             }
-        })
-        .start("127.0.0.1:0")
-        .await
-        .unwrap();
+        })],
+        ..Plugin::new("listener", "1.0.0", |ctx| ctx.register(device)).unwrap()
+    }
+    .start("127.0.0.1:0")
+    .await
+    .unwrap();
     let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
     let (_demand, mut samples) = support::publish(&mut client, "listener.device").await.unwrap();
     producing.notified().await;

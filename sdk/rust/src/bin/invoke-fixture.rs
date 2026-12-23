@@ -21,7 +21,7 @@ use std::{
     env, fs, io,
     num::NonZeroUsize,
     sync::{
-        OnceLock,
+        Arc, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
@@ -40,7 +40,7 @@ use prost_types::{FileDescriptorSet, Timestamp};
 // Local Imports
 use harmos::plugin::HostOperation;
 use harmos::plugin::TimeGetResponse;
-use harmos::plugin::{Context, Contribution, Dependency, Descriptor, Observer, Operation, Plugin, Publisher, Stream, Window};
+use harmos::plugin::{Context, Contribution, Dependency, Descriptor, Observer, Operation, Plugin, Producer, Publisher, Stream, Window};
 use harmos::{OperationRequest, Result, Visibility};
 use harmos_protocol::host::{StatusGetRequest, StatusGetResponse};
 use harmos_protocol::model::Classification;
@@ -337,191 +337,223 @@ fn main() -> Result<()> {
     let request_tag = pool.get_message_by_name(&request).unwrap().get_field_by_name("value").unwrap().number();
     let response_tag = pool.get_message_by_name(&response).unwrap().get_field_by_name("value").unwrap().number();
     HOST.set((types, request, response, request_tag, response_tag)).unwrap();
+    let second = Some(prost_types::Duration { seconds: 1, nanos: 0 });
     let plugin = if mode == "optional-window" {
         let stream = Stream::<OptionalReading>::new("fixture.optional");
-        let observer = Observer::new(&stream, async |context: &Context| {
-            let value = match context.sequence() % 3 {
-                1 => None,
-                2 => Some(0.0),
-                _ => Some(2.5),
-            };
-            Ok(OptionalReading { value })
-        })
-        .every(prost_types::Duration { seconds: 1, nanos: 0 });
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(stream)?;
-                ctx.register(observer)?;
-                Ok(())
+        let observer = Observer {
+            interval: second,
+            ..Observer::new(&stream, async |context: &Context| {
+                let value = match context.sequence() % 3 {
+                    1 => None,
+                    2 => Some(0.0),
+                    _ => Some(2.5),
+                };
+                Ok(OptionalReading { value })
             })
-            .expect("Register Plugin Declarations")
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(stream)?;
+            ctx.register(observer)?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "scoped-sleep" {
         let stream = Stream::<Value>::new("fixture.scoped_samples");
-        let observer = Observer::new(&stream, scoped_sleep_observe).every(prost_types::Duration { seconds: 1, nanos: 0 });
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(HostOperation::TimeGet)?;
-                ctx.register(HostOperation::TimeSleep)?;
-                ctx.register(stream)?;
-                ctx.register(observer)?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        let observer = Observer {
+            interval: second,
+            ..Observer::new(&stream, scoped_sleep_observe)
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(HostOperation::TimeGet)?;
+            ctx.register(HostOperation::TimeSleep)?;
+            ctx.register(stream)?;
+            ctx.register(observer)?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "counted-sleep" {
         let stream = Stream::<Value>::new("fixture.counted_samples");
-        let observer = Observer::new(&stream, counted_observe).every(prost_types::Duration { seconds: 1, nanos: 0 });
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(HostOperation::TimeSleep)?;
-                ctx.register(stream)?;
-                ctx.register(observer)?;
-                ctx.register(Operation::new("fixture.count_after", count_after).visibility(Visibility::Protected))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        let observer = Observer {
+            interval: second,
+            ..Observer::new(&stream, counted_observe)
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(HostOperation::TimeSleep)?;
+            ctx.register(stream)?;
+            ctx.register(observer)?;
+            ctx.register(Operation::new("fixture.count_after", Visibility::Protected, count_after))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "scoped-publications" {
         let stream = Stream::<Value>::new("fixture.scoped_samples");
-        let observer = Observer::new(&stream, scoped_observe).every(prost_types::Duration { seconds: 1, nanos: 0 });
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(HostOperation::TimeGet)?;
-                ctx.register(HostOperation::TimeSleep)?;
-                ctx.register(stream)?;
-                ctx.register(observer)?;
-                ctx.register(Operation::new("fixture.clock", scoped_clock).visibility(Visibility::Protected))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        let observer = Observer {
+            interval: second,
+            ..Observer::new(&stream, scoped_observe)
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(HostOperation::TimeGet)?;
+            ctx.register(HostOperation::TimeSleep)?;
+            ctx.register(stream)?;
+            ctx.register(observer)?;
+            ctx.register(Operation::new("fixture.clock", Visibility::Protected, scoped_clock))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "windows" {
         // One-Second Samples: Host-Length Windows on One Stream, a Plugin Setting's Length on the Other.
         let counts = Stream::<Value>::new("fixture.counts");
-        let counted = Observer::new(&counts, observe).every(prost_types::Duration { seconds: 1, nanos: 0 });
+        let counted = Observer {
+            interval: second,
+            ..Observer::new(&counts, observe)
+        };
         let overridden = Stream::<Value>::new("fixture.override");
-        let override_observer =
-            Observer::new(&overridden, observe).every(prost_types::Duration { seconds: 1, nanos: 0 }).window_setting("window");
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(duration_setting("window", "Window", 3, 0))?;
-                ctx.register(counts)?;
-                ctx.register(overridden)?;
-                ctx.register(counted)?;
-                ctx.register(override_observer)?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        let override_observer = Observer {
+            interval: second,
+            window_setting: "window".into(),
+            ..Observer::new(&overridden, observe)
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(duration_setting("window", "Window", 3, 0))?;
+            ctx.register(counts)?;
+            ctx.register(overridden)?;
+            ctx.register(counted)?;
+            ctx.register(override_observer)?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "split" {
         // Two-Second Windows of One-Microsecond Samples Outgrow One harmos::Message.
         let stream = Stream::<Reading>::new("fixture.split");
-        let observer =
-            Observer::window(&stream, split_observe).every(prost_types::Duration { seconds: 0, nanos: 1_000 }).window_setting("window");
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(duration_setting("window", "Window", 2, 0))?;
-                ctx.register(stream)?;
-                ctx.register(observer)?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        let observer = Observer {
+            interval: Some(prost_types::Duration { seconds: 0, nanos: 1_000 }),
+            window_setting: "window".into(),
+            ..Observer::window(&stream, split_observe)
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(duration_setting("window", "Window", 2, 0))?;
+            ctx.register(stream)?;
+            ctx.register(observer)?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "bulky" {
         // One-Mebibyte Samples Every Second: One Long Window Outgrows the Shared Publication Pool.
         let stream = Stream::<Value>::new("fixture.bulky");
-        let observer = Observer::new(&stream, async |_: &Context| Ok(Value { value: vec![0; 1 << 20] }))
-            .every(prost_types::Duration { seconds: 1, nanos: 0 });
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(stream)?;
-                ctx.register(observer)?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        let observer = Observer {
+            interval: second,
+            ..Observer::new(&stream, async |_: &Context| Ok(Value { value: vec![0; 1 << 20] }))
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(stream)?;
+            ctx.register(observer)?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "failing" {
         // Every Window Fails in the Plugin's Own Strict Observer.
         let stream = Stream::<Value>::new("fixture.failing");
-        let observer =
-            Observer::new(&stream, async |_: &Context| -> Result<Value> { Err(harmos::Error::Invalid("Sensor Offline".into())) })
-                .every(prost_types::Duration { seconds: 1, nanos: 0 })
-                .strict();
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(stream)?;
-                ctx.register(observer)?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        let observer = Observer {
+            interval: second,
+            strict: true,
+            ..Observer::new(&stream, async |_: &Context| -> Result<Value> { Err(harmos::Error::Invalid("Sensor Offline".into())) })
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(stream)?;
+            ctx.register(observer)?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "flaky" {
         // The Second and Third Samples Fail; Every Other Sample Holds Its Sequence.
         let stream = Stream::<Value>::new("fixture.flaky");
-        let observer = Observer::new(&stream, async |context: &Context| match context.sequence() {
-            2 | 3 => Err(harmos::Error::Invalid("Sensor Offline".into())),
-            _ => observe(context).await,
-        })
-        .every(prost_types::Duration { seconds: 1, nanos: 0 });
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(stream)?;
-                ctx.register(observer)?;
-                Ok(())
+        let observer = Observer {
+            interval: second,
+            ..Observer::new(&stream, async |context: &Context| match context.sequence() {
+                2 | 3 => Err(harmos::Error::Invalid("Sensor Offline".into())),
+                _ => observe(context).await,
             })
-            .expect("Register Plugin Declarations")
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(stream)?;
+            ctx.register(observer)?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "stalled" {
         // The Source Never Answers, So Its First Window Stays Outstanding.
         let stream = Stream::<Value>::new("fixture.stalled");
-        let observer = Observer::new(&stream, async |_: &Context| std::future::pending::<Result<Value>>().await)
-            .every(prost_types::Duration { seconds: 1, nanos: 0 });
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(stream)?;
-                ctx.register(observer)?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        let observer = Observer {
+            interval: second,
+            ..Observer::new(&stream, async |_: &Context| std::future::pending::<Result<Value>>().await)
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(stream)?;
+            ctx.register(observer)?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "dense" {
         // One-Microsecond Readings Without a Window Setting: the Host's Window Length Alone Sizes Each Window.
         let stream = Stream::<Reading>::new("fixture.dense");
-        let observer = Observer::window(&stream, split_observe).every(prost_types::Duration { seconds: 0, nanos: 1_000 });
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(stream)?;
-                ctx.register(observer)?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        let observer = Observer {
+            interval: Some(prost_types::Duration { seconds: 0, nanos: 1_000 }),
+            ..Observer::window(&stream, split_observe)
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(stream)?;
+            ctx.register(observer)?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "interval" {
         let stream = Stream::<Value>::new("fixture.interval");
-        let observer = Observer::new(&stream, observe).every(prost_types::Duration { seconds: 60, nanos: 0 }).interval_setting("interval");
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(SettingsDeclarations {
-                    values: vec![SettingDeclaration {
-                        name: "interval".into(),
-                        title: "Interval".into(),
-                        description: String::new(),
-                        default: Some(SettingValue {
-                            value: Some(setting_value::Value::Duration(prost_types::Duration { seconds: 1, nanos: 0 })),
-                        }),
-                        minimum: None,
-                        maximum: None,
-                        choices: Vec::new(),
-                        required: false,
-                    }],
-                })?;
-                ctx.register(stream)?;
-                ctx.register(observer)?;
-                ctx.register(Operation::new("fixture.echo", echo).visibility(Visibility::Protected))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        let observer = Observer {
+            interval: Some(prost_types::Duration { seconds: 60, nanos: 0 }),
+            interval_setting: "interval".into(),
+            ..Observer::new(&stream, observe)
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(SettingsDeclarations {
+                values: vec![SettingDeclaration {
+                    name: "interval".into(),
+                    title: "Interval".into(),
+                    description: String::new(),
+                    default: Some(SettingValue {
+                        value: Some(setting_value::Value::Duration(prost_types::Duration { seconds: 1, nanos: 0 })),
+                    }),
+                    minimum: None,
+                    maximum: None,
+                    choices: Vec::new(),
+                    required: false,
+                }],
+            })?;
+            ctx.register(stream)?;
+            ctx.register(observer)?;
+            ctx.register(Operation::new("fixture.echo", Visibility::Protected, echo))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "error-kinds" {
-        Plugin::new("fixture", "1.0.0")
-            .failure_mapper(|error| {
+        Plugin {
+            failure_mapper: Some(Arc::new(|error| {
                 error
                     .downcast_ref::<io::Error>()
                     .filter(|error| error.to_string() == "Source Unavailable")
                     .map(|_| harmos::Error::failure(Classification::Refused, "source_missing", "Source Unavailable", "Select a Source"))
-            })
-            .register(|ctx| {
-                ctx.register(
-                    Operation::new("fixture.private", async |_: &Context, request: Value| -> Result<Value> {
+            })),
+            ..Plugin::new("fixture", "1.0.0", |ctx| {
+                ctx.register(Operation {
+                    replay_safe: true,
+                    policy: Some(OperationPolicy {
+                        retries: Some(RetryPolicy {
+                            total_attempts: 3,
+                            initial: Some(prost_types::Duration { seconds: 1, nanos: 0 }),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    }),
+                    ..Operation::new("fixture.private", Visibility::Private, async |_: &Context, request: Value| -> Result<Value> {
                         let classification = match request.value.as_slice() {
                             b"transient" => Classification::Transient,
                             b"refused" => Classification::Refused,
@@ -533,261 +565,256 @@ fn main() -> Result<()> {
                         };
                         Err(harmos::Error::failure(classification, "fixture_failure", "Apply Failed", "Choose Another Input"))
                     })
-                    .visibility(Visibility::Private)
-                    .replay_safe()
-                    .policy(OperationPolicy {
-                        retries: Some(RetryPolicy {
-                            total_attempts: 3,
-                            initial: Some(prost_types::Duration { seconds: 1, nanos: 0 }),
-                            ..Default::default()
-                        }),
-                        ..Default::default()
-                    }),
-                )?;
-                ctx.register(
-                    Operation::new("fixture.error_report", async |context: &Context, request: Value| {
-                        let error = match context.operation(PrivateInput { value: request.value }).await {
-                            Err(error) => error,
-                            Ok(_) => panic!("Expected an Operation Failure"),
-                        };
-                        let retry = error.retry();
-                        let value = serde_json::json!({
-                            "kind": error.kind(), "code": error.code(), "message": error.message(), "action": error.action(),
-                            "operation": error.operation(), "retry": {"retryable": retry.retryable, "attempts": retry.attempts,
-                            "max_attempts": retry.max_attempts, "next_after_s": retry.next_after_s},
-                        });
-                        Ok(Value {
-                            value: serde_json::to_vec(&value).unwrap(),
-                        })
+                })?;
+                ctx.register(Operation::new("fixture.error_report", Visibility::Protected, async |context: &Context, request: Value| {
+                    let error = match context.operation(PrivateInput { value: request.value }).await {
+                        Err(error) => error,
+                        Ok(_) => panic!("Expected an Operation Failure"),
+                    };
+                    let retry = error.retry();
+                    let value = serde_json::json!({
+                        "kind": error.kind(), "code": error.code(), "message": error.message(), "action": error.action(),
+                        "operation": error.operation(), "retry": {"retryable": retry.retryable, "attempts": retry.attempts,
+                        "max_attempts": retry.max_attempts, "next_after_s": retry.next_after_s},
+                    });
+                    Ok(Value {
+                        value: serde_json::to_vec(&value).unwrap(),
                     })
-                    .visibility(Visibility::Protected),
-                )?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
-    } else if mode == "captures" {
-        let stream = Stream::<Value>::new("fixture.captures");
-        let observer = Observer::new(&stream, async |context: &Context| {
-            let mut value = b"captures:".to_vec();
-            value.extend(serde_json::to_vec(&context.capturing_executions).unwrap());
-            let response = context.operation(HostInput { value }).await?;
-            Ok(Value { value: response.value })
-        })
-        .every(prost_types::Duration { seconds: 1, nanos: 0 });
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(Dependency::<HostInput>::new())?;
-                ctx.register(stream)?;
-                ctx.register(observer)?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
-    } else if mode == "private" {
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(Operation::new("fixture.own", call_private).visibility(Visibility::Protected))?;
-                ctx.register(Operation::new("fixture.private", retry).visibility(Visibility::Private).replay_safe().policy(
-                    OperationPolicy {
-                        retries: Some(RetryPolicy {
-                            total_attempts: 3,
-                            initial: Some(prost_types::Duration { seconds: 2, nanos: 0 }),
-                            ..Default::default()
-                        }),
-                        ..Default::default()
-                    },
-                ))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
-    } else if mode == "private-peer" {
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(Dependency::<PrivateInput>::new())?;
-                ctx.register(Operation::new("fixture.peer_private", call_private).visibility(Visibility::Protected))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
-    } else if mode == "retry" {
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(Operation::new("fixture.retry", retry).visibility(Visibility::Protected).replay_safe().policy(
-                    OperationPolicy {
-                        retries: Some(RetryPolicy {
-                            total_attempts: 3,
-                            initial: Some(prost_types::Duration { seconds: 2, nanos: 0 }),
-                            ..Default::default()
-                        }),
-                        ..Default::default()
-                    },
-                ))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
-    } else if mode == "deadline" {
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(HostOperation::TimeGet)?;
-                ctx.register(HostOperation::TimeSleep)?;
-                ctx.register(Operation::new("fixture.clock", clock).visibility(Visibility::Protected).policy(OperationPolicy {
-                    timeout: Some(prost_types::Duration { seconds: 3, nanos: 0 }),
-                    attempt_timeout: Some(prost_types::Duration { seconds: 2, nanos: 0 }),
-                    ..Default::default()
                 }))?;
                 Ok(())
             })
             .expect("Register Plugin Declarations")
+        }
+    } else if mode == "captures" {
+        let stream = Stream::<Value>::new("fixture.captures");
+        let observer = Observer {
+            interval: second,
+            ..Observer::new(&stream, async |context: &Context| {
+                let mut value = b"captures:".to_vec();
+                value.extend(serde_json::to_vec(&context.capturing_executions).unwrap());
+                let response = context.operation(HostInput { value }).await?;
+                Ok(Value { value: response.value })
+            })
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(Dependency::<HostInput>::new())?;
+            ctx.register(stream)?;
+            ctx.register(observer)?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
+    } else if mode == "private" {
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(Operation::new("fixture.own", Visibility::Protected, call_private))?;
+            ctx.register(Operation {
+                replay_safe: true,
+                policy: Some(OperationPolicy {
+                    retries: Some(RetryPolicy {
+                        total_attempts: 3,
+                        initial: Some(prost_types::Duration { seconds: 2, nanos: 0 }),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Operation::new("fixture.private", Visibility::Private, retry)
+            })?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
+    } else if mode == "private-peer" {
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(Dependency::<PrivateInput>::new())?;
+            ctx.register(Operation::new("fixture.peer_private", Visibility::Protected, call_private))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
+    } else if mode == "retry" {
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(Operation {
+                replay_safe: true,
+                policy: Some(OperationPolicy {
+                    retries: Some(RetryPolicy {
+                        total_attempts: 3,
+                        initial: Some(prost_types::Duration { seconds: 2, nanos: 0 }),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Operation::new("fixture.retry", Visibility::Protected, retry)
+            })?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
+    } else if mode == "deadline" {
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(HostOperation::TimeGet)?;
+            ctx.register(HostOperation::TimeSleep)?;
+            ctx.register(Operation {
+                policy: Some(OperationPolicy {
+                    timeout: Some(prost_types::Duration { seconds: 3, nanos: 0 }),
+                    attempt_timeout: Some(prost_types::Duration { seconds: 2, nanos: 0 }),
+                    ..Default::default()
+                }),
+                ..Operation::new("fixture.clock", Visibility::Protected, clock)
+            })?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "twins" {
         let left = Stream::<Value>::new("fixture.left");
         let right = Stream::<Value>::new("fixture.right");
-        let left_observer = Observer::new(&left, observe).every(prost_types::Duration { seconds: 1, nanos: 0 });
-        let right_observer = Observer::new(&right, observe).every(prost_types::Duration { seconds: 2, nanos: 0 });
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(left)?;
-                ctx.register(right)?;
-                ctx.register(left_observer)?;
-                ctx.register(right_observer)?;
-                ctx.register(Operation::new("fixture.echo", echo).visibility(Visibility::Protected))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        let left_observer = Observer {
+            interval: second,
+            ..Observer::new(&left, observe)
+        };
+        let right_observer = Observer {
+            interval: Some(prost_types::Duration { seconds: 2, nanos: 0 }),
+            ..Observer::new(&right, observe)
+        };
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(left)?;
+            ctx.register(right)?;
+            ctx.register(left_observer)?;
+            ctx.register(right_observer)?;
+            ctx.register(Operation::new("fixture.echo", Visibility::Protected, echo))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "device" {
-        let stream = Stream::<Value>::new("fixture.device").publish_on(device);
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(stream)?;
-                ctx.register(Operation::new("fixture.echo", echo).visibility(Visibility::Protected))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
-            .on_stop(|| {
+        let stream = Stream {
+            producer: Some(Producer::new(device)),
+            ..Stream::<Value>::new("fixture.device")
+        };
+        Plugin {
+            on_stop: vec![Box::new(|| {
                 if DEVICE_ACTIVE.load(Ordering::SeqCst) {
                     return Err(harmos::Error::Invalid("Device Demand Still Active".into()));
                 }
                 Ok(())
+            })],
+            ..Plugin::new("fixture", "1.0.0", |ctx| {
+                ctx.register(stream)?;
+                ctx.register(Operation::new("fixture.echo", Visibility::Protected, echo))?;
+                Ok(())
             })
+            .expect("Register Plugin Declarations")
+        }
     } else if mode == "scoped" {
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(Dependency::<HostInput>::new())?;
-                ctx.register(Dependency::<PublicInput>::new())?;
-                ctx.register(Operation::new("fixture.scoped", scoped).visibility(Visibility::Protected))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(Dependency::<HostInput>::new())?;
+            ctx.register(Dependency::<PublicInput>::new())?;
+            ctx.register(Operation::new("fixture.scoped", Visibility::Protected, scoped))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "scoped-provider" {
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(Operation::new("fixture.plugin.v1.Steps/Execute", scope_identity).visibility(Visibility::Public))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(Operation::new("fixture.plugin.v1.Steps/Execute", Visibility::Public, scope_identity))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "values" {
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(HostOperation::PluginsSettingsList)?;
-                ctx.register(Descriptor::<TimeGetResponse>::new())?;
-                ctx.register(Contribution(SettingsDeclarations {
-                    values: vec![SettingDeclaration {
-                        name: "reading".into(),
-                        title: "Reading".into(),
-                        description: String::new(),
-                        default: Some(SettingValue {
-                            value: Some(setting_value::Value::Integer(0)),
-                        }),
-                        minimum: None,
-                        maximum: None,
-                        choices: Vec::new(),
-                        required: false,
-                    }],
-                }))?;
-                ctx.register(Operation::new("fixture.value", setting_value).visibility(Visibility::Protected))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(HostOperation::PluginsSettingsList)?;
+            ctx.register(Descriptor::<TimeGetResponse>::new())?;
+            ctx.register(Contribution(SettingsDeclarations {
+                values: vec![SettingDeclaration {
+                    name: "reading".into(),
+                    title: "Reading".into(),
+                    description: String::new(),
+                    default: Some(SettingValue {
+                        value: Some(setting_value::Value::Integer(0)),
+                    }),
+                    minimum: None,
+                    maximum: None,
+                    choices: Vec::new(),
+                    required: false,
+                }],
+            }))?;
+            ctx.register(Operation::new("fixture.value", Visibility::Protected, setting_value))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "watch" {
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(HostOperation::InvocationsWatch)?;
-                ctx.register(Operation::new("fixture.watch", watch_invocation).visibility(Visibility::Protected))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(HostOperation::InvocationsWatch)?;
+            ctx.register(Operation::new("fixture.watch", Visibility::Protected, watch_invocation))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "provider" {
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(Operation::new("fixture.step.0", echo).visibility(Visibility::Public))?;
-                ctx.register(Dependency::<HostInput>::new())?;
-                ctx.register(Dependency::<ProtectedInput>::new())?;
-                ctx.register(
-                    Operation::new("fixture.self", async |context: &Context, input: Value| {
-                        context.operation(ProtectedInput { value: input.value }).await
-                    })
-                    .visibility(Visibility::Protected),
-                )?;
-                ctx.register(Operation::new("fixture.peer", peer).visibility(Visibility::Public).policy(OperationPolicy {
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(Operation::new("fixture.step.0", Visibility::Public, echo))?;
+            ctx.register(Dependency::<HostInput>::new())?;
+            ctx.register(Dependency::<ProtectedInput>::new())?;
+            ctx.register(Operation::new("fixture.self", Visibility::Protected, async |context: &Context, input: Value| {
+                context.operation(ProtectedInput { value: input.value }).await
+            }))?;
+            ctx.register(Operation {
+                policy: Some(OperationPolicy {
                     cancellation_timeout: Some(prost_types::Duration { seconds: 30, nanos: 0 }),
                     ..Default::default()
-                }))?;
-                ctx.register(Operation::new("fixture.plugin.v1.Steps/Execute", echo).visibility(Visibility::Public))?;
-                ctx.register(Operation::new("fixture.plugin.v1.Lifecycle/Initialize", echo).visibility(Visibility::Protected))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+                }),
+                ..Operation::new("fixture.peer", Visibility::Public, peer)
+            })?;
+            ctx.register(Operation::new("fixture.plugin.v1.Steps/Execute", Visibility::Public, echo))?;
+            ctx.register(Operation::new("fixture.plugin.v1.Lifecycle/Initialize", Visibility::Protected, echo))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "incompatible" {
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(
-                    Operation::new("fixture.plugin.v1.Steps/Execute", async |_: &Context, _: ()| Ok(())).visibility(Visibility::Public),
-                )?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(Operation::new("fixture.plugin.v1.Steps/Execute", Visibility::Public, async |_: &Context, _: ()| Ok(())))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else if mode == "duplicate" {
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(Operation::new("fixture.echo", echo).visibility(Visibility::Protected))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(Operation::new("fixture.echo", Visibility::Protected, echo))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     } else {
-        Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(Dependency::<HostInput>::new())?;
-                ctx.register(Dependency::<HostControl>::new())?;
-                ctx.register(Dependency::<CallerProbe<StatusGetRequest>>::new())?;
-                ctx.register(Dependency::<ApplicationContext>::new())?;
-                ctx.register(Dependency::<ApplicationClient>::new())?;
-                ctx.register(Dependency::<ApplicationInstance>::new())?;
-                ctx.register(HostOperation::TimeSleep)?;
-                ctx.register(HostOperation::TimeGet)?;
-                ctx.register(Dependency::<PublicInput>::new())?;
-                ctx.register(Dependency::<PeerInput>::new())?;
-                ctx.register(Operation::new("fixture.peer_forward", peer_forward).visibility(Visibility::Protected).policy(
-                    OperationPolicy {
-                        cancellation_timeout: Some(prost_types::Duration { seconds: 30, nanos: 0 }),
-                        ..Default::default()
-                    },
-                ))?;
-                ctx.register(Dependency::<ProtectedInput>::new())?;
-                ctx.register(Dependency::<MissingInput>::new())?;
-                ctx.register(Operation::new("fixture.clock", clock).visibility(Visibility::Protected))?;
-                ctx.register(Operation::new("fixture.echo", echo).visibility(Visibility::Protected))?;
-                ctx.register(Operation::new("fixture.forward", forward).visibility(Visibility::Protected))?;
-                ctx.register(Operation::new("fixture.failure", failure).visibility(Visibility::Protected))?;
-                ctx.register(Operation::new("fixture.wait", wait).visibility(Visibility::Protected).policy(OperationPolicy {
+        Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(Dependency::<HostInput>::new())?;
+            ctx.register(Dependency::<HostControl>::new())?;
+            ctx.register(Dependency::<CallerProbe<StatusGetRequest>>::new())?;
+            ctx.register(Dependency::<ApplicationContext>::new())?;
+            ctx.register(Dependency::<ApplicationClient>::new())?;
+            ctx.register(Dependency::<ApplicationInstance>::new())?;
+            ctx.register(HostOperation::TimeSleep)?;
+            ctx.register(HostOperation::TimeGet)?;
+            ctx.register(Dependency::<PublicInput>::new())?;
+            ctx.register(Dependency::<PeerInput>::new())?;
+            ctx.register(Operation {
+                policy: Some(OperationPolicy {
                     cancellation_timeout: Some(prost_types::Duration { seconds: 30, nanos: 0 }),
                     ..Default::default()
-                }))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
+                }),
+                ..Operation::new("fixture.peer_forward", Visibility::Protected, peer_forward)
+            })?;
+            ctx.register(Dependency::<ProtectedInput>::new())?;
+            ctx.register(Dependency::<MissingInput>::new())?;
+            ctx.register(Operation::new("fixture.clock", Visibility::Protected, clock))?;
+            ctx.register(Operation::new("fixture.echo", Visibility::Protected, echo))?;
+            ctx.register(Operation::new("fixture.forward", Visibility::Protected, forward))?;
+            ctx.register(Operation::new("fixture.failure", Visibility::Protected, failure))?;
+            ctx.register(Operation {
+                policy: Some(OperationPolicy {
+                    cancellation_timeout: Some(prost_types::Duration { seconds: 30, nanos: 0 }),
+                    ..Default::default()
+                }),
+                ..Operation::new("fixture.wait", Visibility::Protected, wait)
+            })?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
     };
-    if args.next().as_deref() == Some("--managed") {
-        plugin.run()
-    } else {
-        plugin.remote().run()
+    Plugin {
+        remote: args.next().as_deref() != Some("--managed"),
+        ..plugin
     }
+    .run()
 }
 
 async fn observe(context: &Context) -> Result<Value> {

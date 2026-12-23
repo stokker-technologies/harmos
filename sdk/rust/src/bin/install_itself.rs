@@ -50,16 +50,15 @@ use harmos_conformance::product::client::{PluginsWatchOptions, Root};
 
 pub fn run(arguments: &[String]) -> Result<()> {
     if arguments == ["serve"] {
-        return Plugin::new("example", "1.0.0")
-            .register(|ctx| {
-                ctx.register(
-                    Operation::new("example.echo", |_: &Context, value: Value| async { Ok(value) }).visibility(Visibility::Public),
-                )?;
+        return Plugin {
+            remote: true,
+            ..Plugin::new("example", "1.0.0", |ctx| {
+                ctx.register(Operation::new("example.echo", Visibility::Public, |_: &Context, value: Value| async { Ok(value) }))?;
                 Ok(())
             })
             .expect("Register Plugin Declarations")
-            .remote()
-            .run();
+        }
+        .run();
     }
     let runtime = Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async {

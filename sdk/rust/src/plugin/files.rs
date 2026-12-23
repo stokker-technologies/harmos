@@ -63,8 +63,8 @@ message!(FilesListRequest, FilesListResponse, FilesReadRequest, FilesReadRespons
 /// The Protected `<plugin>.files.list` and `<plugin>.files.read` Operations Only the Host Calls.
 pub(crate) fn operations(plugin: &str) -> Vec<Operation> {
     vec![
-        Operation::new(format!("{plugin}.{FILES_LIST}"), list).visibility(Visibility::Protected),
-        Operation::new(format!("{plugin}.{FILES_READ}"), read).visibility(Visibility::Protected),
+        Operation::new(format!("{plugin}.{FILES_LIST}"), Visibility::Protected, list),
+        Operation::new(format!("{plugin}.{FILES_READ}"), Visibility::Protected, read),
     ]
 }
 

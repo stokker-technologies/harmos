@@ -15,9 +15,14 @@
 
 /* === Imports === */
 
-use crate::{Context, Error, Plugin, Result, operation::LocalFuture};
+use crate::{
+    Context, Error, Plugin, Result,
+    operation::{Handler, LocalFuture},
+    plugin::{Cleanup, Hook},
+};
 
-use std::sync::Arc;
+use std::{result, sync::Arc};
+use tonic::Status;
 
 // Standard Library Imports
 
@@ -36,85 +41,69 @@ use harmos_protocol::plugin::GuestRequirement;
 
 /* === Structs === */
 
-/// Component-only lifecycle around the same plugin builder used by native authors.
+/// A Guest Component's Plugin and Lifecycle; Compose It With `..Registration::new(plugin)`.
 pub struct Registration {
-    pub(crate) plugin: Plugin,
-    pub(crate) capacity: usize,
-    pub(crate) initialize: Option<Arc<dyn Initialize>>,
-    pub(crate) shutdown: Option<Arc<dyn Shutdown>>,
-    pub(crate) cleanup: Vec<Box<dyn Fn() -> Result<()> + Send + Sync>>,
-    initialization_policy: Option<OperationPolicy>,
-    shutdown_policy: Option<OperationPolicy>,
+    pub plugin: Plugin,
+    /// How Many Operations Run at Once.
+    pub capacity: usize,
+    pub initialization_policy: Option<OperationPolicy>,
+    pub shutdown_policy: Option<OperationPolicy>,
+    pub on_initialize: Option<Initialize>,
+    pub on_shutdown: Option<Hook>,
+    /// Runs After Shutdown Settles, Including a Cancelled or Failed Shutdown.
+    pub on_cleanup: Vec<Cleanup>,
 }
-struct InitializeHandler<H>(H);
-struct ShutdownHandler<H>(H);
+
+/// Receives the Guest's Configuration Before Any Operation Runs.
+pub struct Initialize(pub(crate) Arc<dyn Handler>);
+
+struct Configure<H>(H);
 
 /* === Enums === */
 
 /* === Traits === */
 
-pub(crate) trait Initialize: Send + Sync {
-    fn run<'a>(&'a self, context: &'a Context, configuration: Vec<u8>) -> LocalFuture<'a, Result<()>>;
-}
-pub(crate) trait Shutdown: Send + Sync {
-    fn run<'a>(&'a self, context: &'a Context) -> LocalFuture<'a, Result<()>>;
-}
-
 /* === Implementations === */
+
+impl Initialize {
+    pub fn new<H>(initialize: H) -> Self
+    where
+        H: for<'a> AsyncFn(&'a Context, Vec<u8>) -> Result<()> + Send + Sync + 'static,
+    {
+        Self(Arc::new(Configure(initialize)))
+    }
+}
 
 impl Registration {
     pub fn new(mut plugin: Plugin) -> Self {
         // A Guest Runs Inside the Host, Which Reads Its Own Files; Native Builds of a Guest Declare the Same.
-        plugin.files.clear();
+        plugin.catalog.files.clear();
         Self {
             plugin,
             capacity: 1,
-            initialize: None,
-            shutdown: None,
-            cleanup: Vec::new(),
             initialization_policy: None,
             shutdown_policy: None,
+            on_initialize: None,
+            on_shutdown: None,
+            on_cleanup: Vec::new(),
         }
     }
-    pub fn capacity(mut self, capacity: usize) -> Self {
-        self.capacity = capacity;
-        self
-    }
-    pub fn lifecycle_policy(mut self, initialization: OperationPolicy, shutdown: OperationPolicy) -> Self {
-        self.initialization_policy = Some(initialization);
-        self.shutdown_policy = Some(shutdown);
-        self
-    }
-    pub fn on_initialize<H>(mut self, initialize: H) -> Self
-    where
-        H: for<'a> AsyncFn(&'a Context, Vec<u8>) -> Result<()> + Send + Sync + 'static,
-    {
-        self.initialize = Some(Arc::new(InitializeHandler(initialize)));
-        self
-    }
-    pub fn on_shutdown<H>(mut self, shutdown: H) -> Self
-    where
-        H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
-    {
-        self.shutdown = Some(Arc::new(ShutdownHandler(shutdown)));
-        self
-    }
-    /// Runs after shutdown settles, including a cancelled or failed shutdown.
-    pub fn on_cleanup(mut self, cleanup: impl Fn() -> Result<()> + Send + Sync + 'static) -> Self {
-        self.cleanup.push(Box::new(cleanup));
-        self
-    }
+
     /// Inspect metadata without entering any lifecycle or operation callback.
     pub fn metadata(&self) -> Result<GuestRegistration> {
         if self.capacity == 0 {
             return Err(Error::Invalid("Guest Operation Capacity Must Be Positive".into()));
         }
-        if !self.plugin.observers.is_empty() || self.plugin.streams.iter().any(|stream| stream.producer.is_some()) {
+        if !self.plugin.catalog.files.is_empty() {
+            return Err(Error::Invalid("Register Guest: Give the Plugin to Registration::new".into()));
+        }
+        if !self.plugin.catalog.observers.is_empty() || self.plugin.catalog.streams.iter().any(|stream| stream.producer.is_some()) {
             return Err(Error::Invalid("Guest Streams Publish Through Their Invocation Context".into()));
         }
         let declarations = self.plugin.declarations()?;
         let requirements = self
             .plugin
+            .catalog
             .requirements
             .iter()
             .zip(&declarations.requires)
@@ -144,20 +133,16 @@ impl Registration {
         })
     }
 }
-impl<H> Initialize for InitializeHandler<H>
+impl<H> Handler for Configure<H>
 where
     H: for<'a> AsyncFn(&'a Context, Vec<u8>) -> Result<()> + Send + Sync + 'static,
 {
-    fn run<'a>(&'a self, context: &'a Context, configuration: Vec<u8>) -> LocalFuture<'a, Result<()>> {
-        Box::pin((self.0)(context, configuration))
+    fn validate(&self, _: &[u8]) -> result::Result<(), Status> {
+        Ok(())
     }
-}
-impl<H> Shutdown for ShutdownHandler<H>
-where
-    H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
-{
-    fn run<'a>(&'a self, context: &'a Context) -> LocalFuture<'a, Result<()>> {
-        Box::pin((self.0)(context))
+
+    fn execute<'a>(&'a self, context: &'a Context, configuration: Vec<u8>) -> LocalFuture<'a, Result<Vec<u8>>> {
+        Box::pin(async move { (self.0)(context, configuration).await.map(|()| Vec::new()) })
     }
 }
 

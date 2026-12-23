@@ -31,7 +31,7 @@ fn register(ctx: &mut Registrar<'_>) -> harmos::Result<()> {
     Ok(())
 }
 
-let plugin = Plugin::new("example", "1.0.0").register(register)?;
+let plugin = Plugin::new("example", "1.0.0", register)?;
 
 async fn observe(context: &Context) -> harmos::Result<()> {
     let settings = context.settings().list().await?;

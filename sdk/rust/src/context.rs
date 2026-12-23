@@ -100,6 +100,8 @@ pub struct Context {
     pub(crate) cancellation: watch::Sender<Option<String>>,
     pub(crate) requires: Arc<HashMap<String, Vec<u8>>>,
     pub(crate) sequence: u64,
+    /// Whether the Observer Ends Sampling at Its First Failure.
+    pub(crate) strict: bool,
     pub(crate) values: Vec<GuestValue>,
     pub(crate) samples: Option<mpsc::Sender<(Vec<u8>, Option<Timestamp>)>>,
     pub(crate) failure_mapper: Option<crate::error::FailureMapper>,
@@ -154,6 +156,7 @@ impl Context {
             cancellation: watch::channel(None).0,
             requires,
             sequence: 0,
+            strict: false,
             samples: None,
             failure_mapper: None,
         }
@@ -305,14 +308,13 @@ mod tests {
     #[tokio::test]
     async fn settings_convenience_and_host_resource_share_operation_and_payload() {
         // Admit the Shared Settings Requirement.
-        let declarations = Plugin::new("caller", "1.0.0")
-            .register(|ctx| {
-                ctx.register(HostOperation::PluginsSettingsList)?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
-            .declarations()
-            .unwrap();
+        let declarations = Plugin::new("caller", "1.0.0", |ctx| {
+            ctx.register(HostOperation::PluginsSettingsList)?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
+        .declarations()
+        .unwrap();
         let requires = declarations.requires.into_iter().map(|requirement| (requirement.id, requirement.fingerprint)).collect();
         let mut context = Context::new(Request::default(), "caller".into(), Arc::new(requires));
         let response = SettingsListResponse {
@@ -373,15 +375,14 @@ mod tests {
 
     #[tokio::test]
     async fn typed_state_get_put_clear_share_revision_and_preserve_conflicts() {
-        let declarations = Plugin::new("caller", "1.0.0")
-            .register(|ctx| {
-                ctx.register(HostOperation::PluginsStateGet)?;
-                ctx.register(HostOperation::PluginsStatePut)?;
-                Ok(())
-            })
-            .unwrap()
-            .declarations()
-            .unwrap();
+        let declarations = Plugin::new("caller", "1.0.0", |ctx| {
+            ctx.register(HostOperation::PluginsStateGet)?;
+            ctx.register(HostOperation::PluginsStatePut)?;
+            Ok(())
+        })
+        .unwrap()
+        .declarations()
+        .unwrap();
         let requires = declarations.requires.into_iter().map(|requirement| (requirement.id, requirement.fingerprint)).collect();
         let mut context = Context::new(Request::default(), "caller".into(), Arc::new(requires));
         context.queue.child = Some(Arc::new(StateTransport { value: Mutex::new(Default::default()) }));

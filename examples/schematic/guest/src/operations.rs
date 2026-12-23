@@ -48,8 +48,14 @@ pub fn catalog() -> impl Registration {
     move |ctx: &mut Registrar<'_>| {
         ctx.register(schematic_protocol::settings_declarations())?;
         ctx.register(HostOperation::PluginsSettingsList)?;
-        ctx.register(Operation::new(SchematicValidateRequest::ID, validate).visibility(Visibility::Public).policy(super::POLICY))?;
-        ctx.register(Operation::new(SchematicProposeRouteRequest::ID, route).visibility(Visibility::Public).policy(super::POLICY))?;
+        ctx.register(Operation {
+            policy: Some(super::POLICY),
+            ..Operation::new(SchematicValidateRequest::ID, Visibility::Public, validate)
+        })?;
+        ctx.register(Operation {
+            policy: Some(super::POLICY),
+            ..Operation::new(SchematicProposeRouteRequest::ID, Visibility::Public, route)
+        })?;
         Ok(())
     }
 }

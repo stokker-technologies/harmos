@@ -33,7 +33,7 @@ use tokio::{
 // Local Imports
 use super::{invoke_support, support};
 use harmos::Visibility;
-use harmos::plugin::{Context, Lane, Operation, Plugin};
+use harmos::plugin::{Context, Lane, Operation, Plugin, Registrar};
 use harmos_protocol::{
     model::{LaneDeclaration, lane_declaration},
     schema,
@@ -107,34 +107,40 @@ impl Fixture {
         let instrument = Lane::serial("Serial");
         let parallel = Lane::concurrent("parallel", 2);
         let other = Lane::serial("other");
-        let mut plugin = Plugin::new(plugin_id, "1.0.0").lane(instrument.clone()).lane(parallel.clone()).lane(other.clone());
-        for (name, lane) in [
+        let operations = [
             ("first", Some(&instrument)),
             ("second", Some(&instrument)),
             ("parallel", Some(&parallel)),
             ("other", Some(&other)),
             ("open", None),
-        ] {
-            let signals = signals.clone();
-            let events = events.clone();
-            let mut operation = Operation::new(format!("{id}.{name}"), async move |context: &Context, request: Marker| {
-                let marker = String::from_utf8(request.value.clone()).unwrap();
-                let (release, waiting) = oneshot::channel();
-                {
-                    let mut state = signals.lock().unwrap();
-                    state.entered.push(marker.clone());
-                    state.release.insert(marker.clone(), release);
-                }
-                events.send(marker).unwrap();
-                tokio::select! { _ = waiting => {}, _ = context.cancelled() => {} }
-                Ok(request)
-            })
-            .visibility(Visibility::Public);
-            if let Some(lane) = lane {
-                operation = operation.lane(lane);
+        ];
+        let register = |ctx: &mut Registrar<'_>| {
+            for (name, lane) in operations {
+                let signals = signals.clone();
+                let events = events.clone();
+                let handler = async move |context: &Context, request: Marker| {
+                    let marker = String::from_utf8(request.value.clone()).unwrap();
+                    let (release, waiting) = oneshot::channel();
+                    {
+                        let mut state = signals.lock().unwrap();
+                        state.entered.push(marker.clone());
+                        state.release.insert(marker.clone(), release);
+                    }
+                    events.send(marker).unwrap();
+                    tokio::select! { _ = waiting => {}, _ = context.cancelled() => {} }
+                    Ok(request)
+                };
+                ctx.register(Operation {
+                    lane: lane.cloned(),
+                    ..Operation::new(format!("{id}.{name}"), Visibility::Public, handler)
+                })?;
             }
-            plugin = plugin.register(|ctx| ctx.register(operation)).unwrap();
-        }
+            Ok(())
+        };
+        let plugin = Plugin {
+            lanes: vec![instrument.clone(), parallel.clone(), other.clone()],
+            ..Plugin::new(plugin_id, "1.0.0", register).unwrap()
+        };
         let listener = plugin.start("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.address());
         Self {

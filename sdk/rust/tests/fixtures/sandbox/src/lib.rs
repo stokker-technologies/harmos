@@ -23,8 +23,8 @@ use harmos::encoding::Message;
 use harmos_protocol::model::RetryPolicy;
 
 use contract::*;
-use harmos::plugin::{Context, Operation, Plugin, Stream};
-use harmos::wasm::Registration;
+use harmos::plugin::{Context, Hook, Operation, Plugin, Stream};
+use harmos::wasm::{Initialize, Registration};
 use harmos::{Classification, Error, OperationPolicy, OperationRequest, Result, Visibility};
 use std::{
     collections::HashMap,
@@ -91,91 +91,88 @@ pub fn harmos_register() -> Registration {
         attempt_timeout: Some(harmos::encoding::Duration { seconds: 600, nanos: 0 }),
         ..ordinary
     };
-    let plugin = Plugin::new("sandbox_guest", env!("CARGO_PKG_VERSION"))
-        .register(|ctx| {
-            ctx.register(
-                Operation::new(LocalEcho::ID, async |_: &Context, request: LocalEcho| Ok(Echoed { said: request.say }))
-                    .visibility(Visibility::Private),
-            )?;
-            ctx.register(
-                Operation::new(EchoOperation::ID, async move |context: &Context, request: EchoOperation| {
-                    echo(&echo_owner, context, request).await
+    let plugin = Plugin::new("sandbox_guest", env!("CARGO_PKG_VERSION"), |ctx| {
+        ctx.register(Operation::new(LocalEcho::ID, Visibility::Private, async |_: &Context, request: LocalEcho| {
+            Ok(Echoed { said: request.say })
+        }))?;
+        ctx.register(Operation {
+            policy: Some(ordinary),
+            ..Operation::new(EchoOperation::ID, Visibility::Public, async move |context: &Context, request: EchoOperation| {
+                echo(&echo_owner, context, request).await
+            })
+        })?;
+        ctx.register(Operation {
+            replay_safe: true,
+            policy: Some(retried),
+            ..Operation::new(ReadOperation::ID, Visibility::Public, async move |context: &Context, request: ReadOperation| {
+                read(&read_owner, context, request).await
+            })
+        })?;
+        ctx.register(Operation {
+            policy: Some(ordinary),
+            ..Operation::new(CountsOperation::ID, Visibility::Public, async move |_: &Context, _: CountsOperation| {
+                Ok(Value {
+                    value: counts_owner.ran.load(Ordering::SeqCst).to_string(),
                 })
-                .visibility(Visibility::Public)
-                .policy(ordinary),
-            )?;
-            ctx.register(
-                Operation::new(ReadOperation::ID, async move |context: &Context, request: ReadOperation| {
-                    read(&read_owner, context, request).await
-                })
-                .visibility(Visibility::Public)
-                .replay_safe()
-                .policy(retried),
-            )?;
-            ctx.register(
-                Operation::new(CountsOperation::ID, async move |_: &Context, _: CountsOperation| {
-                    Ok(Value {
-                        value: counts_owner.ran.load(Ordering::SeqCst).to_string(),
-                    })
-                })
-                .visibility(Visibility::Public)
-                .policy(ordinary),
-            )?;
-            ctx.register(
-                Operation::new(DeclineOperation::ID, async |_: &Context, _: DeclineOperation| -> Result<Echoed> {
-                    Err(Error::failure(Classification::Permanent, "7", "the probe declines", "Choose Another Probe"))
-                })
-                .visibility(Visibility::Public)
-                .policy(ordinary),
-            )?;
-            ctx.register(
-                Operation::new(FailOperation::ID, async |_: &Context, _: FailOperation| -> Result<Echoed> {
-                    panic!("requested guest trap")
-                })
-                .visibility(Visibility::Public)
-                .policy(ordinary),
-            )?;
-            ctx.register(
-                Operation::new(SpinOperation::ID, async |_: &Context, _: SpinOperation| -> Result<Echoed> {
-                    loop {
-                        std::hint::black_box(1);
-                    }
-                })
-                .visibility(Visibility::Public)
-                .policy(spin),
-            )?;
-            ctx.register(
-                Operation::new(WaitOperation::ID, async |_: &Context, _: WaitOperation| -> Result<Echoed> { std::future::pending().await })
-                    .visibility(Visibility::Public)
-                    .policy(wait),
-            )?;
-            ctx.register(
-                Operation::new(FinishOperation::ID, async move |context: &Context, request: FinishOperation| {
-                    finish_owner.ran.fetch_add(1, Ordering::SeqCst);
-                    if request.mode == 2 {
-                        return std::future::pending().await;
-                    }
-                    context.cancelled().await;
-                    if request.mode == 1 {
-                        return std::future::pending().await;
-                    }
-                    Ok(Value { value: "42".into() })
-                })
-                .visibility(Visibility::Public)
-                .policy(finish),
-            )?;
-            ctx.register(harmos::plugin::Dependency::<ProviderEchoOperation>::new())?;
-            ctx.register(harmos::plugin::Dependency::<ReadOperation>::new())?;
-            ctx.register(harmos::plugin::Dependency::<PublishProgress>::new())?;
-            ctx.register(harmos::plugin::Dependency::<ClientEchoOperation>::new())?;
-            ctx.register(Stream::<Echoed>::new("progress"))?;
+            })
+        })?;
+        ctx.register(Operation {
+            policy: Some(ordinary),
+            ..Operation::new(DeclineOperation::ID, Visibility::Public, async |_: &Context, _: DeclineOperation| -> Result<Echoed> {
+                Err(Error::failure(Classification::Permanent, "7", "the probe declines", "Choose Another Probe"))
+            })
+        })?;
+        ctx.register(Operation {
+            policy: Some(ordinary),
+            ..Operation::new(FailOperation::ID, Visibility::Public, async |_: &Context, _: FailOperation| -> Result<Echoed> {
+                panic!("requested guest trap")
+            })
+        })?;
+        ctx.register(Operation {
+            policy: Some(spin),
+            ..Operation::new(SpinOperation::ID, Visibility::Public, async |_: &Context, _: SpinOperation| -> Result<Echoed> {
+                loop {
+                    std::hint::black_box(1);
+                }
+            })
+        })?;
+        ctx.register(Operation {
+            policy: Some(wait),
+            ..Operation::new(WaitOperation::ID, Visibility::Public, async |_: &Context, _: WaitOperation| -> Result<Echoed> {
+                std::future::pending().await
+            })
+        })?;
+        ctx.register(Operation {
+            policy: Some(finish),
+            ..Operation::new(FinishOperation::ID, Visibility::Public, async move |context: &Context, request: FinishOperation| {
+                finish_owner.ran.fetch_add(1, Ordering::SeqCst);
+                if request.mode == 2 {
+                    return std::future::pending().await;
+                }
+                context.cancelled().await;
+                if request.mode == 1 {
+                    return std::future::pending().await;
+                }
+                Ok(Value { value: "42".into() })
+            })
+        })?;
+        ctx.register(harmos::plugin::Dependency::<ProviderEchoOperation>::new())?;
+        ctx.register(harmos::plugin::Dependency::<ReadOperation>::new())?;
+        ctx.register(harmos::plugin::Dependency::<PublishProgress>::new())?;
+        ctx.register(harmos::plugin::Dependency::<ClientEchoOperation>::new())?;
+        ctx.register(Stream::<Echoed>::new("progress"))?;
+        Ok(())
+    })
+    .expect("Register Plugin Declarations");
+    Registration {
+        on_cleanup: vec![Box::new(move || {
+            cleanup_owner.initialized.lock().unwrap().take();
             Ok(())
-        })
-        .expect("Register Plugin Declarations");
-    Registration::new(plugin)
-        .capacity(2)
-        .lifecycle_policy(ordinary, ordinary)
-        .on_initialize(async move |context: &Context, configuration: Vec<u8>| {
+        })],
+        capacity: 2,
+        initialization_policy: Some(ordinary),
+        shutdown_policy: Some(ordinary),
+        on_initialize: Some(Initialize::new(async move |context: &Context, configuration: Vec<u8>| {
             let mode: String = serde_json::from_slice(&configuration).map_err(|error| Error::Invalid(error.to_string()))?;
             *initialization_owner.configuration.lock().unwrap() = mode.clone();
             *initialization_owner.initialized.lock().unwrap() = Some(context.clone());
@@ -192,8 +189,8 @@ pub fn harmos_register() -> Registration {
                 submitted(context).await?;
             }
             Ok(())
-        })
-        .on_shutdown(async move |_: &Context| {
+        })),
+        on_shutdown: Some(Hook::new(async move |_: &Context| {
             let mode = shutdown_owner.configuration.lock().unwrap().clone();
             if mode == "shutdown-pending" {
                 std::future::pending::<()>().await;
@@ -211,11 +208,9 @@ pub fn harmos_register() -> Registration {
                 return Err(Error::Invalid("Retirement Accepted a Dependency Call".into()));
             }
             Ok(())
-        })
-        .on_cleanup(move || {
-            cleanup_owner.initialized.lock().unwrap().take();
-            Ok(())
-        })
+        })),
+        ..Registration::new(plugin)
+    }
 }
 
 /* === Private Functions === */

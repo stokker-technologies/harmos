@@ -31,10 +31,10 @@
 //! }
 //!
 //! fn main() -> Result<()> {
-//!     let set = Operation::new("thermal.set", set_temperature).visibility(Visibility::Public);
+//!     let set = Operation::new("thermal.set", Visibility::Public, set_temperature);
 //!     let temperature = Stream::<Temperature>::new("thermal.temperature");
-//!     let observer = Observer::new(&temperature, read_temperature).every(Duration { seconds: 1, nanos: 0 });
-//!     Plugin::new("thermal", "1.0.0").register(|ctx| { ctx.register(set)?; ctx.register(temperature)?; ctx.register(observer)?; Ok(()) }).expect("Register Plugin Declarations").run()
+//!     let observer = Observer { interval: Some(Duration { seconds: 1, nanos: 0 }), ..Observer::new(&temperature, read_temperature) };
+//!     Plugin::new("thermal", "1.0.0", |ctx| { ctx.register(set)?; ctx.register(temperature)?; ctx.register(observer)?; Ok(()) }).expect("Register Plugin Declarations").run()
 //! }
 //! ```
 //!
@@ -46,13 +46,13 @@
 //!
 //! `Context` resources live for one invocation or publication call. Observers answer
 //! host windows, once per sample or, with `Observer::window`, once per window, and may call declared host
-//! operations, clock, settings and Watches until answering the window. Device streams use `Stream::publish_on`
-//! and `Publisher::publish`, with backpressure and no replay after demand closes.
+//! operations, clock, settings and Watches until answering the window. Device streams use a `Stream`'s
+//! `producer` and `Publisher::publish`, with backpressure and no replay after demand closes.
 //! Declare clock requirements with `HostOperation::TimeSleep` and `HostOperation::TimeGet`; every wait and
 //! evidence-time read then travels on the invoking call. Independently spawned
 //! background work is invisible to virtual time and must be driven in real time.
 //!
-//! `run` defaults to managed lifecycle. `Plugin::remote` keeps the endpoint alive
+//! `run` defaults to managed lifecycle. A `Plugin` with `remote` keeps the endpoint alive
 //! after Stop. Both bind `127.0.0.1:0`; with `HARMOS_HOST_ENDPOINT` and `HARMOS_LAUNCH_TOKEN` set,
 //! `run` announces the bound address once through `Launches/Announce`. Cleanup hooks run before Stop replies.
 //! `Plugin::start(address).await` returns an owned `plugin::Listener` with its bound
@@ -62,7 +62,7 @@
 //!
 //! Enable `wasm` for WebAssembly components. Authors return `wasm::Registration`
 //! from one exported `harmos_register` function using the same `Plugin` and
-//! `Operation` builders. The SDK owns the component ABI; the host owns fuel,
+//! `Operation` values. The SDK owns the component ABI; the host owns fuel,
 //! memory, lifecycle authority and child admission. Plugin operations are unary.
 
 /* === Modules === */

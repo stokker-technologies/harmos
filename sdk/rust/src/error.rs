@@ -32,7 +32,8 @@ use harmos_protocol::plugin::response;
 
 /* === Type Aliases === */
 
-pub(crate) type FailureMapper = Arc<dyn Fn(&(dyn error::Error + 'static)) -> Option<Error> + Send + Sync>;
+/// Maps an Unstructured Handler Error to a Structured One.
+pub type FailureMapper = Arc<dyn Fn(&(dyn error::Error + 'static)) -> Option<Error> + Send + Sync>;
 
 pub type Result<T> = result::Result<T, Error>;
 
