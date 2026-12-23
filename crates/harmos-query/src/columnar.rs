@@ -319,9 +319,9 @@ pub fn flatten(batch: &RecordBatch) -> Result<RecordBatch> {
 /// Rebuild a Flattened Batch Into Its Nested Layout, Keeping Only the Layout Fields Whose Leaves, or Whole Structs, the
 /// Batch Holds.
 ///
-/// Flat columns carry no struct-level nulls, so a rebuilt struct is present wherever its row is, and a field under a
-/// nullable struct is nullable, since flattening moved that struct's nulls into it. The rebuilt schema depends only on
-/// the layout and the columns present, so every page of one selection shares it.
+/// Flattening moves a nullable struct's nulls into its leaves, so a field under it is nullable, and the struct is null
+/// again where a field its layout requires is null. A nullable struct without such a field in the batch reads as present.
+/// The rebuilt schema depends only on the layout and the columns present, so every page of one selection shares it.
 pub fn nest(flat: &RecordBatch, layout: &Schema) -> Result<RecordBatch> {
     let (fields, columns) = nested(flat, layout.fields(), "", false)?;
     RecordBatch::try_new_with_options(
@@ -343,8 +343,12 @@ fn nested(flat: &RecordBatch, fields: &Fields, parent: &str, optional: bool) -> 
                 Some(Arc::new(StructArray::new_empty_fields(flat.num_rows(), None)) as ArrayRef)
             }
             DataType::Struct(children) => {
-                let (children, columns) = nested(flat, children, &name, optional || field.is_nullable())?;
-                (!children.is_empty()).then(|| Arc::new(StructArray::new(children.into(), columns, None)) as ArrayRef)
+                let optional = optional || field.is_nullable();
+                let (fields, columns) = nested(flat, children, &name, optional)?;
+                let required = |name: &str| children.find(name).is_some_and(|(_, field)| !field.is_nullable());
+                let mut required = fields.iter().zip(&columns).filter(|(field, _)| optional && required(field.name()));
+                let nulls = required.find_map(|(_, column)| column.nulls().cloned());
+                (!fields.is_empty()).then(|| Arc::new(StructArray::new(fields.into(), columns, nulls)) as ArrayRef)
             }
             _ => flat.column_by_name(&name).cloned(),
         };
@@ -820,5 +824,9 @@ mod tests {
         let nested = nest(&flatten(&rows).unwrap(), &layout).unwrap();
         assert_eq!(nested.schema(), nest(&flatten(&empty).unwrap(), &layout).unwrap().schema());
         assert_eq!(nested.num_rows(), 2);
+
+        // The Absent Struct Reads Back as Absent
+        let payload = nested.column(0).as_any().downcast_ref::<StructArray>().unwrap();
+        assert_eq!((payload.null_count(), payload.column(0).is_valid(0), payload.column(0).is_null(1)), (0, true, true));
     }
 }
