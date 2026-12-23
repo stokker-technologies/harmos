@@ -633,7 +633,8 @@ template <class R> struct Stream {
 template <class R> struct Observer {
   Stream<R> stream;
   std::function<R(Context &)> sample{};
-  Columns window{};
+  // GCC 13 Reports the Braced Form as Possibly Uninitialized.
+  Columns window = Columns();
   std::optional<google::protobuf::Duration> interval{};
   std::string interval_setting{};
   // Names a Plugin Duration Setting That Overrides the Host's Window Length.
