@@ -21,9 +21,11 @@ public sealed class ResourceRoots
   [Fact]
   public async Task InitializeContextStatePreservesBytesAndRevision()
   {
-    var declarations = new Harmos.Plugins.Plugin("example", "1.0.0")
-        .Register(ctx => ctx.Register(HostOperation.PluginsStateGet))
-        .Register(ctx => ctx.Register(HostOperation.PluginsStatePut)).Declarations();
+    var declarations = new Harmos.Plugins.Plugin("example", "1.0.0", ctx =>
+    {
+      ctx.Register(HostOperation.PluginsStateGet);
+      ctx.Register(HostOperation.PluginsStatePut);
+    }).Declarations();
     var frames = Channel.CreateUnbounded<InstanceInvokeResponse>();
     using var cancellation = new CancellationTokenSource();
     var context = new Harmos.Plugins.Context(new Request { Operation = "example.initialize" }, "example",

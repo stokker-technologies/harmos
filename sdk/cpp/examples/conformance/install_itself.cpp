@@ -44,13 +44,11 @@ using std::string;
 
 int install_itself(int argc, char **argv) {
   if (argc == 3 && string(argv[2]) == "serve") {
-    Plugin("example", "1.0.0")
-        .add([&](harmos::plugin::Registrar &ctx) {
-          ctx.add(Operation<Value, Value>("example.echo", VISIBILITY_PUBLIC, [](Context &, Value request) {
-            return request;
-          }));
-        })
-        .run("127.0.0.1:0");
+    Plugin("example", "1.0.0", [](harmos::plugin::Registrar &ctx) {
+      ctx.add(Operation<Value, Value>("example.echo", VISIBILITY_PUBLIC, [](Context &, Value request) {
+        return request;
+      }));
+    }).run("127.0.0.1:0");
     return 0;
   }
   StorageTransferSettings transfer;

@@ -33,11 +33,13 @@ public sealed class UnaryPluginCalls
   [Fact]
   public void RefusedWatchRegistrationDoesNotReserveTheUnaryOperation()
   {
-    var plugin = new Harmos.Plugins.Plugin("unary", "1.0.0");
     var watch = new Operation<TimeGetRequest, TimeGetResponse>("unary.read", Visibility.Public, watch: true);
-    Assert.Throws<ArgumentException>(() => plugin.Register(ctx => ctx.Register(watch, (_, _) => Task.FromResult(new TimeGetResponse()))));
     var unary = new Operation<TimeGetRequest, TimeGetResponse>("unary.read", Visibility.Public);
-    plugin.Register(ctx => ctx.Register(unary, (_, _) => Task.FromResult(new TimeGetResponse())));
+    var plugin = new Harmos.Plugins.Plugin("unary", "1.0.0", ctx =>
+    {
+      Assert.Throws<ArgumentException>(() => ctx.Register(watch, (_, _) => Task.FromResult(new TimeGetResponse())));
+      ctx.Register(unary, (_, _) => Task.FromResult(new TimeGetResponse()));
+    });
     Assert.Equal("unary.read", plugin.Declarations().Operations[0].Id);
   }
 
@@ -52,7 +54,7 @@ public sealed class UnaryPluginCalls
           entered = true;
           return Task.FromResult(new TimeGetResponse());
         });
-    var plugin = new Harmos.Plugins.Plugin("catalog", "1.0.0").Register(ctx => ctx.Register(catalog));
+    var plugin = new Harmos.Plugins.Plugin("catalog", "1.0.0", ctx => ctx.Register(catalog));
     Assert.Equal("catalog.read", plugin.Declarations().Operations[0].Id);
     Assert.False(entered);
   }
@@ -64,14 +66,13 @@ public sealed class UnaryPluginCalls
     var parallel = Lane.Concurrent("parallel", 2);
     var open = Lane.Unbounded("open");
     var operation = new Operation<TimeGetRequest, TimeGetResponse>("example.measure", Visibility.Public, lane: instrument);
-    var plugin = new Harmos.Plugins.Plugin("example", "1.0.0").Lane(instrument).Lane(parallel).Lane(open)
-        .Register(ctx => ctx.Register(operation, (_, _) => Task.FromResult(new TimeGetResponse())));
+    var plugin = new Harmos.Plugins.Plugin("example", "1.0.0", ctx => ctx.Register(operation, (_, _) => Task.FromResult(new TimeGetResponse()))) { Lanes = [instrument, parallel, open] };
     var declarations = plugin.Declarations();
     Assert.Equal("instrument", declarations.Operations[0].Lane);
     Assert.Throws<ArgumentException>(() => Lane.Serial(""));
     Assert.Throws<ArgumentException>(() => Lane.Concurrent("instrument", 0));
-    Assert.Throws<ArgumentException>(() => plugin.Lane(instrument));
-    var undeclared = new Harmos.Plugins.Plugin("example", "1.0.0").Register(ctx => ctx.Register(operation, (_, _) => Task.FromResult(new TimeGetResponse())));
+    Assert.Throws<ArgumentException>(() => new Harmos.Plugins.Plugin("example", "1.0.0") { Lanes = [instrument, instrument] }.Declarations());
+    var undeclared = new Harmos.Plugins.Plugin("example", "1.0.0", ctx => ctx.Register(operation, (_, _) => Task.FromResult(new TimeGetResponse())));
     Assert.Throws<ArgumentException>(() => undeclared.Declarations());
   }
 }

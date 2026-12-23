@@ -38,21 +38,24 @@ internal static class HostContracts
 }
 public static class HostRequirements
 {
-  public static Registrar Register(this Registrar ctx, HostOperation operation) => operation switch
+  public static void Register(this Registrar ctx, HostOperation operation)
   {
-    HostOperation.InvocationsGet => ctx.Register(HostContracts.InvocationsGet),
-    HostOperation.InvocationsCancel => ctx.Register(HostContracts.InvocationsCancel),
-    HostOperation.InvocationsWatch => ctx.Register(HostContracts.InvocationsWatch),
-    HostOperation.OperationsList => ctx.Register(HostContracts.OperationsList),
-    HostOperation.OperationsGet => ctx.Register(HostContracts.OperationsGet),
-    HostOperation.PluginsSettingsList => ctx.Register(HostContracts.PluginsSettingsList),
-    HostOperation.PluginsStateGet => ctx.Register(HostContracts.PluginsStateGet),
-    HostOperation.PluginsStatePut => ctx.Register(HostContracts.PluginsStatePut),
-    HostOperation.SubscriptionsSubscribe => ctx.Register(HostContracts.SubscriptionsSubscribe),
-    HostOperation.TimeGet => ctx.Register(HostContracts.TimeGet),
-    HostOperation.TimeSleep => ctx.Register(HostContracts.TimeSleep),
-    _ => throw new ArgumentOutOfRangeException(nameof(operation), "Declare Host Requirement: Unknown Operation")
-  };
+    switch (operation)
+    {
+      case HostOperation.InvocationsGet: ctx.Register(HostContracts.InvocationsGet); break;
+      case HostOperation.InvocationsCancel: ctx.Register(HostContracts.InvocationsCancel); break;
+      case HostOperation.InvocationsWatch: ctx.Register(HostContracts.InvocationsWatch); break;
+      case HostOperation.OperationsList: ctx.Register(HostContracts.OperationsList); break;
+      case HostOperation.OperationsGet: ctx.Register(HostContracts.OperationsGet); break;
+      case HostOperation.PluginsSettingsList: ctx.Register(HostContracts.PluginsSettingsList); break;
+      case HostOperation.PluginsStateGet: ctx.Register(HostContracts.PluginsStateGet); break;
+      case HostOperation.PluginsStatePut: ctx.Register(HostContracts.PluginsStatePut); break;
+      case HostOperation.SubscriptionsSubscribe: ctx.Register(HostContracts.SubscriptionsSubscribe); break;
+      case HostOperation.TimeGet: ctx.Register(HostContracts.TimeGet); break;
+      case HostOperation.TimeSleep: ctx.Register(HostContracts.TimeSleep); break;
+      default: throw new ArgumentOutOfRangeException(nameof(operation), "Declare Host Requirement: Unknown Operation");
+    }
+  }
 }
 public sealed class HostRoot(Context context)
 {

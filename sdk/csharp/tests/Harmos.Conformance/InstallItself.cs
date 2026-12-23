@@ -16,8 +16,7 @@ internal static class InstallItself
   {
     if (arguments is ["serve"])
     {
-      await new Plugin("example", "1.0.0")
-          .Register(ctx => ctx.Register(new Operation<Value, Value>("example.echo", Visibility.Public), (_, request) => Task.FromResult(request)))
+      await new Plugin("example", "1.0.0", ctx => ctx.Register(new Operation<Value, Value>("example.echo", Visibility.Public), (_, request) => Task.FromResult(request)))
           .RunAsync("127.0.0.1:0", remote: true);
       return;
     }

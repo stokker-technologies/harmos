@@ -30,21 +30,24 @@ internal static class HostContracts
 }
 public static class HostRequirements
 {
-  public static Registrar Register(this Registrar ctx, HostOperation operation) => operation switch
+  public static void Register(this Registrar ctx, HostOperation operation)
   {
-    HostOperation.InvocationsGet => ctx.Register(Harmos.Plugins.HostOperation.InvocationsGet),
-    HostOperation.InvocationsCancel => ctx.Register(Harmos.Plugins.HostOperation.InvocationsCancel),
-    HostOperation.InvocationsWatch => ctx.Register(Harmos.Plugins.HostOperation.InvocationsWatch),
-    HostOperation.OperationsList => ctx.Register(Harmos.Plugins.HostOperation.OperationsList),
-    HostOperation.OperationsGet => ctx.Register(Harmos.Plugins.HostOperation.OperationsGet),
-    HostOperation.PluginsSettingsList => ctx.Register(Harmos.Plugins.HostOperation.PluginsSettingsList),
-    HostOperation.PluginsStateGet => ctx.Register(Harmos.Plugins.HostOperation.PluginsStateGet),
-    HostOperation.PluginsStatePut => ctx.Register(Harmos.Plugins.HostOperation.PluginsStatePut),
-    HostOperation.SubscriptionsSubscribe => ctx.Register(Harmos.Plugins.HostOperation.SubscriptionsSubscribe),
-    HostOperation.TimeGet => ctx.Register(Harmos.Plugins.HostOperation.TimeGet),
-    HostOperation.TimeSleep => ctx.Register(Harmos.Plugins.HostOperation.TimeSleep),
-    _ => throw new ArgumentOutOfRangeException(nameof(operation), "Declare Host Requirement: Unknown Operation")
-  };
+    switch (operation)
+    {
+      case HostOperation.InvocationsGet: ctx.Register(Harmos.Plugins.HostOperation.InvocationsGet); break;
+      case HostOperation.InvocationsCancel: ctx.Register(Harmos.Plugins.HostOperation.InvocationsCancel); break;
+      case HostOperation.InvocationsWatch: ctx.Register(Harmos.Plugins.HostOperation.InvocationsWatch); break;
+      case HostOperation.OperationsList: ctx.Register(Harmos.Plugins.HostOperation.OperationsList); break;
+      case HostOperation.OperationsGet: ctx.Register(Harmos.Plugins.HostOperation.OperationsGet); break;
+      case HostOperation.PluginsSettingsList: ctx.Register(Harmos.Plugins.HostOperation.PluginsSettingsList); break;
+      case HostOperation.PluginsStateGet: ctx.Register(Harmos.Plugins.HostOperation.PluginsStateGet); break;
+      case HostOperation.PluginsStatePut: ctx.Register(Harmos.Plugins.HostOperation.PluginsStatePut); break;
+      case HostOperation.SubscriptionsSubscribe: ctx.Register(Harmos.Plugins.HostOperation.SubscriptionsSubscribe); break;
+      case HostOperation.TimeGet: ctx.Register(Harmos.Plugins.HostOperation.TimeGet); break;
+      case HostOperation.TimeSleep: ctx.Register(Harmos.Plugins.HostOperation.TimeSleep); break;
+      default: throw new ArgumentOutOfRangeException(nameof(operation), "Declare Host Requirement: Unknown Operation");
+    }
+  }
 }
 public sealed class HostRoot(Context context)
 {

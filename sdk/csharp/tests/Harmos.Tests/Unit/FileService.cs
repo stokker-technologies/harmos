@@ -43,8 +43,7 @@ public sealed class FileService
     Assert.Equal(("", 6ul), (file.Path, file.Size));
     var read = Files.Read(new FilesReadRequest { Path = Path.Combine(root, "a.json"), Offset = 2, Length = 10 });
     Assert.Equal("json", read.Data.ToStringUtf8());
-    Assert.Throws<System.ArgumentException>(() => new Harmos.Plugins.Plugin("reader", "1.0.0")
-        .Register(ctx => ctx.Register(new Operation<FilesReadRequest, FilesReadResponse>("reader.files.read", Visibility.Protected),
+    Assert.Throws<System.ArgumentException>(() => new Harmos.Plugins.Plugin("reader", "1.0.0", ctx => ctx.Register(new Operation<FilesReadRequest, FilesReadResponse>("reader.files.read", Visibility.Protected),
             (_, _) => System.Threading.Tasks.Task.FromResult(new FilesReadResponse()))).Declarations());
   }
 }

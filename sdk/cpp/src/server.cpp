@@ -441,7 +441,7 @@ Listener Plugin::start(string address, bool remote) const {
   description.set_version(version_);
   description.set_revision(1);
   description.set_sdk("harmos_cpp");
-  const auto maximum = transfer_message_bytes(transfer_);
+  const auto maximum = transfer_message_bytes(options_.transfer);
   description.set_sdk_version("0.1.0");
   description.set_message_bytes(maximum);
   *description.mutable_declarations() = declarations();
@@ -454,8 +454,8 @@ Listener Plugin::start(string address, bool remote) const {
   for (auto &operation : files())
     service.operations.push_back(std::move(operation));
   service.streams = streams_;
-  service.cleanup = cleanup_;
-  service.failure_mapper = failure_mapper_;
+  service.cleanup = options_.on_stop;
+  service.failure_mapper = options_.failure_mapper;
   for (const auto &[requirement, types] : requirements_)
     service.requirements[requirement.id()] = requirement.fingerprint();
   service.stop = [owned = state.get(), remote] {

@@ -84,23 +84,21 @@ harmos::model::Failure failure() {
 } // namespace
 
 harmos::plugin::Plugin harmos::conformance::plugin() {
-  harmos::plugin::Plugin result("conformance", "1.0.0");
-  result.failure_mapper([](std::exception_ptr error) -> std::optional<harmos::OperationError> {
-    try {
-      std::rethrow_exception(error);
-    } catch (const std::runtime_error &cause) {
-      if (string(cause.what()) == "Fixture Failure")
-        return harmos::OperationError(failure());
-    } catch (...) {
-    }
-    return std::nullopt;
-  });
-  result.lane(harmos::plugin::Lane::serial("instrument"))
-      .lane(harmos::plugin::Lane::concurrent("parallel", 2))
-      .lane(harmos::plugin::Lane::unbounded("open"))
-      .lane(harmos::plugin::Lane::serial("other"));
-  result.add(catalog());
-  return result;
+  return {"conformance",
+          "1.0.0",
+          catalog(),
+          {.lanes = {harmos::plugin::Lane::serial("instrument"), harmos::plugin::Lane::concurrent("parallel", 2),
+                     harmos::plugin::Lane::unbounded("open"), harmos::plugin::Lane::serial("other")},
+           .failure_mapper = [](std::exception_ptr error) -> std::optional<harmos::OperationError> {
+             try {
+               std::rethrow_exception(error);
+             } catch (const std::runtime_error &cause) {
+               if (string(cause.what()) == "Fixture Failure")
+                 return harmos::OperationError(failure());
+             } catch (...) {
+             }
+             return std::nullopt;
+           }}};
 }
 
 std::function<void(harmos::plugin::Registrar &)> harmos::conformance::catalog() {
@@ -112,45 +110,38 @@ std::function<void(harmos::plugin::Registrar &)> harmos::conformance::catalog() 
     const auto instrument = harmos::plugin::Lane::serial("instrument");
     const auto parallel = harmos::plugin::Lane::concurrent("parallel", 2);
     const auto other = harmos::plugin::Lane::serial("other");
-    harmos::plugin::Operation<Value, Value> local("conformance.local", harmos::VISIBILITY_PRIVATE, [](Context &, Value request) {
-      return request;
-    });
-    local.replay_safe();
-    registrar.add(local).add(
+    harmos::plugin::Operation<Value, Value> local("conformance.local", harmos::VISIBILITY_PRIVATE,
+                                                  [](Context &, Value request) {
+                                                    return request;
+                                                  },
+                                                  {.replay_safe = true});
+    registrar.add(local);
+    registrar.add(
         harmos::plugin::Operation<Value, Value>("conformance.local_call", harmos::VISIBILITY_PUBLIC, [local](Context &ctx, Value request) {
           return ctx.operation(local, request).get();
         }));
-    registrar
-        .add(harmos::plugin::Operation<Value, Value>("conformance.step.0", harmos::VISIBILITY_PUBLIC,
-                                                     [](Context &ctx, Value request) {
-                                                       return request.value() == "scope" ? value(ctx.scope()) : request;
-                                                     })
-                 .visibility(harmos::VISIBILITY_PUBLIC))
-        .add(harmos::plugin::Operation<Value, Value>("conformance.children", harmos::VISIBILITY_PUBLIC,
-                                                     [echo](Context &ctx, Value) {
-                                                       auto first = ctx.operation(echo, value(string(1, '\1')));
-                                                       auto second = ctx.operation(echo, value(string(1, '\2')));
-                                                       return value(first.get().value() + second.get().value());
-                                                     })
-                 .visibility(harmos::VISIBILITY_PUBLIC))
-        .add(harmos::plugin::Operation<Value, Value>("conformance.cancel", harmos::VISIBILITY_PUBLIC,
-                                                     [pending](Context &ctx, Value request) {
-                                                       return ctx.operation(pending, request).get();
-                                                     })
-                 .visibility(harmos::VISIBILITY_PUBLIC))
-        .add(harmos::plugin::Operation<Value, Value>("conformance.failure", harmos::VISIBILITY_PUBLIC,
-                                                     [](Context &, Value) -> Value {
-                                                       throw std::runtime_error("Fixture Failure");
-                                                     })
-                 .visibility(harmos::VISIBILITY_PUBLIC))
-        .add(harmos::plugin::Operation<Value, Value>("conformance.child_failure", harmos::VISIBILITY_PUBLIC,
-                                                     [fail](Context &ctx, Value request) {
-                                                       return ctx.operation(fail, request).get();
-                                                     })
-                 .visibility(harmos::VISIBILITY_PUBLIC))
-        .add(harmos::plugin::Dependency{echo})
-        .add(harmos::plugin::Dependency{pending})
-        .add(harmos::plugin::Dependency{fail});
+    registrar.add(harmos::plugin::Operation<Value, Value>("conformance.step.0", harmos::VISIBILITY_PUBLIC, [](Context &ctx, Value request) {
+      return request.value() == "scope" ? value(ctx.scope()) : request;
+    }));
+    registrar.add(harmos::plugin::Operation<Value, Value>("conformance.children", harmos::VISIBILITY_PUBLIC, [echo](Context &ctx, Value) {
+      auto first = ctx.operation(echo, value(string(1, '\1')));
+      auto second = ctx.operation(echo, value(string(1, '\2')));
+      return value(first.get().value() + second.get().value());
+    }));
+    registrar.add(
+        harmos::plugin::Operation<Value, Value>("conformance.cancel", harmos::VISIBILITY_PUBLIC, [pending](Context &ctx, Value request) {
+          return ctx.operation(pending, request).get();
+        }));
+    registrar.add(harmos::plugin::Operation<Value, Value>("conformance.failure", harmos::VISIBILITY_PUBLIC, [](Context &, Value) -> Value {
+      throw std::runtime_error("Fixture Failure");
+    }));
+    registrar.add(harmos::plugin::Operation<Value, Value>("conformance.child_failure", harmos::VISIBILITY_PUBLIC,
+                                                          [fail](Context &ctx, Value request) {
+                                                            return ctx.operation(fail, request).get();
+                                                          }));
+    registrar.add(harmos::plugin::Dependency{echo});
+    registrar.add(harmos::plugin::Dependency{pending});
+    registrar.add(harmos::plugin::Dependency{fail});
 
     registrar.add(
         harmos::plugin::Dependency{harmos::plugin::Operation<Graph, Value>("conformance.host.schema", harmos::VISIBILITY_PUBLIC)});
@@ -160,7 +151,7 @@ std::function<void(harmos::plugin::Registrar &)> harmos::conformance::catalog() 
           policy.mutable_retries()->set_total_attempts(3);
           const auto first = ctx.operation(echo, request, policy).get();
           return ctx.operation(echo, first).get();
-        }).visibility(harmos::VISIBILITY_PUBLIC));
+        }));
     registrar.add(
         harmos::plugin::Operation<Value, Value>("conformance.untyped", harmos::VISIBILITY_PUBLIC, [](Context &context, Value request) {
           auto input = harmos::json(request.value());
@@ -181,45 +172,46 @@ std::function<void(harmos::plugin::Registrar &)> harmos::conformance::catalog() 
           response.set_count(request.items_size());
           *response.mutable_next() = std::move(request);
           return response;
-        }).visibility(harmos::VISIBILITY_PUBLIC));
+        }));
     registrar.add(harmos::plugin::Operation<Graph::Nested, Graph>("conformance.nested", harmos::VISIBILITY_PUBLIC,
                                                                   [](Context &, Graph::Nested request) {
                                                                     return request.next();
-                                                                  })
-                      .visibility(harmos::VISIBILITY_PUBLIC));
+                                                                  }));
 
     registrar.add(harmos::plugin::Operation<Graph, Value>("conformance.projected", harmos::VISIBILITY_PUBLIC, [](Context &, Graph request) {
-                    return request.tail().value();
-                  }).visibility(harmos::VISIBILITY_PUBLIC));
+      return request.tail().value();
+    }));
 
-    registrar.add(harmos::plugin::HostOperation::TimeSleep).add(harmos::plugin::HostOperation::TimeGet);
+    registrar.add(harmos::plugin::HostOperation::TimeSleep);
+    registrar.add(harmos::plugin::HostOperation::TimeGet);
     registrar.add(harmos::plugin::HostOperation::PluginsSettingsList);
-    registrar.add(harmos::plugin::HostOperation::OperationsList).add(harmos::plugin::HostOperation::OperationsGet);
+    registrar.add(harmos::plugin::HostOperation::OperationsList);
+    registrar.add(harmos::plugin::HostOperation::OperationsGet);
     registrar.add(harmos::plugin::Operation<Value, Value>("conformance.clock", harmos::VISIBILITY_PUBLIC, [](Context &ctx, Value request) {
-                    if (request.value() == "wind_down") {
-                      if (ctx.wind_down_requested())
-                        throw std::runtime_error("Wind Down Was Requested Before the Host Signal");
-                      Duration duration;
-                      duration.set_seconds(3600);
-                      ctx.host().time.sleep(duration);
-                      if (!ctx.wind_down_requested())
-                        throw std::runtime_error("Wind Down Signal Was Not Observed");
-                      ctx.host().time.sleep(duration);
-                      if (!ctx.wind_down_requested())
-                        throw std::runtime_error("Wind Down State Was Lost");
-                      return value("wound down");
-                    }
-                    const auto before = ctx.host().time.get();
-                    Duration duration;
-                    duration.set_seconds(3600);
-                    ctx.host().time.sleep(duration);
-                    const auto after = ctx.host().time.get();
-                    const auto elapsed = static_cast<uint64_t>(after.seconds() - before.seconds());
-                    string bytes(8, '\0');
-                    for (unsigned index = 0; index < 8; ++index)
-                      bytes[index] = static_cast<char>(elapsed >> (8 * index));
-                    return value(bytes);
-                  }).visibility(harmos::VISIBILITY_PUBLIC));
+      if (request.value() == "wind_down") {
+        if (ctx.wind_down_requested())
+          throw std::runtime_error("Wind Down Was Requested Before the Host Signal");
+        Duration duration;
+        duration.set_seconds(3600);
+        ctx.host().time.sleep(duration);
+        if (!ctx.wind_down_requested())
+          throw std::runtime_error("Wind Down Signal Was Not Observed");
+        ctx.host().time.sleep(duration);
+        if (!ctx.wind_down_requested())
+          throw std::runtime_error("Wind Down State Was Lost");
+        return value("wound down");
+      }
+      const auto before = ctx.host().time.get();
+      Duration duration;
+      duration.set_seconds(3600);
+      ctx.host().time.sleep(duration);
+      const auto after = ctx.host().time.get();
+      const auto elapsed = static_cast<uint64_t>(after.seconds() - before.seconds());
+      string bytes(8, '\0');
+      for (unsigned index = 0; index < 8; ++index)
+        bytes[index] = static_cast<char>(elapsed >> (8 * index));
+      return value(bytes);
+    }));
 
     registrar.add(harmos::plugin::Operation<Value, Value>(lifecycle_operation, harmos::VISIBILITY_PROTECTED, [](Context &, Value request) {
       return request;
@@ -229,26 +221,30 @@ std::function<void(harmos::plugin::Registrar &)> harmos::conformance::catalog() 
                                                             ctx.set(request);
                                                             ctx.operation(echo, request).get();
                                                             return ctx.get<Value>();
-                                                          })
-                      .visibility(harmos::VISIBILITY_PUBLIC)
-                      .replay_safe());
+                                                          },
+                                                          {.replay_safe = true}));
     registrar.add(harmos::plugin::Operation<Value, Value>("conformance.cancel_reason", harmos::VISIBILITY_PUBLIC,
                                                           [echo](Context &ctx, Value request) {
                                                             ctx.operation(echo, request).get();
                                                             return value(ctx.cancelled());
-                                                          })
-                      .visibility(harmos::VISIBILITY_PUBLIC));
+                                                          }));
+
+    Duration interval;
+    interval.set_seconds(1);
 
     // Compose a Host-Windowed Observer and a Device-Driven Stream.
-    harmos::plugin::Stream<Value> interval_stream("conformance.interval");
-    harmos::plugin::Observer<Value> observer(interval_stream, [](Context &ctx) {
-      string bytes(8, '\0');
-      for (unsigned index = 0; index < 8; ++index)
-        bytes[index] = static_cast<char>(ctx.sequence >> (8 * index));
-      return value(bytes);
-    });
-    harmos::plugin::Operation<Value, Value> host_watch("conformance.host.watch", harmos::VISIBILITY_PUBLIC);
-    host_watch.watch();
+    const harmos::plugin::Stream<Value> interval_stream{"conformance.interval"};
+    registrar.add(interval_stream);
+    registrar.add(harmos::plugin::Observer<Value>{.stream = interval_stream,
+                                                  .sample =
+                                                      [](Context &ctx) {
+                                                        string bytes(8, '\0');
+                                                        for (unsigned index = 0; index < 8; ++index)
+                                                          bytes[index] = static_cast<char>(ctx.sequence >> (8 * index));
+                                                        return value(bytes);
+                                                      },
+                                                  .interval = interval});
+    harmos::plugin::Operation<Value, Value> host_watch("conformance.host.watch", harmos::VISIBILITY_PUBLIC, {}, {.watch = true});
     harmos::plugin::Operation<Value, Value> watch("conformance.watch", harmos::VISIBILITY_PUBLIC,
                                                   [host_watch](Context &ctx, Value request) {
                                                     auto watching = ctx.watch(host_watch, request, 4096);
@@ -260,25 +256,25 @@ std::function<void(harmos::plugin::Registrar &)> harmos::conformance::catalog() 
                                                     }
                                                     return value(result);
                                                   });
-    registrar.add(watch).add(harmos::plugin::Dependency{host_watch});
+    registrar.add(watch);
+    registrar.add(harmos::plugin::Dependency{host_watch});
     const harmos::plugin::Operation<Value, Value> peer_public("conformance.peer.public", harmos::VISIBILITY_PUBLIC);
     const harmos::plugin::Operation<Value, Value> peer_protected("conformance.peer.protected", harmos::VISIBILITY_PROTECTED);
     const harmos::plugin::Operation<Value, Value> peer_local("conformance.peer.local", harmos::VISIBILITY_PROTECTED);
     const harmos::plugin::Operation<Value, Value> own_protected(lifecycle_operation, harmos::VISIBILITY_PROTECTED);
-    registrar
-        .add(harmos::plugin::Operation<Value, Value>(
-            "conformance.peer_call", harmos::VISIBILITY_PUBLIC,
-            [peer_public, peer_protected, peer_local, own_protected](Context &context, Value request) {
-              if (request.value() == "self")
-                return context.operation(own_protected, request).get();
-              if (request.value() == "public")
-                return context.operation(peer_public, value(context.scope())).get();
-              return context.operation(request.value() == "protected" ? peer_protected : peer_local, request).get();
-            }))
-        .add(harmos::plugin::Dependency{peer_public})
-        .add(harmos::plugin::Dependency{peer_protected})
-        .add(harmos::plugin::Dependency{peer_local})
-        .add(harmos::plugin::Dependency{own_protected});
+    registrar.add(harmos::plugin::Operation<Value, Value>(
+        "conformance.peer_call", harmos::VISIBILITY_PUBLIC,
+        [peer_public, peer_protected, peer_local, own_protected](Context &context, Value request) {
+          if (request.value() == "self")
+            return context.operation(own_protected, request).get();
+          if (request.value() == "public")
+            return context.operation(peer_public, value(context.scope())).get();
+          return context.operation(request.value() == "protected" ? peer_protected : peer_local, request).get();
+        }));
+    registrar.add(harmos::plugin::Dependency{peer_public});
+    registrar.add(harmos::plugin::Dependency{peer_protected});
+    registrar.add(harmos::plugin::Dependency{peer_local});
+    registrar.add(harmos::plugin::Dependency{own_protected});
     registrar.add(
         harmos::plugin::Operation<Value, Value>("conformance.settings_read", harmos::VISIBILITY_PUBLIC, [](Context &context, Value) {
           return value(harmos::plugin::detail::encode(context.host().plugins.settings.list().value()));
@@ -294,27 +290,28 @@ std::function<void(harmos::plugin::Registrar &)> harmos::conformance::catalog() 
       return value(operation.contract().id());
     }));
 
-    Duration interval;
-    interval.set_seconds(1);
-    observer.every(interval);
-    harmos::plugin::Stream<Value> device("conformance.device");
-    device.publish_on([](Context &ctx, harmos::plugin::Publisher<Value> publisher) {
-      publisher.publish(value("device"));
-      ctx.cancelled();
-    });
-    harmos::plugin::Stream<Value> settings("conformance.settings");
-    harmos::plugin::Observer<Value> configured(settings, [](Context &ctx) {
-      string bytes(8, '\0');
-      for (unsigned index = 0; index < 8; ++index)
-        bytes[index] = static_cast<char>(ctx.sequence >> (8 * index));
-      return value(bytes);
-    });
-    configured.every(interval).interval_setting("interval");
+    registrar.add(
+        harmos::plugin::Stream<Value>{.id = "conformance.device", .producer = [](Context &ctx, harmos::plugin::Publisher<Value> publisher) {
+                                        publisher.publish(value("device"));
+                                        ctx.cancelled();
+                                      }});
+    const harmos::plugin::Stream<Value> settings{"conformance.settings"};
+    registrar.add(settings);
+    registrar.add(harmos::plugin::Observer<Value>{.stream = settings,
+                                                  .sample =
+                                                      [](Context &ctx) {
+                                                        string bytes(8, '\0');
+                                                        for (unsigned index = 0; index < 8; ++index)
+                                                          bytes[index] = static_cast<char>(ctx.sequence >> (8 * index));
+                                                        return value(bytes);
+                                                      },
+                                                  .interval = interval,
+                                                  .interval_setting = "interval"});
     Graph section;
     section.mutable_interval()->set_seconds(2);
-    registrar.add(harmos::plugin::Descriptor<harmos::conformance::PayloadOnly>{})
-        .add(harmos::plugin::Descriptor<harmos::conformance::PayloadOnly>{});
-    registrar.add(interval_stream).add(device).add(settings).add(observer).add(configured).add(harmos::plugin::Contribution{section});
+    registrar.add(harmos::plugin::Descriptor<harmos::conformance::PayloadOnly>{});
+    registrar.add(harmos::plugin::Descriptor<harmos::conformance::PayloadOnly>{});
+    registrar.add(harmos::plugin::Contribution{section});
 
     for (const auto *name : {"count", "enabled", "gain", "interval", "label"}) {
       harmos::SettingDeclaration setting;
@@ -335,62 +332,78 @@ std::function<void(harmos::plugin::Registrar &)> harmos::conformance::catalog() 
       registrar.add(std::move(setting));
     }
 
-    harmos::plugin::Stream<Value> children("conformance.window_children");
-    harmos::plugin::Observer<Value> child_observer(children, [echo](Context &context) {
-      auto first = context.operation(echo, value(string(1, '\1')));
-      auto second = context.operation(echo, value(string(1, '\2')));
-      return value(first.get().value() + second.get().value());
-    });
-    registrar.add(children).add(child_observer.every(interval));
+    const harmos::plugin::Stream<Value> children{"conformance.window_children"};
+    registrar.add(children);
+    registrar.add(harmos::plugin::Observer<Value>{.stream = children,
+                                                  .sample =
+                                                      [echo](Context &context) {
+                                                        auto first = context.operation(echo, value(string(1, '\1')));
+                                                        auto second = context.operation(echo, value(string(1, '\2')));
+                                                        return value(first.get().value() + second.get().value());
+                                                      },
+                                                  .interval = interval});
 
-    harmos::plugin::Stream<Value> calls("conformance.window_context");
-    harmos::plugin::Observer<Value> call_observer(calls, [echo](Context &context) {
-      const auto echoed = context.operation(echo, value(context.scope())).get();
-      harmos::plugin::TimeGetResponse time;
-      *time.mutable_now() = context.host().time.get();
-      const auto setting_values = context.host().plugins.settings.list();
-      string bytes;
-      for (const auto &reply :
-           {harmos::plugin::detail::encode(echoed), harmos::plugin::detail::encode(time), harmos::plugin::detail::encode(setting_values)}) {
-        const auto length = static_cast<uint32_t>(reply.size());
-        for (unsigned index = 0; index < 4; ++index)
-          bytes += static_cast<char>(length >> (8 * index));
-        bytes += reply;
-      }
-      return value(bytes);
-    });
-    registrar.add(calls).add(call_observer.every(interval));
+    const harmos::plugin::Stream<Value> calls{"conformance.window_context"};
+    registrar.add(calls);
+    registrar.add(harmos::plugin::Observer<Value>{.stream = calls,
+                                                  .sample =
+                                                      [echo](Context &context) {
+                                                        const auto echoed = context.operation(echo, value(context.scope())).get();
+                                                        harmos::plugin::TimeGetResponse time;
+                                                        *time.mutable_now() = context.host().time.get();
+                                                        const auto setting_values = context.host().plugins.settings.list();
+                                                        string bytes;
+                                                        for (const auto &reply :
+                                                             {harmos::plugin::detail::encode(echoed), harmos::plugin::detail::encode(time),
+                                                              harmos::plugin::detail::encode(setting_values)}) {
+                                                          const auto length = static_cast<uint32_t>(reply.size());
+                                                          for (unsigned index = 0; index < 4; ++index)
+                                                            bytes += static_cast<char>(length >> (8 * index));
+                                                          bytes += reply;
+                                                        }
+                                                        return value(bytes);
+                                                      },
+                                                  .interval = interval});
 
-    harmos::plugin::Stream<Value> failures("conformance.window_failure");
-    harmos::plugin::Observer<Value> failure_observer(failures, [fail](Context &context) {
-      try {
-        context.operation(fail, Value{}).get();
-      } catch (const harmos::OperationError &failure) {
-        return value(harmos::plugin::detail::encode(failure.value));
-      }
-      throw runtime_error("Sample Failure: Expected Child Failure");
-    });
-    registrar.add(failures).add(failure_observer.every(interval));
+    const harmos::plugin::Stream<Value> failures{"conformance.window_failure"};
+    registrar.add(failures);
+    registrar.add(harmos::plugin::Observer<Value>{.stream = failures,
+                                                  .sample =
+                                                      [fail](Context &context) {
+                                                        try {
+                                                          context.operation(fail, Value{}).get();
+                                                        } catch (const harmos::OperationError &failure) {
+                                                          return value(harmos::plugin::detail::encode(failure.value));
+                                                        }
+                                                        throw runtime_error("Sample Failure: Expected Child Failure");
+                                                      },
+                                                  .interval = interval});
 
-    harmos::plugin::Stream<Value> watches("conformance.window_watch");
-    harmos::plugin::Observer<Value> watch_observer(watches, [host_watch](Context &context) {
-      auto watching = context.watch(host_watch, value(context.scope()), 4096);
-      string result;
-      while (auto item = watching.next())
-        result += item->value();
-      return value(result);
-    });
-    registrar.add(watches).add(watch_observer.every(interval));
+    const harmos::plugin::Stream<Value> watches{"conformance.window_watch"};
+    registrar.add(watches);
+    registrar.add(harmos::plugin::Observer<Value>{.stream = watches,
+                                                  .sample =
+                                                      [host_watch](Context &context) {
+                                                        auto watching = context.watch(host_watch, value(context.scope()), 4096);
+                                                        string result;
+                                                        while (auto item = watching.next())
+                                                          result += item->value();
+                                                        return value(result);
+                                                      },
+                                                  .interval = interval});
 
-    harmos::plugin::Stream<Value> cancellations("conformance.window_cancel");
-    harmos::plugin::Observer<Value> cancel_observer(cancellations, [pending, echo](Context &context) {
-      auto child = context.operation(pending, Value{});
-      context.operation(echo, value("release")).get();
-      child.cancel();
-      context.operation(pending, Value{});
-      return value("cancelled");
-    });
-    registrar.add(cancellations).add(cancel_observer.every(interval));
+    const harmos::plugin::Stream<Value> cancellations{"conformance.window_cancel"};
+    registrar.add(cancellations);
+    registrar.add(harmos::plugin::Observer<Value>{.stream = cancellations,
+                                                  .sample =
+                                                      [pending, echo](Context &context) {
+                                                        auto child = context.operation(pending, Value{});
+                                                        context.operation(echo, value("release")).get();
+                                                        child.cancel();
+                                                        context.operation(pending, Value{});
+                                                        return value("cancelled");
+                                                      },
+                                                  .interval = interval});
 
     const harmos::plugin::Operation<InvocationsCreateRequest, InvocationsCreateResponse> create("application.host.v1.Invocations/Create",
                                                                                                 harmos::VISIBILITY_PUBLIC);
@@ -409,50 +422,53 @@ std::function<void(harmos::plugin::Registrar &)> harmos::conformance::catalog() 
       }
       throw runtime_error("Create Invocation: Client-Only Operation Was Admitted");
     };
-    registrar.add(harmos::plugin::Operation<Value, Value>("conformance.caller_refusal", harmos::VISIBILITY_PUBLIC, refuse))
-        .add(harmos::plugin::Dependency{create});
-    for (const auto &name : {"first", "second", "parallel", "other", "open"}) {
-      harmos::plugin::Operation<Value, Value> operation(string("conformance.lane.") + name, harmos::VISIBILITY_PUBLIC,
-                                                        [pending](Context &ctx, Value request) {
-                                                          return ctx.operation(pending, request).get();
-                                                        });
-      if (string(name) == "first" || string(name) == "second") {
-        operation.lane(instrument);
-      } else if (string(name) == "parallel") {
-        operation.lane(parallel);
-      } else if (string(name) == "other") {
-        operation.lane(other);
-      }
-      registrar.add(operation);
-    }
-    harmos::plugin::Stream<Value> refusals("conformance.window_caller_refusal");
-    harmos::plugin::Observer<Value> refusal_observer(refusals, [refuse](Context &context) {
-      return refuse(context, Value{});
-    });
-    registrar.add(refusals).add(refusal_observer.every(interval));
+    registrar.add(harmos::plugin::Operation<Value, Value>("conformance.caller_refusal", harmos::VISIBILITY_PUBLIC, refuse));
+    registrar.add(harmos::plugin::Dependency{create});
+    const std::pair<const char *, optional<harmos::plugin::Lane>> lanes[] = {
+        {"first", instrument}, {"second", instrument}, {"parallel", parallel}, {"other", other}, {"open", std::nullopt}};
+    for (const auto &[name, lane] : lanes)
+      registrar.add(harmos::plugin::Operation<Value, Value>(string("conformance.lane.") + name, harmos::VISIBILITY_PUBLIC,
+                                                            [pending](Context &ctx, Value request) {
+                                                              return ctx.operation(pending, request).get();
+                                                            },
+                                                            {.lane = lane}));
+    const harmos::plugin::Stream<Value> refusals{"conformance.window_caller_refusal"};
+    registrar.add(refusals);
+    registrar.add(harmos::plugin::Observer<Value>{.stream = refusals,
+                                                  .sample =
+                                                      [refuse](Context &context) {
+                                                        return refuse(context, Value{});
+                                                      },
+                                                  .interval = interval});
 
     // Answer a Whole Window at Once: Each Value Holds Its Sample's Sequence.
-    harmos::plugin::Stream<Value> window("conformance.window");
-    auto columns = harmos::plugin::Observer<Value>::window<Values>(window, [](Context &, const harmos::plugin::Window &grant) {
-      Values result;
-      for (uint64_t index = 0; index < grant.count; ++index) {
-        const auto sequence = grant.sequence + index;
-        string bytes(8, '\0');
-        for (unsigned position = 0; position < 8; ++position)
-          bytes[position] = static_cast<char>(sequence >> (8 * position));
-        result.add_value(std::move(bytes));
-      }
-      return result;
-    });
-    registrar.add(window).add(columns.every(interval));
+    const harmos::plugin::Stream<Value> window{"conformance.window"};
+    registrar.add(window);
+    registrar.add(
+        harmos::plugin::Observer<Value>{.stream = window,
+                                        .window = harmos::plugin::columns<Values>([](Context &, const harmos::plugin::Window &grant) {
+                                          Values result;
+                                          for (uint64_t index = 0; index < grant.count; ++index) {
+                                            const auto sequence = grant.sequence + index;
+                                            string bytes(8, '\0');
+                                            for (unsigned position = 0; position < 8; ++position)
+                                              bytes[position] = static_cast<char>(sequence >> (8 * position));
+                                            result.add_value(std::move(bytes));
+                                          }
+                                          return result;
+                                        }),
+                                        .interval = interval});
 
     // Each Sample Holds as Many Bytes as Its Sequence, So a Grant Can Exceed the Message Size.
-    harmos::plugin::Stream<Value> oversized("conformance.oversized");
-    harmos::plugin::Observer<Value> oversized_observer(oversized, [](Context &ctx) {
-      Value result;
-      result.set_value(string(static_cast<size_t>(ctx.sequence), static_cast<char>(0)));
-      return result;
-    });
-    registrar.add(oversized).add(oversized_observer.every(interval));
+    const harmos::plugin::Stream<Value> oversized{"conformance.oversized"};
+    registrar.add(oversized);
+    registrar.add(harmos::plugin::Observer<Value>{.stream = oversized,
+                                                  .sample =
+                                                      [](Context &ctx) {
+                                                        Value result;
+                                                        result.set_value(string(static_cast<size_t>(ctx.sequence), static_cast<char>(0)));
+                                                        return result;
+                                                      },
+                                                  .interval = interval});
   };
 }

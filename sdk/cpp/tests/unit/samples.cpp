@@ -65,8 +65,7 @@ using harmos::plugin::v1::Instance;
 using harmos::plugin::v1::InstanceSamplesRequest;
 using harmos::plugin::v1::InstanceSamplesResponse;
 const harmos::plugin::Operation<Value, Value> echo("example.host.v1.Echo/Call", harmos::VISIBILITY_PUBLIC);
-const harmos::plugin::Operation<Value, Value> watching =
-    harmos::plugin::Operation<Value, Value>("example.host.v1.Events/Watch", harmos::VISIBILITY_PUBLIC).watch();
+const harmos::plugin::Operation<Value, Value> watching("example.host.v1.Events/Watch", harmos::VISIBILITY_PUBLIC, {}, {.watch = true});
 
 /* === Classes === */
 
@@ -131,22 +130,15 @@ public:
 private:
   void start(harmos::plugin::detail::StreamDefinition stream) {
     streams.push_back(std::move(stream));
-    const auto declarations = harmos::plugin::Plugin("example", "1.0.0")
-                                  .add([&](harmos::plugin::Registrar &ctx) {
-                                    ctx.add(harmos::plugin::Dependency{echo});
-                                  })
-                                  .add([&](harmos::plugin::Registrar &ctx) {
-                                    ctx.add(harmos::plugin::Dependency{watching});
-                                  })
-                                  .add([&](harmos::plugin::Registrar &ctx) {
-                                    ctx.add(harmos::plugin::HostOperation::TimeGet);
-                                  })
-                                  .add([&](harmos::plugin::Registrar &ctx) {
-                                    ctx.add(harmos::plugin::HostOperation::PluginsSettingsList);
-                                    ctx.add(harmos::plugin::HostOperation::PluginsStateGet);
-                                    ctx.add(harmos::plugin::HostOperation::PluginsStatePut);
-                                  })
-                                  .declarations();
+    const harmos::plugin::Plugin plugin("example", "1.0.0", [](harmos::plugin::Registrar &ctx) {
+      ctx.add(harmos::plugin::Dependency{echo});
+      ctx.add(harmos::plugin::Dependency{watching});
+      ctx.add(harmos::plugin::HostOperation::TimeGet);
+      ctx.add(harmos::plugin::HostOperation::PluginsSettingsList);
+      ctx.add(harmos::plugin::HostOperation::PluginsStateGet);
+      ctx.add(harmos::plugin::HostOperation::PluginsStatePut);
+    });
+    const auto declarations = plugin.declarations();
     for (const auto &requirement : declarations.requires_())
       requirements[requirement.id()] = requirement.fingerprint();
     ServerBuilder builder;
@@ -436,12 +428,11 @@ namespace {
 // Serves What One Catalog Declares.
 class Served {
 public:
-  harmos::plugin::Plugin plugin{"example", "1.0.0"};
+  harmos::plugin::Plugin plugin;
   std::optional<harmos::plugin::Listener> listener;
   shared_ptr<Channel> channel;
 
-  explicit Served(const std::function<void(harmos::plugin::Registrar &)> &catalog) {
-    plugin.add(catalog);
+  explicit Served(const std::function<void(harmos::plugin::Registrar &)> &catalog) : plugin("example", "1.0.0", catalog) {
     listener.emplace(plugin.start("127.0.0.1:0"));
     channel = CreateChannel(listener->address(), InsecureChannelCredentials());
   }
@@ -491,16 +482,15 @@ TEST_CASE("An Observer May Learn Its Row Type at Run Time") {
 
 TEST_CASE("A Run-Time Row Type Is Checked Like a Compiled One") {
   harmos::plugin::DynamicObserver observer{.id = "example.rows", .row = Value::descriptor(), .interval = second()};
-  harmos::plugin::Plugin plugin("example", "1.0.0");
   const auto add = [&](harmos::plugin::Registrar &ctx) {
     ctx.add(observer);
   };
-  REQUIRE_THROWS_AS(plugin.add(add), std::invalid_argument);
+  REQUIRE_THROWS_AS(harmos::plugin::Plugin("example", "1.0.0", add), std::invalid_argument);
   observer.window = [](Context &, const harmos::plugin::Window &) {
     return std::make_unique<Value>();
   };
   observer.row = Values::descriptor();
-  REQUIRE_THROWS_AS(plugin.add(add), std::invalid_argument);
+  REQUIRE_THROWS_AS(harmos::plugin::Plugin("example", "1.0.0", add), std::invalid_argument);
   observer.row = Value::descriptor();
   Served served(add);
   Samples samples(served.channel);

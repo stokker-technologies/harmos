@@ -91,14 +91,13 @@ TEST_CASE("An Owned Listener Ends Accepted Calls and Restarts") {
     stopped_when_ended = stopped.load();
     return request;
   });
-  Plugin plugin("example", "1.0.0");
-  plugin
-      .add([&](Registrar &catalog) {
-        catalog.add(echo);
-      })
-      .on_stop([&] {
-        ++stopped;
-      });
+  Plugin plugin("example", "1.0.0",
+                [&](Registrar &catalog) {
+                  catalog.add(echo);
+                },
+                {.on_stop = {[&] {
+                   ++stopped;
+                 }}});
 
   // Bind Port Zero and Invoke Through the Reported Concrete Address.
   auto listener = plugin.start("127.0.0.1:0");
@@ -154,10 +153,9 @@ TEST_CASE("An Owned Listener Ends Accepted Calls and Restarts") {
 
 TEST_CASE("Remote Stop and Listener Close Run Cleanup Once") {
   atomic<int> stopped = 0;
-  Plugin plugin("remote", "1.0.0");
-  plugin.on_stop([&] {
-    ++stopped;
-  });
+  Plugin plugin("remote", "1.0.0", {}, {.on_stop = {[&] {
+                                          ++stopped;
+                                        }}});
   auto listener = plugin.start("127.0.0.1:0");
   auto stub = Instance::NewStub(CreateChannel(listener.address(), InsecureChannelCredentials()));
   InstanceStopRequest request;
@@ -178,10 +176,9 @@ TEST_CASE("Remote Stop and Listener Close Run Cleanup Once") {
 
 TEST_CASE("Listener Destruction and Moves Own Shutdown") {
   atomic<int> stopped = 0;
-  Plugin plugin("example", "1.0.0");
-  plugin.on_stop([&] {
-    ++stopped;
-  });
+  Plugin plugin("example", "1.0.0", {}, {.on_stop = {[&] {
+                                           ++stopped;
+                                         }}});
   string address;
   {
     auto listener = plugin.start("127.0.0.1:0");
@@ -200,11 +197,10 @@ TEST_CASE("Listener Destruction and Moves Own Shutdown") {
 
 TEST_CASE("Cleanup Failure Still Releases the Listener") {
   atomic<int> stopped = 0;
-  Plugin plugin("failure", "1.0.0");
-  plugin.on_stop([&] {
-    ++stopped;
-    throw runtime_error("Stop Plugin: Release the Device");
-  });
+  Plugin plugin("failure", "1.0.0", {}, {.on_stop = {[&] {
+                                           ++stopped;
+                                           throw runtime_error("Stop Plugin: Release the Device");
+                                         }}});
   auto listener = plugin.start("127.0.0.1:0");
   const auto address = listener.address();
   REQUIRE_THROWS_AS(listener.close(), runtime_error);
