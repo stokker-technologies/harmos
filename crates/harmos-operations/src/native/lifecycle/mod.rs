@@ -60,13 +60,9 @@ const WATCH_POLICY: harmos_operations::OperationPolicy = harmos_operations::Oper
 /* === Implementations === */
 
 pub fn lifecycle_catalog() -> crate::execution::operations::Catalog {
-    lifecycle_catalog_batch().named("harmos.lifecycle")
-}
-
-pub fn lifecycle_catalog_batch() -> crate::execution::__private::Catalog {
     use crate::execution::operations::OperationFactory;
-    crate::execution::__private::Catalog {
-        name: "",
+    crate::execution::operations::Catalog {
+        name: "harmos.lifecycle",
         operations: vec![
             OperationFactory::protobuf::<Create>()
                 .and_then(crate::execution::operations::OperationFactory::with_native::<crate::host::declarations::lifecycle::Create>)

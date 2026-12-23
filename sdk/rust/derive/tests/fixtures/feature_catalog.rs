@@ -19,9 +19,9 @@ const SPEC: harmos::operations::OperationSpec<Read> = harmos::operations::Operat
 async fn read(_: Read, _: harmos::operations::FunctionContext<Read>) -> Result<harmos::Response<()>, std::convert::Infallible> { Ok(().into()) }
 fn main() {
  let first = harmos::operations::Operation::function(SPEC, &[], read, |_| harmos::operations::FailureKind::Permanent).unwrap();
- let batch = harmos::__private::Catalog::new().entry(first);
+ let mut batch = harmos::operations::Catalog { operations: vec![first], ..Default::default() };
  #[cfg(feature = "optional_operation")]
- let batch = batch.entry(harmos::operations::Operation::function(optional::SPEC, &[], read, |_| harmos::operations::FailureKind::Permanent).unwrap());
+ batch.operations.push(harmos::operations::Operation::function(optional::SPEC, &[], read, |_| harmos::operations::FailureKind::Permanent).unwrap());
  let expected = if cfg!(feature = "optional_operation") { 2 } else { 1 };
  assert_eq!(batch.operations.len(), expected);
  assert_eq!(batch.operations[0].definition.id.as_str(), "fixture.always");

@@ -115,7 +115,6 @@ pub mod __private {
     };
     pub use harmos_domain::config::SchemaSettings;
     pub use harmos_operations::__private::CarrierContext;
-    pub use harmos_operations::execution::__private::Catalog;
 
     pub use harmos_operations::__private::Answer;
 
@@ -156,7 +155,7 @@ pub mod catalog {
     /* === Re-Exports === */
 
     pub use harmos_operations::catalog::{
-        InertCatalog, ListenerEntry, Member, Node, OperationEntry, RequirementEntry, Visitor, WireEntry, count, try_for_each,
+        InertCatalog, ListenerEntry, Member, Node, RequirementEntry, Visitor, WireEntry, count, try_for_each,
     };
     pub use harmos_operations::{builtins_catalog, host_catalog, lifecycle_catalog, storage_catalog, streams_catalog};
 

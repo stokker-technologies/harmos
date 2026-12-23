@@ -27,15 +27,15 @@ pub use crate::context::{Context, StateHandle, Subscription, SubscriptionItem, S
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::native::Listener;
 
-pub use crate::operation::Operation;
-pub use crate::stream::{Collection, CollectionOutput, Observer, Publisher, Stream, Window};
+pub use crate::error::FailureMapper;
+pub use crate::operation::{Operation, OperationHandler};
+pub use crate::stream::{Collection, CollectionOutput, CollectionStream, Hook, Observer, Producer, Publisher, Sampler, Stream, Window};
 
 /* === Imports === */
 
 // Standard Library Imports
 use std::{
     collections::{HashMap, HashSet},
-    error,
     sync::Arc,
 };
 
@@ -60,6 +60,9 @@ use harmos_protocol::schema;
 
 /* === Type Aliases === */
 
+/// Releases a Plugin's Process Resources.
+pub type Cleanup = Box<dyn Fn() -> Result<()> + Send + Sync>;
+
 /* === Structs === */
 
 /// A Plugin Lane Declaration; the Host Owns Admission.
@@ -68,22 +71,32 @@ pub struct Lane {
     pub(crate) declaration: LaneDeclaration,
 }
 
+/// A Plugin's Identity, Declarations and Process Behavior; Compose It With `..Plugin::new(id, version, register)?`.
 pub struct Plugin {
-    pub(crate) id: String,
-    pub(crate) version: String,
+    pub id: String,
+    pub version: String,
+    pub catalog: Catalog,
+    pub lanes: Vec<Lane>,
+    pub transfer: StorageTransferSettings,
+    /// Stop Hooks Complete in Order Before the RPC Replies.
+    pub on_stop: Vec<Cleanup>,
+    /// Maps an Unstructured Handler Error Before the Permanent Fallback.
+    pub failure_mapper: Option<FailureMapper>,
+    /// A Remote Process Remains Available After Stop.
+    pub remote: bool,
+}
+
+/// The Declarations a Plugin's Registration Accumulated.
+#[derive(Default)]
+pub struct Catalog {
     pub(crate) operations: Vec<Operation>,
     /// The Built-In File Service, Declared After the Author's Operations.
     pub(crate) files: Vec<Operation>,
-    lanes: Vec<Lane>,
     pub(crate) streams: Vec<StreamDefinition>,
     pub(crate) observers: Vec<Observer>,
     pub(crate) requirements: Vec<Required>,
     sections: Vec<(Section, FileDescriptorSet)>,
     messages: Vec<(String, FileDescriptorSet)>,
-    pub(crate) cleanup: Vec<Box<dyn Fn() -> Result<()> + Send + Sync>>,
-    pub(crate) remote: bool,
-    pub(crate) transfer: StorageTransferSettings,
-    pub(crate) failure_mapper: Option<crate::error::FailureMapper>,
 }
 
 pub(crate) struct Required {
@@ -134,61 +147,22 @@ impl Lane {
 }
 
 impl Plugin {
-    pub fn new(id: impl Into<String>, version: impl Into<String>) -> Self {
+    pub fn new(id: impl Into<String>, version: impl Into<String>, register: impl FnOnce(&mut Registrar<'_>) -> Result<()>) -> Result<Self> {
         let id = id.into();
+        let mut catalog = Catalog::default();
+        register(&mut Registrar { catalog: &mut catalog })?;
         #[cfg(not(target_arch = "wasm32"))]
-        let files = files::operations(&id);
-        #[cfg(target_arch = "wasm32")]
-        let files = Vec::new();
-        Self {
+        catalog.files.extend(files::operations(&id));
+        Ok(Self {
             id,
             version: version.into(),
-            operations: Vec::new(),
-            files,
+            catalog,
             lanes: Vec::new(),
-            streams: Vec::new(),
-            observers: Vec::new(),
-            requirements: Vec::new(),
-            sections: Vec::new(),
-            messages: Vec::new(),
-            cleanup: Vec::new(),
-            remote: false,
             transfer: Default::default(),
+            on_stop: Vec::new(),
             failure_mapper: None,
-        }
-    }
-
-    /// Map an Unstructured Handler Error Before the Permanent Fallback.
-    pub fn failure_mapper(mut self, mapper: impl Fn(&(dyn error::Error + 'static)) -> Option<Error> + Send + Sync + 'static) -> Self {
-        self.failure_mapper = Some(Arc::new(mapper));
-        self
-    }
-
-    pub fn transfer(mut self, settings: StorageTransferSettings) -> Self {
-        self.transfer = settings;
-        self
-    }
-
-    pub fn register(mut self, register: impl FnOnce(&mut Registrar<'_>) -> Result<()>) -> Result<Self> {
-        register(&mut Registrar { plugin: &mut self })?;
-        Ok(self)
-    }
-
-    pub fn lane(mut self, lane: Lane) -> Self {
-        self.lanes.push(lane);
-        self
-    }
-
-    /// Stop hooks complete in registration order before the RPC replies.
-    pub fn on_stop(mut self, cleanup: impl Fn() -> Result<()> + Send + Sync + 'static) -> Self {
-        self.cleanup.push(Box::new(cleanup));
-        self
-    }
-
-    /// Remote processes remain available after Stop.
-    pub fn remote(mut self) -> Self {
-        self.remote = true;
-        self
+            remote: false,
+        })
     }
 
     pub fn declarations(&self) -> Result<Declarations> {
@@ -202,56 +176,44 @@ impl Plugin {
             lanes: self.lanes.iter().map(|lane| lane.declaration.clone()).collect(),
             ..Default::default()
         };
-        for operation in &self.operations {
-            if operation.lane.is_some()
-                && (operation.contract.id == format!("{}.initialize", self.id) || operation.contract.id == format!("{}.finalize", self.id))
-            {
-                return Err(Error::Invalid(format!(
-                    "Declare Operation {} Lane `{}`: Remove the Lifecycle Lane Assignment",
-                    operation.contract.id, operation.contract.lane
-                )));
+        for operation in &self.catalog.operations {
+            let Some(lane) = &operation.lane else {
+                continue;
+            };
+            let (id, name) = (&operation.id, lane.name());
+            if *id == format!("{}.initialize", self.id) || *id == format!("{}.finalize", self.id) {
+                return Err(Error::Invalid(format!("Declare Operation {id} Lane `{name}`: Remove the Lifecycle Lane Assignment")));
             }
-            if let Some(lane) = &operation.lane
-                && !self.lanes.iter().any(|declared| declared.declaration == lane.declaration)
-            {
-                return Err(Error::Invalid(format!(
-                    "Declare Operation {} Lane `{}`: Declare This Lane in the Plugin",
-                    operation.contract.id, operation.contract.lane
-                )));
+            if !self.lanes.iter().any(|declared| declared.declaration == lane.declaration) {
+                return Err(Error::Invalid(format!("Declare Operation {id} Lane `{name}`: Declare This Lane in the Plugin")));
             }
         }
         if let Some(reserved) =
-            self.operations.iter().find(|operation| self.files.iter().any(|file| file.contract.id == operation.contract.id))
+            self.catalog.operations.iter().find(|operation| self.catalog.files.iter().any(|file| file.id == operation.id))
         {
-            return Err(Error::Invalid(format!(
-                "Register {}: The Built-In File Service Reserves This Name; Choose Another",
-                reserved.contract.id
-            )));
+            return Err(Error::Invalid(format!("Register {}: The Built-In File Service Reserves This Name; Choose Another", reserved.id)));
         }
         let mut types = FileDescriptorSet::default();
-        for (_, definitions) in &self.messages {
+        for (_, definitions) in &self.catalog.messages {
             merge_types(&mut types, definitions.clone())?;
         }
         let mut ids = HashSet::new();
-        for operation in self.operations.iter().chain(&self.files) {
-            if operation.contract.id.is_empty() || !ids.insert(&operation.contract.id) {
-                return Err(Error::Invalid(format!("Duplicate or Empty Operation: {}", operation.contract.id)));
+        for operation in self.catalog.operations.iter().chain(&self.catalog.files) {
+            if operation.id.is_empty() || !ids.insert(&operation.id) {
+                return Err(Error::Invalid(format!("Duplicate or Empty Operation: {}", operation.id)));
             }
-            if operation.contract.visibility != Visibility::Private as i32
-                && operation.contract.visibility != Visibility::Protected as i32
-                && operation.contract.visibility != Visibility::Public as i32
-            {
-                return Err(Error::Invalid(format!("Invalid Visibility: {}", operation.contract.id)));
+            if operation.visibility == Visibility::Unspecified {
+                return Err(Error::Invalid(format!("Invalid Visibility: {}", operation.id)));
             }
-            let mut contract = operation.contract.clone();
-            contract.fingerprint = schema::fingerprint(&contract.id, &operation.types, &contract.request, &contract.response)
+            let mut contract = operation.contract();
+            contract.fingerprint = schema::fingerprint(&contract.id, &operation.handler.types, &contract.request, &contract.response)
                 .map_err(|error| Error::Invalid(error.to_string()))?;
             schema::plugin_operation_identity(&contract.id).map_err(|error| Error::Invalid(error.to_string()))?;
             declarations.operations.push(contract);
-            merge_types(&mut types, operation.types.clone())?;
+            merge_types(&mut types, operation.handler.types.clone())?;
         }
         let mut requires = HashSet::new();
-        for requirement in &self.requirements {
+        for requirement in &self.catalog.requirements {
             schema::operation_identity(&requirement.id).map_err(|error| Error::Invalid(error.to_string()))?;
             if !requires.insert(&requirement.id) {
                 return Err(Error::Invalid(format!("Duplicate Requirement: {}", requirement.id)));
@@ -271,19 +233,16 @@ impl Plugin {
             merge_types(&mut types, requirement.types.clone())?;
         }
         let mut streams = HashSet::new();
-        for stream in &self.streams {
+        for stream in &self.catalog.streams {
             if stream.declaration.id.is_empty() || !streams.insert(&stream.declaration.id) {
                 return Err(Error::Invalid(format!("Duplicate or Empty Stream: {}", stream.declaration.id)));
             }
             let mut declaration = stream.declaration.clone();
-            let observers = self
-                .observers
-                .iter()
-                .filter(|observer| {
-                    observer.stream == declaration.id
-                        || observer.members.lock().expect("collection members lock is healthy").contains_key(&declaration.id)
-                })
-                .collect::<Vec<_>>();
+            let samples = |observer: &&Observer| {
+                let sampler = &observer.sampler;
+                sampler.stream == declaration.id || sampler.members.get().is_some_and(|members| members.contains_key(&declaration.id))
+            };
+            let observers = self.catalog.observers.iter().filter(samples).collect::<Vec<_>>();
             if observers.len() > 1 || (!observers.is_empty() && stream.producer.is_some()) {
                 return Err(Error::Invalid(format!("Multiple Stream Producers: {}", declaration.id)));
             }
@@ -294,7 +253,7 @@ impl Plugin {
                 if invalid_default || missing_interval {
                     return Err(Error::Invalid(format!("Positive Observer Interval Required: {}", declaration.id)));
                 }
-                if let Some(Err(error)) = &observer.columns {
+                if let Some(Err(error)) = &observer.sampler.columns {
                     return Err(Error::Invalid(format!("{error} (stream {})", declaration.id)));
                 }
                 declaration.interval = observer.interval;
@@ -304,13 +263,13 @@ impl Plugin {
             declarations.streams.push(declaration);
             merge_types(&mut types, stream.types.clone())?;
         }
-        for observer in &self.observers {
-            if !streams.contains(&observer.stream) {
-                return Err(Error::Invalid(format!("Undeclared Observer Stream: {}", observer.stream)));
+        for observer in &self.catalog.observers {
+            if !streams.contains(&observer.sampler.stream) {
+                return Err(Error::Invalid(format!("Undeclared Observer Stream: {}", observer.sampler.stream)));
             }
         }
         let mut sections = HashSet::new();
-        for (section, definitions) in &self.sections {
+        for (section, definitions) in &self.catalog.sections {
             if !sections.insert(&section.r#type) {
                 return Err(Error::Invalid(format!("Duplicate Section: {}", section.r#type)));
             }
@@ -335,7 +294,7 @@ impl Plugin {
             .flat_map(|operation| [&operation.request, &operation.response])
             .chain(declarations.streams.iter().map(|stream| &stream.row))
             .chain(declarations.sections.iter().map(|section| &section.r#type))
-            .chain(self.messages.iter().map(|(name, _)| name));
+            .chain(self.catalog.messages.iter().map(|(name, _)| name));
         for name in names {
             if pool.get_message_by_name(name).is_none() {
                 return Err(Error::Invalid(format!("Missing Protobuf Message: {name}")));
@@ -383,14 +342,15 @@ mod tests {
 
     #[test]
     fn declarations_describes_values_without_running_handlers_or_cleanup() {
-        let plugin = Plugin::new("declarations", "1.0.0")
-            .register(|ctx| {
-                ctx.register(Operation::new("declarations.read", not_called).visibility(Visibility::Protected))?;
+        let plugin = Plugin {
+            on_stop: vec![Box::new(|| panic!("Declarations Inspection Entered Cleanup"))],
+            ..Plugin::new("declarations", "1.0.0", |ctx| {
+                ctx.register(Operation::new("declarations.read", Visibility::Protected, not_called))?;
                 ctx.register(crate::plugin::Contribution(Settings { interval_ms: 250 }))?;
                 Ok(())
             })
             .expect("Register Plugin Declarations")
-            .on_stop(|| panic!("Declarations Inspection Entered Cleanup"));
+        };
         let declarations = plugin.declarations().unwrap();
         let operations = declarations.operations.iter().map(|operation| operation.id.as_str()).collect::<Vec<_>>();
         assert_eq!(operations, ["declarations.read", "declarations.files.list", "declarations.files.read"]);
@@ -432,16 +392,15 @@ mod tests {
                 },
             ],
         };
-        let reported = Plugin::new("settings", "1.0.0")
-            .register(|ctx| {
-                for declaration in declarations.clone().values {
-                    ctx.register(SettingsDeclarations { values: vec![declaration] })?;
-                }
-                Ok(())
-            })
-            .expect("Register Plugin Declarations")
-            .declarations()
-            .unwrap();
+        let reported = Plugin::new("settings", "1.0.0", |ctx| {
+            for declaration in declarations.clone().values {
+                ctx.register(SettingsDeclarations { values: vec![declaration] })?;
+            }
+            Ok(())
+        })
+        .expect("Register Plugin Declarations")
+        .declarations()
+        .unwrap();
         let decoded = <SettingsDeclarations as prost::Message>::decode(reported.sections[0].payload.as_slice()).unwrap();
         assert_eq!(decoded, declarations);
     }
@@ -451,12 +410,16 @@ mod tests {
         let instrument = Lane::serial("instrument");
         let parallel = Lane::concurrent("parallel", 2);
         let open = Lane::unbounded("open");
-        let plugin = Plugin::new("example", "1.0.0")
-            .lane(instrument.clone())
-            .lane(parallel)
-            .lane(open)
-            .register(|ctx| ctx.register(Operation::new("example.measure", empty).visibility(Visibility::Public).lane(&instrument)))
-            .unwrap();
+        let plugin = Plugin {
+            lanes: vec![instrument.clone(), parallel, open],
+            ..Plugin::new("example", "1.0.0", |ctx| {
+                ctx.register(Operation {
+                    lane: Some(instrument.clone()),
+                    ..Operation::new("example.measure", Visibility::Public, empty)
+                })
+            })
+            .unwrap()
+        };
         let declarations = plugin.declarations().unwrap();
         let encoded = declarations.lanes.iter().map(prost::Message::encode_to_vec).collect::<Vec<_>>();
         assert_eq!(
@@ -464,31 +427,45 @@ mod tests {
             vec![b"\x0a\x0ainstrument\x10\x01".to_vec(), b"\x0a\x08parallel\x18\x02".to_vec(), b"\x0a\x04open\x20\x01".to_vec()]
         );
         assert_eq!(declarations.operations[0].lane, "instrument");
-        assert!(Plugin::new("example", "1.0.0").lane(instrument.clone()).lane(instrument.clone()).declarations().is_err());
-        for lane in [Lane::serial(""), Lane::serial("Open"), Lane::serial("harmos.resident"), Lane::concurrent("instrument", 0)] {
-            assert!(Plugin::new("example", "1.0.0").lane(lane).declarations().is_err());
-        }
         assert!(
-            Plugin::new("example", "1.0.0")
-                .register(|ctx| ctx.register(Operation::new("example.measure", empty).visibility(Visibility::Public).lane(&instrument)))
-                .unwrap()
+            Plugin {
+                lanes: vec![instrument.clone(), instrument.clone()],
+                ..Plugin::new("example", "1.0.0", |_| Ok(())).unwrap()
+            }
+            .declarations()
+            .is_err()
+        );
+        for lane in [Lane::serial(""), Lane::serial("Open"), Lane::serial("harmos.resident"), Lane::concurrent("instrument", 0)] {
+            assert!(
+                Plugin {
+                    lanes: vec![lane],
+                    ..Plugin::new("example", "1.0.0", |_| Ok(())).unwrap()
+                }
                 .declarations()
                 .is_err()
+            );
+        }
+        assert!(
+            Plugin::new("example", "1.0.0", |ctx| ctx.register(Operation {
+                lane: Some(instrument.clone()),
+                ..Operation::new("example.measure", Visibility::Public, empty)
+            }))
+            .unwrap()
+            .declarations()
+            .is_err()
         );
     }
 
     #[test]
     fn duplicate_operations_are_rejected_at_declarations_construction() {
-        let plugin = Plugin::new("test", "1.0.0")
-            .register(|ctx| {
-                ctx.register(Operation::new("test.duplicate", empty).visibility(Visibility::Protected))?;
-                ctx.register(Operation::new("test.duplicate", empty).visibility(Visibility::Protected))?;
-                Ok(())
-            })
-            .expect("Register Plugin Declarations");
+        let plugin = Plugin::new("test", "1.0.0", |ctx| {
+            ctx.register(Operation::new("test.duplicate", Visibility::Protected, empty))?;
+            ctx.register(Operation::new("test.duplicate", Visibility::Protected, empty))?;
+            Ok(())
+        })
+        .expect("Register Plugin Declarations");
         assert!(plugin.declarations().is_err());
-        let reserved = Plugin::new("test", "1.0.0")
-            .register(|ctx| ctx.register(Operation::new("test.files.read", empty).visibility(Visibility::Protected)))
+        let reserved = Plugin::new("test", "1.0.0", |ctx| ctx.register(Operation::new("test.files.read", Visibility::Protected, empty)))
             .expect("Register Plugin Declarations");
         assert!(reserved.declarations().unwrap_err().to_string().contains("Built-In File Service"));
     }
@@ -496,30 +473,37 @@ mod tests {
     #[test]
     fn observer_must_own_one_declared_stream() {
         let stream = Stream::<()>::new("test.samples");
-        let observer = Observer::new(&stream, observe).every(Duration { seconds: 1, nanos: 0 });
+        let observer = Observer {
+            interval: Some(Duration { seconds: 1, nanos: 0 }),
+            ..Observer::new(&stream, observe)
+        };
         assert!(
-            Plugin::new("test", "1.0.0")
-                .register(|ctx| {
-                    ctx.register(observer)?;
-                    Ok(())
-                })
-                .expect("Register Plugin Declarations")
-                .declarations()
-                .is_err()
+            Plugin::new("test", "1.0.0", |ctx| {
+                ctx.register(observer)?;
+                Ok(())
+            })
+            .expect("Register Plugin Declarations")
+            .declarations()
+            .is_err()
         );
-        let first = Observer::new(&stream, observe).every(Duration { seconds: 1, nanos: 0 });
-        let second = Observer::new(&stream, observe).every(Duration { seconds: 1, nanos: 0 });
+        let first = Observer {
+            interval: Some(Duration { seconds: 1, nanos: 0 }),
+            ..Observer::new(&stream, observe)
+        };
+        let second = Observer {
+            interval: Some(Duration { seconds: 1, nanos: 0 }),
+            ..Observer::new(&stream, observe)
+        };
         assert!(
-            Plugin::new("test", "1.0.0")
-                .register(|ctx| {
-                    ctx.register(stream)?;
-                    ctx.register(first)?;
-                    ctx.register(second)?;
-                    Ok(())
-                })
-                .expect("Register Plugin Declarations")
-                .declarations()
-                .is_err()
+            Plugin::new("test", "1.0.0", |ctx| {
+                ctx.register(stream)?;
+                ctx.register(first)?;
+                ctx.register(second)?;
+                Ok(())
+            })
+            .expect("Register Plugin Declarations")
+            .declarations()
+            .is_err()
         );
     }
 }
@@ -549,13 +533,12 @@ mod registration_tests {
 
     #[test]
     fn module_catalogs_accumulate_typed_values_without_entering_handlers() {
-        let plugin = Plugin::new("registration", "1.0.0")
-            .register(|ctx| {
-                ctx.register(settings::catalog())?;
-                ctx.register(Operation::new("registration.echo", echo).visibility(Visibility::Public))?;
-                Ok(())
-            })
-            .unwrap();
+        let plugin = Plugin::new("registration", "1.0.0", |ctx| {
+            ctx.register(settings::catalog())?;
+            ctx.register(Operation::new("registration.echo", Visibility::Public, echo))?;
+            Ok(())
+        })
+        .unwrap();
         let declarations = plugin.declarations().unwrap();
         assert_eq!(declarations.sections.len(), 1);
         assert_eq!(declarations.operations.len(), 3);

@@ -61,8 +61,10 @@ struct Add {
     encodings: Arc<AtomicUsize>,
 }
 impl Add {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<State, Self> =
-        harmos_runtime::state::TransactionEntry::new("atomic.add").reversible::<Self>();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<State, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::inverse::<Self>(),
+        ..harmos_runtime::state::TransactionEntry::new("atomic.add")
+    };
 }
 
 struct Model;
@@ -112,10 +114,12 @@ impl harmos_runtime::state::CatalogCodec for Changes {
     }
 }
 fn changes_state_catalog() -> harmos_runtime::state::StateCatalog<State, Changes> {
-    harmos_runtime::state::StateCatalog::new().transaction(Add::ENTRY, Changes::Add, |value| {
-        let Changes::Add(value) = value;
-        Some(value)
-    })
+    harmos_runtime::state::StateCatalog {
+        entries: vec![harmos_runtime::state::StateEntry::of(Add::ENTRY, Changes::Add, |value| {
+            let Changes::Add(value) = value;
+            Some(value)
+        })],
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,19 +160,26 @@ impl harmos_runtime::state::CatalogCodec for Facts {
     }
 }
 fn facts_registry() -> harmos_runtime::state::RecordRegistry<Facts> {
-    harmos_runtime::state::RecordRegistry::new()
-        .entry(<Observed as harmos_runtime::state::Record>::ENTRY, Facts::Observed, |value| match value {
-            Facts::Observed(value) => Some(value),
-            _ => None,
-        })
-        .entry(<Large as harmos_runtime::state::Record>::ENTRY, Facts::Large, |value| match value {
-            Facts::Large(value) => Some(value),
-            _ => None,
-        })
-        .entry(<Reserved as harmos_runtime::state::Record>::ENTRY, Facts::Reserved, |value| match value {
-            Facts::Reserved(value) => Some(value),
-            _ => None,
-        })
+    harmos_runtime::state::RecordRegistry {
+        entries: vec![
+            harmos_runtime::state::RegistryEntry::of(<Observed as harmos_runtime::state::Record>::ENTRY, Facts::Observed, |value| {
+                match value {
+                    Facts::Observed(value) => Some(value),
+                    _ => None,
+                }
+            }),
+            harmos_runtime::state::RegistryEntry::of(<Large as harmos_runtime::state::Record>::ENTRY, Facts::Large, |value| match value {
+                Facts::Large(value) => Some(value),
+                _ => None,
+            }),
+            harmos_runtime::state::RegistryEntry::of(<Reserved as harmos_runtime::state::Record>::ENTRY, Facts::Reserved, |value| {
+                match value {
+                    Facts::Reserved(value) => Some(value),
+                    _ => None,
+                }
+            }),
+        ],
+    }
 }
 
 /* === Implementations === */

@@ -71,7 +71,7 @@ impl Deref for StorageManager {
 impl StorageManager {
     pub(crate) fn default_in_memory() -> Result<Self> {
         Self::in_memory(
-            ObjectCatalog::new(),
+            ObjectCatalog::default(),
             StorageSettings {
                 transfer: Default::default(),
                 policy: Default::default(),
@@ -107,7 +107,7 @@ impl StorageManager {
     }
 
     pub fn new(backends: StorageBackends, settings: StorageSettings) -> Result<Self> {
-        Self::with_catalog(ObjectCatalog::new(), backends, settings)
+        Self::with_catalog(ObjectCatalog::default(), backends, settings)
     }
     pub fn with_catalog(catalog: ObjectCatalog, backends: StorageBackends, settings: StorageSettings) -> Result<Self> {
         let execution = crate::clock::current();

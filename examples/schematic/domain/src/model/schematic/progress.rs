@@ -42,8 +42,10 @@ pub struct AnalysisProgress {
 /* === Implementations === */
 
 impl harmos_domain::streams::StreamRow for AnalysisProgress {
-    const ENTRY: harmos_domain::StreamEntry<Self> =
-        harmos_domain::StreamEntry::new("schematic.analysis_progress", 16).label("Analysis Progress");
+    const ENTRY: harmos_domain::StreamEntry<Self> = harmos_domain::StreamEntry {
+        label: "Analysis Progress",
+        ..harmos_domain::StreamEntry::new("schematic.analysis_progress", 16)
+    };
 }
 
 /* === Public Functions === */

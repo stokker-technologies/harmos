@@ -34,7 +34,8 @@ pub struct OperationSpec<Q: RequestShape> {
     pub declaration: &'static WireDeclaration,
     pub callees: &'static [WireDeclaration],
     pub grant: fn(&Q::Request) -> Option<crate::plugin::Grant>,
-    marker: std::marker::PhantomData<fn() -> Q>,
+    #[doc(hidden)]
+    pub marker: std::marker::PhantomData<fn() -> Q>,
 }
 
 /* === Enums === */
@@ -75,38 +76,16 @@ impl<Q: RequestShape> OperationSpec<Q> {
         }
     }
 
-    pub const fn calls(mut self, callees: &'static [WireDeclaration]) -> Self {
-        self.callees = callees;
-        self
-    }
-
-    pub const fn grant(mut self, grant: fn(&Q::Request) -> Option<crate::plugin::Grant>) -> Self {
-        self.grant = grant;
-        self
-    }
-
     pub fn definition(&self) -> crate::operations::Result<OperationDefinition> {
         let definition = self.declared()?;
         definition.validate()?;
         Ok(definition)
     }
 
-    pub const fn wire(self) -> WireDeclaration {
-        self.declaration.copied()
-    }
-
-    pub const fn entry(self) -> super::Entry {
-        self.declaration.operation
-    }
-
-    pub const fn callees(self) -> &'static [WireDeclaration] {
-        self.callees
-    }
-
     #[doc(hidden)]
     pub fn declared(&self) -> crate::operations::Result<OperationDefinition> {
-        let definition = self.declaration.operation.declared()?;
-        if definition.fingerprint != Q::fingerprint(self.declaration.operation.id)? {
+        let definition = self.declaration.declared()?;
+        if definition.fingerprint != Q::fingerprint(self.declaration.id)? {
             return Err(harmos_domain::MessageError::borrowed("operation description differs from its request shape").into());
         }
         Ok(definition)
@@ -115,7 +94,7 @@ impl<Q: RequestShape> OperationSpec<Q> {
     pub fn named(&self, id: &str) -> crate::operations::Result<OperationDefinition> {
         let mut definition = self.definition()?;
         definition.id = harmos_domain::Identifier::new(id)?;
-        definition.fingerprint = (self.declaration.operation.fingerprint)(id)?;
+        definition.fingerprint = (self.declaration.fingerprint)(id)?;
         definition.validate()?;
         Ok(definition)
     }

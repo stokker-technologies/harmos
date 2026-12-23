@@ -236,22 +236,15 @@ impl<A: Application> PluginHost<A> {
     pub async fn register_embedded(
         &self, catalog: crate::operations::Catalog, definition: PluginDefinition, restart: crate::config::PluginRestartSettings, lane: Lane,
     ) -> Result<()> {
-        self.embedded(definition, restart, crate::operations::Registration::catalog(catalog, lane)?, false).await
-    }
-
-    pub async fn register_embedded_batch(
-        &self, definition: PluginDefinition, restart: crate::config::PluginRestartSettings, registration: crate::operations::Registration,
-    ) -> Result<()> {
-        self.embedded(definition, restart, registration, false).await
+        self.embedded(definition, restart, catalog, lane, false).await
     }
 
     async fn embedded(
-        &self, definition: PluginDefinition, restart: crate::config::PluginRestartSettings, registration: crate::operations::Registration,
-        replace: bool,
+        &self, definition: PluginDefinition, restart: crate::config::PluginRestartSettings, catalog: crate::operations::Catalog,
+        lane: Lane, replace: bool,
     ) -> Result<()> {
-        let declarations = registration.batch.operations.iter().map(|factory| factory.definition.clone()).collect();
-        let contracts = registration
-            .batch
+        let declarations = catalog.operations.iter().map(|factory| factory.definition.clone()).collect();
+        let contracts = catalog
             .operations
             .iter()
             .filter_map(|factory| match factory.contract() {
@@ -264,7 +257,7 @@ impl<A: Application> PluginHost<A> {
                 operation: definition.id.clone(),
                 source: Arc::new(source),
             })?;
-        let bind: Bind = Arc::new(move |bindings| bindings.register(registration.clone()));
+        let bind: Bind = Arc::new(move |bindings| bindings.catalog(catalog.clone(), lane));
         self.embedded_catalog(definition, declarations, contracts, bind, restart, replace).await
     }
 

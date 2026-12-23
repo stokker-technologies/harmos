@@ -101,8 +101,8 @@ impl<I: crate::execution::Portable, T: crate::execution::Portable> Shape for (St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::execution::__private::{Catalog, ResourceSet};
     use crate::execution::operations::{CallContext, ExecutionContext, Response};
+    use crate::execution::{__private::ResourceSet, operations::Catalog};
     use std::{future::Future, sync::Arc};
 
     #[derive(crate::execution::Message, Debug, Default)]
@@ -156,12 +156,18 @@ mod tests {
 
     #[test]
     fn declared_resources_and_attempt_clones() {
-        let missing = Catalog::new().entry(increment_operation().unwrap());
+        let missing = Catalog {
+            operations: vec![increment_operation().unwrap()],
+            ..Default::default()
+        };
         assert!(missing.operations[0].verify_resources(&ResourceSet::new(), &[]).is_err());
         assert!(missing.operations[0].verify_resources(&ResourceSet::new(), &[TypeId::of::<u64>()]).is_ok());
         let mut dependencies = ResourceSet::new();
         dependencies.insert(Arc::new(2_u64)).unwrap();
-        let batch = Catalog::new().entry(increment_operation().unwrap());
+        let batch = Catalog {
+            operations: vec![increment_operation().unwrap()],
+            ..Default::default()
+        };
         let factory = &batch.operations[0];
         factory.verify_resources(&dependencies, &[]).unwrap();
         let mut instance = factory.prepare_native(dependencies, Box::new(Increment { value: 5 }), Box::new(())).unwrap();

@@ -23,7 +23,7 @@ mod registration;
 pub use context::Child;
 #[doc(hidden)]
 pub use dispatch::Adapter;
-pub use registration::Registration;
+pub use registration::{Initialize, Registration};
 
 /* === Imports === */
 

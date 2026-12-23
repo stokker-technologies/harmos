@@ -55,7 +55,7 @@ struct Upgrade {
 
 #[derive(Clone, Debug, Default)]
 pub struct ObjectCatalog {
-    entries: Vec<ObjectDefinition>,
+    pub entries: Vec<ObjectDefinition>,
 }
 
 pub struct ObjectHandle<T: StoredObject> {
@@ -89,8 +89,8 @@ pub trait StoredObject: Identified + schema::Described + crate::Message + Memory
 }
 
 /// A Stored Shape Replaced by a Newer Definition of the Same Identity. Register Objects With
-/// `ObjectDefinition::superseded`, Transactions With `StateCatalog::superseded` and Records With
-/// `RecordRegistry::superseded`; Stored Revisions Then Upgrade on Read and Replay.
+/// `ObjectDefinition::superseded`, Transactions With `StateEntry::superseded` and Records With
+/// `RegistryEntry::superseded`; Stored Revisions Then Upgrade on Read and Replay.
 /// Superseded Types Are Read-Only: Writes and Typed Reads Use the Current Definition.
 pub trait Superseded: Sized {
     type Next;
@@ -107,21 +107,6 @@ pub trait Superseded: Sized {
 /* === Implementations === */
 
 impl ObjectCatalog {
-    pub fn new() -> Self {
-        Self::default()
-    }
-    pub fn entry(mut self, entry: ObjectDefinition) -> Self {
-        self.entries.push(entry);
-        self
-    }
-    pub fn extend(mut self, catalog: Self) -> Self {
-        self.entries.extend(catalog.entries);
-        self
-    }
-    pub fn build(self) -> Result<Self> {
-        self.validate()?;
-        Ok(self)
-    }
     pub fn definitions(&self) -> &[ObjectDefinition] {
         &self.entries
     }
@@ -593,11 +578,10 @@ mod tests {
 
     #[test]
     fn superseded_revisions_upgrade_on_read() {
-        let catalog = ObjectCatalog::new()
-            .entry(ObjectDefinition::of::<Document>())
-            .entry(ObjectDefinition::superseded::<DocumentV1>())
-            .build()
-            .unwrap();
+        let catalog = ObjectCatalog {
+            entries: vec![ObjectDefinition::of::<Document>(), ObjectDefinition::superseded::<DocumentV1>()],
+        };
+        catalog.validate().unwrap();
         let stored = encode(&DocumentV1 { id: "one".into(), value: 4 }, bytes()).unwrap();
         assert_ne!(stored.schema, object_schema::<Document>().unwrap());
         catalog.validate_value(&stored, bytes()).unwrap();
@@ -609,27 +593,43 @@ mod tests {
 
     #[test]
     fn stored_revisions_without_a_path_are_refused() {
-        let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<Document>()).build().unwrap();
+        let catalog = ObjectCatalog {
+            entries: vec![ObjectDefinition::of::<Document>()],
+        };
         let stored = encode(&DocumentV1 { id: "one".into(), value: 4 }, bytes()).unwrap();
         assert!(catalog.decode_current::<Document>(&stored, bytes()).is_err());
     }
 
     #[test]
     fn upgrades_stay_within_one_identity_and_reach_a_registered_definition() {
-        let missing = ObjectCatalog::new().entry(ObjectDefinition::superseded::<DocumentV1>()).build();
+        let missing = ObjectCatalog {
+            entries: vec![ObjectDefinition::superseded::<DocumentV1>()],
+        }
+        .validate();
         assert!(missing.is_err(), "the successor must be registered");
-        let renamed = ObjectCatalog::new().entry(ObjectDefinition::of::<Other>()).entry(ObjectDefinition::superseded::<Renamed>()).build();
+        let renamed = ObjectCatalog {
+            entries: vec![ObjectDefinition::of::<Other>(), ObjectDefinition::superseded::<Renamed>()],
+        }
+        .validate();
         assert!(renamed.is_err(), "an upgrade cannot change identity");
     }
 
     #[test]
     fn typed_handles_require_a_registered_entry() {
-        let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<Document>()).build().unwrap();
+        let catalog = ObjectCatalog {
+            entries: vec![ObjectDefinition::of::<Document>()],
+        };
         assert!(catalog.handle::<Other>().is_err());
         let handle = catalog.handle::<Document>().unwrap();
         let value = Document { id: "one".into(), value: 7 };
         let encoded = handle.encode(&value, NonZeroUsize::new(4096).unwrap()).unwrap();
         assert_eq!(handle.decode(&encoded, NonZeroUsize::new(4096).unwrap()).unwrap(), value);
-        assert!(ObjectCatalog::new().entry(ObjectDefinition::of::<Document>()).entry(ObjectDefinition::of::<Document>()).build().is_err());
+        assert!(
+            ObjectCatalog {
+                entries: vec![ObjectDefinition::of::<Document>(), ObjectDefinition::of::<Document>()]
+            }
+            .validate()
+            .is_err()
+        );
     }
 }

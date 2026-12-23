@@ -141,7 +141,7 @@ async fn memory_backend_formats_are_locked() {
         histories: vec![],
         layouts: vec![
             LayoutConformance {
-                fresh: Arc::new(Backend::with_catalog(ObjectCatalog::new(), history())),
+                fresh: Arc::new(Backend::with_catalog(ObjectCatalog::default(), history())),
                 upgraded: vec![],
             },
             LayoutConformance {
@@ -229,7 +229,9 @@ async fn released_object_revisions_keep_a_path_to_the_current_shape() {
     };
 
     // The Shape Changed and the Released Revision Was Dropped.
-    let dropped = ObjectCatalog::new().entry(ObjectDefinition::of::<Note>());
+    let dropped = ObjectCatalog {
+        entries: vec![ObjectDefinition::of::<Note>()],
+    };
     let report = check(StorageConformance {
         lock: lock.clone(),
         histories: vec![],
@@ -241,7 +243,9 @@ async fn released_object_revisions_keep_a_path_to_the_current_shape() {
     assert!(report.violations.iter().any(|violation| violation.contains("has no definition")), "{report}");
 
     // The Released Revision Is Kept as a Superseded Shape; Only the New Revision Awaits Release.
-    let migrated = ObjectCatalog::new().entry(ObjectDefinition::of::<Note>()).entry(ObjectDefinition::superseded::<NoteV1>());
+    let migrated = ObjectCatalog {
+        entries: vec![ObjectDefinition::of::<Note>(), ObjectDefinition::superseded::<NoteV1>()],
+    };
     let report = check(StorageConformance {
         lock: lock.clone(),
         histories: vec![],
@@ -256,7 +260,9 @@ async fn released_object_revisions_keep_a_path_to_the_current_shape() {
 
 #[tokio::test]
 async fn upgraded_fixtures_keep_their_recorded_history() {
-    let catalog = || ObjectCatalog::new().entry(ObjectDefinition::of::<Note>());
+    let catalog = || ObjectCatalog {
+        entries: vec![ObjectDefinition::of::<Note>()],
+    };
     let primary = Arc::new(Backend::with_catalog(catalog(), history()));
     let storage = harmos_storage::StorageManager::with_catalog(
         catalog(),

@@ -30,9 +30,7 @@ use harmos_operations::execution::operations::{
     ExecutionContext, Grpc, ProtobufDependency, ProtobufInput, ProtobufOperation, ProtobufOutput, ServingError, Visibility,
 };
 use harmos_runtime::config::GrpcServerSettings;
-use harmos_runtime::operations::{
-    EncodedInvocation, OperationPolicy, ProtobufDownload, ProtobufExchange, ProtobufUpload, Registration, RetryPolicy,
-};
+use harmos_runtime::operations::{EncodedInvocation, OperationPolicy, ProtobufDownload, ProtobufExchange, ProtobufUpload, RetryPolicy};
 use harmos_runtime::storage::{ObjectCatalog, StorageManager};
 
 /* === Constants === */
@@ -219,7 +217,7 @@ async fn generated_messages_are_registered_reflected_and_admitted() {
     // Register Generated Handlers and the Product Authorization Hook.
     let mut storage_settings = crate::storage::fixture::config();
     storage_settings.transfer.chunk_bytes = Some(1024);
-    let storage = StorageManager::in_memory(ObjectCatalog::new(), storage_settings).unwrap();
+    let storage = StorageManager::in_memory(ObjectCatalog::default(), storage_settings).unwrap();
     let runtime = harmos_runtime::Runtime::<App>::start_with((), (), |setup| {
         setup.settings().storage(&storage);
         setup.settings().operation_settings(harmos_runtime::operations::Settings {
@@ -232,20 +230,25 @@ async fn generated_messages_are_registered_reflected_and_admitted() {
     assert!(
         runtime
             .operations
-            .register_batch(Registration::new(harmos_runtime::operations::Lane::default()).protobuf::<Forward>().unwrap())
+            .register_operation(
+                harmos_runtime::operations::OperationFactory::protobuf::<Forward>().unwrap(),
+                harmos_runtime::operations::Lane::default()
+            )
             .await
             .is_err()
     );
     runtime
         .operations
-        .register_batch(
-            Registration::new(harmos_runtime::operations::Lane::default())
-                .protobuf::<Echo>()
-                .unwrap()
-                .protobuf::<Watch>()
-                .unwrap()
-                .protobuf::<Forward>()
-                .unwrap(),
+        .register_catalog(
+            harmos_runtime::operations::Catalog {
+                operations: vec![
+                    harmos_runtime::operations::OperationFactory::protobuf::<Echo>().unwrap(),
+                    harmos_runtime::operations::OperationFactory::protobuf::<Watch>().unwrap(),
+                    harmos_runtime::operations::OperationFactory::protobuf::<Forward>().unwrap(),
+                ],
+                ..Default::default()
+            },
+            harmos_runtime::operations::Lane::default(),
         )
         .await
         .unwrap();

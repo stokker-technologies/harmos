@@ -184,9 +184,11 @@ pub(crate) fn inverses(change: &Change, sheet: &Sheet) -> Option<Change> {
 /* === Tests === */
 
 pub(crate) fn note_registry() -> harmos_runtime::state::RecordRegistry<Note> {
-    harmos_runtime::state::RecordRegistry::new().entry(
-        harmos_runtime::state::RecordEntry::<()>::new("sheet.exported"),
-        |()| Note::Exported,
-        |_| Some(&()),
-    )
+    harmos_runtime::state::RecordRegistry {
+        entries: vec![harmos_runtime::state::RegistryEntry::of(
+            harmos_runtime::state::RecordEntry::<()>::new("sheet.exported"),
+            |()| Note::Exported,
+            |_| Some(&()),
+        )],
+    }
 }

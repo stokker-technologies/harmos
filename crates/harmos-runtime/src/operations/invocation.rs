@@ -495,8 +495,8 @@ mod tests {
         use super::{Model, POLICY};
         use crate::operations::caller::Source;
         use crate::operations::{
-            CallContext, ExecutionContext, HostContext, Manager, NativeOperation, OperationFactory, ProtobufOperation, RegistrationExt,
-            Resource, ServingError, StreamSettings, Visibility, native_stream,
+            CallContext, ExecutionContext, HostContext, Manager, NativeOperation, OperationFactory, ProtobufOperation, Resource,
+            ServingError, StreamSettings, Visibility, native_stream,
         };
         use crate::{Error, Runtime};
         use harmos_conformance::product;
@@ -617,15 +617,19 @@ mod tests {
             .unwrap();
             runtime.operations.register_catalog(harmos_operations::host_catalog(), Default::default()).await.unwrap();
             runtime.operations.register_catalog(harmos_operations::lifecycle_catalog(), Default::default()).await.unwrap();
-            let batch = harmos_operations::execution::__private::Catalog::new()
-                .entry(OperationFactory::protobuf::<List>().unwrap())
-                .entry(OperationFactory::protobuf::<Get>().unwrap())
-                .entry(OperationFactory::protobuf::<GetInvocation>().unwrap())
-                .entry(OperationFactory::protobuf::<CancelInvocation>().unwrap())
-                .entry(OperationFactory::protobuf::<WatchInvocation>().unwrap())
-                .entry(OperationFactory::native::<Waiting>().unwrap())
-                .entry(OperationFactory::native::<NestedList>().unwrap());
-            runtime.register_batch(batch.lane(Default::default())).await.unwrap();
+            let batch = harmos_operations::execution::operations::Catalog {
+                operations: vec![
+                    OperationFactory::protobuf::<List>().unwrap(),
+                    OperationFactory::protobuf::<Get>().unwrap(),
+                    OperationFactory::protobuf::<GetInvocation>().unwrap(),
+                    OperationFactory::protobuf::<CancelInvocation>().unwrap(),
+                    OperationFactory::protobuf::<WatchInvocation>().unwrap(),
+                    OperationFactory::native::<Waiting>().unwrap(),
+                    OperationFactory::native::<NestedList>().unwrap(),
+                ],
+                ..Default::default()
+            };
+            runtime.register_catalog(batch, Default::default()).await.unwrap();
             (runtime, gate)
         }
 
@@ -723,7 +727,6 @@ mod tests {
     }
 
     use super::*;
-    use crate::operations::RegistrationExt;
     use harmos_operations::execution::Response;
 
     struct Model;
@@ -787,9 +790,11 @@ mod tests {
     static PARENT_DESCRIPTION: crate::operations::WireDeclaration =
         crate::operations::WireDeclaration::request::<Parent>("test.parent", POLICY);
 
-    static PARENT_CALLEES: [crate::operations::WireDeclaration; 1] = [LEAF_DESCRIPTION.copied()];
-    const PARENT_OPERATION: crate::operations::OperationSpec<Parent> =
-        crate::operations::OperationSpec::<Parent>::new(&PARENT_DESCRIPTION).calls(&PARENT_CALLEES);
+    static PARENT_CALLEES: [crate::operations::WireDeclaration; 1] = [LEAF_DESCRIPTION];
+    const PARENT_OPERATION: crate::operations::OperationSpec<Parent> = crate::operations::OperationSpec::<Parent> {
+        callees: &PARENT_CALLEES,
+        ..crate::operations::OperationSpec::<Parent>::new(&PARENT_DESCRIPTION)
+    };
 
     fn parent_operation() -> ::core::result::Result<crate::operations::OperationFactory, crate::operations::ServingError> {
         crate::operations::OperationFactory::function(
@@ -823,9 +828,10 @@ mod tests {
         value: u64,
     }
 
-    static RETRY_CHILD_DESCRIPTION: crate::operations::WireDeclaration =
-        crate::operations::WireDeclaration::request::<RetryChild>("test.retry_child", POLICY)
-            .replay(crate::operations::ReplaySafety::Idempotent);
+    static RETRY_CHILD_DESCRIPTION: crate::operations::WireDeclaration = crate::operations::WireDeclaration {
+        replay: crate::operations::ReplaySafety::Idempotent,
+        ..crate::operations::WireDeclaration::request::<RetryChild>("test.retry_child", POLICY)
+    };
 
     const RETRY_CHILD_OPERATION: crate::operations::OperationSpec<RetryChild> =
         crate::operations::OperationSpec::<RetryChild>::new(&RETRY_CHILD_DESCRIPTION);
@@ -866,9 +872,11 @@ mod tests {
     static RETRY_PARENT_DESCRIPTION: crate::operations::WireDeclaration =
         crate::operations::WireDeclaration::request::<RetryParent>("test.retry_parent", POLICY);
 
-    static RETRY_PARENT_CALLEES: [crate::operations::WireDeclaration; 1] = [RETRY_CHILD_DESCRIPTION.copied()];
-    const RETRY_PARENT_OPERATION: crate::operations::OperationSpec<RetryParent> =
-        crate::operations::OperationSpec::<RetryParent>::new(&RETRY_PARENT_DESCRIPTION).calls(&RETRY_PARENT_CALLEES);
+    static RETRY_PARENT_CALLEES: [crate::operations::WireDeclaration; 1] = [RETRY_CHILD_DESCRIPTION];
+    const RETRY_PARENT_OPERATION: crate::operations::OperationSpec<RetryParent> = crate::operations::OperationSpec::<RetryParent> {
+        callees: &RETRY_PARENT_CALLEES,
+        ..crate::operations::OperationSpec::<RetryParent>::new(&RETRY_PARENT_DESCRIPTION)
+    };
     async fn retry_parent_handler(
         request: RetryParent, ctx: crate::operations::FunctionContext<RetryParent>,
     ) -> Result<Response<u64>, crate::Error> {
@@ -973,11 +981,15 @@ mod tests {
         })
         .await
         .unwrap();
-        let batch = harmos_operations::execution::__private::Catalog::new()
-            .entry(retry_parent_operation().expect("representable operation"))
-            .entry(retry_child_operation().expect("representable operation"))
-            .entry(uncertain_operation().expect("representable operation"));
-        runtime.register_batch(batch.lane(crate::operations::Lane::default())).await.unwrap();
+        let batch = harmos_operations::execution::operations::Catalog {
+            operations: vec![
+                retry_parent_operation().expect("representable operation"),
+                retry_child_operation().expect("representable operation"),
+                uncertain_operation().expect("representable operation"),
+            ],
+            ..Default::default()
+        };
+        runtime.register_catalog(batch, crate::operations::Lane::default()).await.unwrap();
         assert_eq!(*runtime.operation(RetryParent { value: 42, override_retry: true }).await.unwrap(), 42);
         assert!(runtime.operation(RetryParent { value: 42, override_retry: false }).await.is_err());
         // Unknown Replay Safety Refuses Both Declared And Call-Local Retries Before Execution.
@@ -993,7 +1005,7 @@ mod tests {
         ));
         assert_eq!(evidence.lock().unwrap().len(), before);
         let child =
-            evidence.lock().unwrap().iter().filter(|entry| entry.0 == RETRY_CHILD_OPERATION.entry().id).cloned().collect::<Vec<_>>();
+            evidence.lock().unwrap().iter().filter(|entry| entry.0 == RETRY_CHILD_OPERATION.declaration.id).cloned().collect::<Vec<_>>();
         assert_eq!(
             child.iter().map(|entry| (entry.1, entry.2, entry.3)).collect::<Vec<_>>(),
             vec![
@@ -1012,14 +1024,16 @@ mod tests {
     #[derive(Clone)]
     struct Deadline {}
 
-    static DEADLINE_DESCRIPTION: crate::operations::WireDeclaration = crate::operations::WireDeclaration::request::<Deadline>(
-        "test.deadline",
-        crate::OperationPolicy {
-            attempt_timeout: std::time::Duration::from_millis(10),
-            ..POLICY
-        },
-    )
-    .replay(crate::operations::ReplaySafety::Idempotent);
+    static DEADLINE_DESCRIPTION: crate::operations::WireDeclaration = crate::operations::WireDeclaration {
+        replay: crate::operations::ReplaySafety::Idempotent,
+        ..crate::operations::WireDeclaration::request::<Deadline>(
+            "test.deadline",
+            crate::OperationPolicy {
+                attempt_timeout: std::time::Duration::from_millis(10),
+                ..POLICY
+            },
+        )
+    };
 
     const DEADLINE_OPERATION: crate::operations::OperationSpec<Deadline> =
         crate::operations::OperationSpec::<Deadline>::new(&DEADLINE_DESCRIPTION);
@@ -1044,11 +1058,7 @@ mod tests {
         .await
         .unwrap();
         runtime
-            .register_batch(
-                harmos_operations::execution::__private::Catalog::new()
-                    .entry(deadline_operation().expect("representable operation"))
-                    .lane(crate::operations::Lane::default()),
-            )
+            .register_operation(deadline_operation().expect("representable operation"), crate::operations::Lane::default())
             .await
             .unwrap();
         let retry = crate::RetryPolicy::OnTransient {
@@ -1111,14 +1121,16 @@ mod tests {
         timeout: bool,
     }
 
-    static TIMED_ATTEMPT_DESCRIPTION: crate::operations::WireDeclaration = crate::operations::WireDeclaration::request::<TimedAttempt>(
-        "test.timed_attempt",
-        crate::OperationPolicy {
-            attempt_timeout: std::time::Duration::from_millis(10),
-            ..POLICY
-        },
-    )
-    .replay(crate::operations::ReplaySafety::Idempotent);
+    static TIMED_ATTEMPT_DESCRIPTION: crate::operations::WireDeclaration = crate::operations::WireDeclaration {
+        replay: crate::operations::ReplaySafety::Idempotent,
+        ..crate::operations::WireDeclaration::request::<TimedAttempt>(
+            "test.timed_attempt",
+            crate::OperationPolicy {
+                attempt_timeout: std::time::Duration::from_millis(10),
+                ..POLICY
+            },
+        )
+    };
 
     const TIMED_ATTEMPT_OPERATION: crate::operations::OperationSpec<TimedAttempt> =
         crate::operations::OperationSpec::<TimedAttempt>::new(&TIMED_ATTEMPT_DESCRIPTION);
@@ -1172,11 +1184,7 @@ mod tests {
         let clock = probe.clone();
         runtime.operations.set_attempt_clock(AttemptClock::new(move || *clock.now.lock().unwrap())).unwrap();
         runtime
-            .register_batch(
-                harmos_operations::execution::__private::Catalog::new()
-                    .entry(timed_attempt_operation().expect("representable operation"))
-                    .lane(crate::operations::Lane::default()),
-            )
+            .register_operation(timed_attempt_operation().expect("representable operation"), crate::operations::Lane::default())
             .await
             .unwrap();
         let policy = if retry {
@@ -1242,11 +1250,7 @@ mod tests {
         async fn inherited_deadline_reports_applied_override() {
             let runtime = crate::Runtime::<Model>::start((), ()).await.unwrap();
             runtime
-                .register_batch(
-                    harmos_operations::execution::__private::Catalog::new()
-                        .entry(deadline_operation().expect("representable operation"))
-                        .lane(crate::operations::Lane::default()),
-                )
+                .register_operation(deadline_operation().expect("representable operation"), crate::operations::Lane::default())
                 .await
                 .unwrap();
             let timeout = std::time::Duration::from_millis(5);
@@ -1311,9 +1315,11 @@ mod tests {
     static WAIT_PARENT_DESCRIPTION: crate::operations::WireDeclaration =
         crate::operations::WireDeclaration::request::<WaitParent>("test.wait_parent", POLICY);
 
-    static WAIT_PARENT_CALLEES: [crate::operations::WireDeclaration; 1] = [WAIT_CHILD_DESCRIPTION.copied()];
-    const WAIT_PARENT_OPERATION: crate::operations::OperationSpec<WaitParent> =
-        crate::operations::OperationSpec::<WaitParent>::new(&WAIT_PARENT_DESCRIPTION).calls(&WAIT_PARENT_CALLEES);
+    static WAIT_PARENT_CALLEES: [crate::operations::WireDeclaration; 1] = [WAIT_CHILD_DESCRIPTION];
+    const WAIT_PARENT_OPERATION: crate::operations::OperationSpec<WaitParent> = crate::operations::OperationSpec::<WaitParent> {
+        callees: &WAIT_PARENT_CALLEES,
+        ..crate::operations::OperationSpec::<WaitParent>::new(&WAIT_PARENT_DESCRIPTION)
+    };
 
     fn wait_parent_operation() -> ::core::result::Result<crate::operations::OperationFactory, crate::operations::ServingError> {
         crate::operations::OperationFactory::function(
@@ -1337,10 +1343,14 @@ mod tests {
         })
         .await
         .unwrap();
-        let batch = harmos_operations::execution::__private::Catalog::new()
-            .entry(wait_parent_operation().expect("representable operation"))
-            .entry(wait_child_operation().expect("representable operation"));
-        runtime.register_batch(batch.lane(crate::operations::Lane::default())).await.unwrap();
+        let batch = harmos_operations::execution::operations::Catalog {
+            operations: vec![
+                wait_parent_operation().expect("representable operation"),
+                wait_child_operation().expect("representable operation"),
+            ],
+            ..Default::default()
+        };
+        runtime.register_catalog(batch, crate::operations::Lane::default()).await.unwrap();
         let running = runtime.operation(WaitParent {}).start().await.unwrap();
         probe.started.notified().await;
         assert!(
@@ -1358,10 +1368,14 @@ mod tests {
         })
         .await
         .unwrap();
-        let batch = harmos_operations::execution::__private::Catalog::new()
-            .entry(retry_parent_operation().expect("representable operation"))
-            .entry(retry_child_operation().expect("representable operation"));
-        runtime.register_batch(batch.lane(crate::operations::Lane::new("Serial", crate::operations::Capacity::serial()))).await.unwrap();
+        let batch = harmos_operations::execution::operations::Catalog {
+            operations: vec![
+                retry_parent_operation().expect("representable operation"),
+                retry_child_operation().expect("representable operation"),
+            ],
+            ..Default::default()
+        };
+        runtime.register_catalog(batch, crate::operations::Lane::new("Serial", crate::operations::Capacity::serial())).await.unwrap();
         let error = runtime.operation(RetryParent { value: 42, override_retry: false }).await.unwrap_err();
         let crate::Error::OperationFailed { source, .. } = error else {
             panic!("parent must preserve the child failure");
@@ -1376,20 +1390,27 @@ mod tests {
     #[tokio::test]
     async fn declared_calls_verify_activation_and_run_with_resources() {
         let runtime = crate::Runtime::<Model>::start((), ()).await.unwrap();
-        let missing = harmos_operations::execution::__private::Catalog::new().entry(parent_operation().expect("representable operation"));
-        assert!(runtime.register_batch(missing.lane(crate::operations::Lane::default())).await.is_err());
-        let missing = harmos_operations::execution::__private::Catalog::new().entry(leaf_operation().expect("representable operation"));
-        assert!(runtime.register_batch(missing.lane(crate::operations::Lane::default())).await.is_err());
+        let missing = harmos_operations::execution::operations::Catalog {
+            operations: vec![parent_operation().expect("representable operation")],
+            ..Default::default()
+        };
+        assert!(runtime.register_catalog(missing, crate::operations::Lane::default()).await.is_err());
+        let missing = harmos_operations::execution::operations::Catalog {
+            operations: vec![leaf_operation().expect("representable operation")],
+            ..Default::default()
+        };
+        assert!(runtime.register_catalog(missing, crate::operations::Lane::default()).await.is_err());
         runtime.stop().await.unwrap();
         let runtime = crate::Runtime::<Model>::start_with((), (), |setup| {
             setup.resource(7_u64);
         })
         .await
         .unwrap();
-        let batch = harmos_operations::execution::__private::Catalog::new()
-            .entry(parent_operation().expect("representable operation"))
-            .entry(leaf_operation().expect("representable operation"));
-        runtime.register_batch(batch.lane(crate::operations::Lane::default())).await.unwrap();
+        let batch = harmos_operations::execution::operations::Catalog {
+            operations: vec![parent_operation().expect("representable operation"), leaf_operation().expect("representable operation")],
+            ..Default::default()
+        };
+        runtime.register_catalog(batch, crate::operations::Lane::default()).await.unwrap();
         let direct = runtime.operation(Leaf { value: 5 }).await.unwrap();
         let child = runtime.operation(Parent { value: 5 }).await.unwrap();
         assert_eq!(*child, 12);
@@ -1426,10 +1447,7 @@ mod tests {
         .await
         .unwrap();
 
-        let mut batch = harmos_operations::execution::__private::Catalog::new()
-            .carrier::<Leaf, Carrier>(LEAF_OPERATION)
-            .expect("representable carrier");
-        let factory = batch.operations.pop().unwrap();
+        let factory = OperationFactory::carrier::<Leaf, Carrier>(LEAF_OPERATION).expect("representable carrier");
         let binding = Arc::new(factory);
         let lane = runtime.operations.instances.lane(crate::operations::Lane::default().name()).unwrap();
         let definition = LEAF_OPERATION.definition().expect("valid operation");

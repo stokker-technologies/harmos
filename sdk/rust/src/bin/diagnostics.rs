@@ -25,7 +25,7 @@ use tokio::sync::Notify;
 use tonic::Code;
 
 // Local Imports
-use harmos::plugin::{Context, Observer, Operation, Plugin, Publisher, Stream};
+use harmos::plugin::{Context, Observer, Operation, Plugin, Producer, Publisher, Stream};
 use harmos::plugin::{HostInvocationsWatch, HostOperation};
 use harmos::{Error, Result, Visibility};
 use harmos_protocol::model::setting_value;
@@ -91,29 +91,42 @@ fn main() -> Result<()> {
     let cleanup = env::args().nth(1).expect("Cleanup Evidence Path");
     let reading_cleanup = PathBuf::from(&cleanup).with_extension("reading");
     let reading = Stream::<Isolation>::new("execution.reading");
-    let observer = Observer::new(&reading, async move |ctx: &Context| {
-        ctx.set(Reading { cleanup: reading_cleanup.clone() });
-        println!("observer_reading");
-        future::pending::<Result<Isolation>>().await
-    })
-    .every(prost_types::Duration { seconds: 1, nanos: 0 });
+    let observer = Observer {
+        interval: Some(prost_types::Duration { seconds: 1, nanos: 0 }),
+        ..Observer::new(&reading, async move |ctx: &Context| {
+            ctx.set(Reading { cleanup: reading_cleanup.clone() });
+            println!("observer_reading");
+            future::pending::<Result<Isolation>>().await
+        })
+    };
     let children = Stream::<SampleReading>::new("execution.children");
-    let child_observer = Observer::new(&children, samples_children).every(prost_types::Duration { seconds: 1, nanos: 0 });
-    let device = Stream::<Isolation>::new("execution.device").publish_on(async |context: &Context, _: Publisher<Isolation>| {
-        context.cancelled().await;
-        Ok(())
-    });
-    Plugin::new("execution", "1.0.0")
-        .register(|ctx| {
+    let child_observer = Observer {
+        interval: Some(prost_types::Duration { seconds: 1, nanos: 0 }),
+        ..Observer::new(&children, samples_children)
+    };
+    let device = Stream {
+        producer: Some(Producer::new(async |context: &Context, _: Publisher<Isolation>| {
+            context.cancelled().await;
+            Ok(())
+        })),
+        ..Stream::<Isolation>::new("execution.device")
+    };
+    Plugin {
+        on_stop: vec![Box::new(move || {
+            fs::write(&cleanup, b"cleaned")?;
+            Ok(())
+        })],
+        remote: true,
+        ..Plugin::new("execution", "1.0.0", |ctx| {
             ctx.register(children)?;
             ctx.register(child_observer)?;
             ctx.register(device)?;
             ctx.register(HostOperation::PluginsSettingsList)?;
             ctx.register(HostOperation::InvocationsWatch)?;
-            ctx.register(Operation::new("execution.stale", stale_context).visibility(Visibility::Protected))?;
-            ctx.register(Operation::new("execution.clock", clock_and_resource).visibility(Visibility::Protected))?;
-            ctx.register(Operation::new("execution.isolation", isolation).visibility(Visibility::Protected))?;
-            ctx.register(Operation::new("execution.reading_released", reading_released).visibility(Visibility::Protected))?;
+            ctx.register(Operation::new("execution.stale", Visibility::Protected, stale_context))?;
+            ctx.register(Operation::new("execution.clock", Visibility::Protected, clock_and_resource))?;
+            ctx.register(Operation::new("execution.isolation", Visibility::Protected, isolation))?;
+            ctx.register(Operation::new("execution.reading_released", Visibility::Protected, reading_released))?;
             ctx.register(reading)?;
             ctx.register(observer)?;
             ctx.register(HostOperation::TimeSleep)?;
@@ -121,12 +134,8 @@ fn main() -> Result<()> {
             Ok(())
         })
         .expect("Register Plugin Declarations")
-        .on_stop(move || {
-            fs::write(&cleanup, b"cleaned")?;
-            Ok(())
-        })
-        .remote()
-        .run()
+    }
+    .run()
 }
 
 async fn clock_and_resource(ctx: &Context, _: Input) -> Result<Evidence> {

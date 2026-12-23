@@ -100,13 +100,11 @@ struct BorrowOwner {
 /* === Enums === */
 
 pub fn declared_catalog() -> harmos_runtime::operations::Catalog {
-    declared_catalog_batch().named(concat!(module_path!(), "::Declared"))
-}
-
-fn declared_catalog_batch() -> harmos_runtime::__private::Catalog {
-    let mut batch = harmos_runtime::__private::Catalog::new();
-    batch = batch.entry(doubling_declaration_operation().expect("representable operation"));
-    batch
+    harmos_runtime::operations::Catalog {
+        name: concat!(module_path!(), "::Declared"),
+        operations: vec![doubling_declaration_operation().expect("representable operation")],
+        ..Default::default()
+    }
 }
 
 /* === Implementations === */

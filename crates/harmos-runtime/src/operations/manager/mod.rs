@@ -58,7 +58,7 @@ use crate::guest::host::plugin::PluginScope;
 use crate::operations::{OperationDefinition, RequestShape};
 use crate::plugin::grpc::facade;
 use crate::supervision::instance::Instance;
-use crate::{Error, Identifier, Result, operations::Lane, operations::Scope, state::Position};
+use crate::{Error, Identifier, Result, operations::Scope, state::Position};
 
 /* === Constants === */
 
@@ -309,15 +309,15 @@ impl OperationManager {
     pub async fn register_operation(
         &self, operation: crate::operations::OperationFactory, lane: crate::operations::Lane,
     ) -> ::core::result::Result<(), crate::Error> {
-        self.register_batch(crate::operations::Registration::new(lane).entry(operation)).await
+        let catalog = crate::operations::Catalog {
+            operations: vec![operation],
+            ..Default::default()
+        };
+        self.register_catalog(catalog, lane).await
     }
 
     pub async fn register_catalog(&self, catalog: crate::operations::Catalog, lane: crate::operations::Lane) -> Result<()> {
-        self.register_batch(crate::operations::Registration::catalog(catalog, lane)?).await
-    }
-
-    pub async fn register_batch(&self, registration: crate::operations::Registration) -> Result<()> {
-        self.inner.register_native(registration)
+        self.inner.register_native(catalog, lane)
     }
 
     pub async fn unregister(&self, id: &harmos_domain::QualifiedId) -> Result<()> {

@@ -216,7 +216,7 @@ pub(crate) mod tests {
     pub(crate) fn storage(data: &Arc<Backend>, recovery: &Arc<RecoveryBackend>) -> StorageManager {
         let settings = StorageManager::default_in_memory().unwrap().settings().clone();
         StorageManager::with_catalog(
-            ObjectCatalog::new(),
+            ObjectCatalog::default(),
             StorageBackends {
                 primary: data.clone(),
                 state: recovery.clone(),
@@ -231,7 +231,7 @@ pub(crate) mod tests {
             store: Identifier::new("state-store").unwrap(),
             epoch: Identifier::new("state-epoch").unwrap(),
         };
-        (Arc::new(Backend::with_catalog(ObjectCatalog::new(), history.clone())), Arc::new(RecoveryBackend::new(history)))
+        (Arc::new(Backend::with_catalog(ObjectCatalog::default(), history.clone())), Arc::new(RecoveryBackend::new(history)))
     }
 
     pub(crate) async fn start(

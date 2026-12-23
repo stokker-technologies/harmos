@@ -53,17 +53,18 @@ struct Output {
 
 fn main() -> Result<()> {
     let cleanup = std::env::args().nth(1).expect("Cleanup Evidence Path");
-    let plugin = Plugin::new("placement", "1.0.0")
-        .register(|ctx| {
-            ctx.register(Operation::new("placement.echo", echo).visibility(Visibility::Protected))?;
-            ctx.register(Operation::new("placement.environment", environment).visibility(Visibility::Protected))?;
+    let plugin = Plugin {
+        on_stop: vec![Box::new(move || {
+            std::fs::write(&cleanup, b"stopped")?;
+            Ok(())
+        })],
+        ..Plugin::new("placement", "1.0.0", |ctx| {
+            ctx.register(Operation::new("placement.echo", Visibility::Protected, echo))?;
+            ctx.register(Operation::new("placement.environment", Visibility::Protected, environment))?;
             Ok(())
         })
         .expect("Register Plugin Declarations")
-        .on_stop(move || {
-            std::fs::write(&cleanup, b"stopped")?;
-            Ok(())
-        });
+    };
     plugin.run()
 }
 

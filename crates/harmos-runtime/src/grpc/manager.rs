@@ -284,9 +284,8 @@ impl GrpcManager {
         let control = super::access::Access::new(manager, settings, store).await.map_err(access_failure)?;
         let port: Arc<dyn harmos_operations::access::Access> = Arc::new(super::access::Port(control.clone()));
         let catalog = harmos_operations::access::catalog().map_err(access_failure)?;
-        use crate::operations::RegistrationExt;
         control.activate().await.map_err(access_failure)?;
-        if let Err(error) = self.operations.register_native(catalog.lane(crate::operations::Lane::default())) {
+        if let Err(error) = self.operations.register_native(catalog, crate::operations::Lane::default()) {
             control.shutdown().await.map_err(access_failure)?;
             return Err(error);
         }

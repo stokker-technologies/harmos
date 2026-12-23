@@ -154,8 +154,8 @@ pub(crate) mod dispatch {
                 transactions: BTreeMap::new(),
                 decoders: BTreeMap::new(),
                 records: BTreeMap::new(),
-                states: harmos_domain::state::StateCatalog::new(),
-                record_registry: harmos_domain::state::RecordRegistry::new(),
+                states: harmos_domain::state::StateCatalog::default(),
+                record_registry: harmos_domain::state::RecordRegistry::default(),
             }
         }
     }

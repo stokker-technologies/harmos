@@ -32,18 +32,14 @@ use serde::de::DeserializeOwned;
 /* === Structs === */
 
 pub struct StreamEntry<R> {
-    id: &'static str,
-    window: usize,
-    presentation: Presentation,
-    row: std::marker::PhantomData<fn() -> R>,
-}
-
-#[derive(Clone, Copy)]
-pub struct Presentation {
+    pub id: &'static str,
+    pub window: usize,
     pub label: &'static str,
     pub description: Option<&'static str>,
     pub tags: &'static [&'static str],
     pub attributes_json: &'static str,
+    #[doc(hidden)]
+    pub row: std::marker::PhantomData<fn() -> R>,
 }
 
 #[derive(Clone, Debug)]
@@ -86,8 +82,8 @@ pub enum Error {
 pub trait StreamSpec {
     type Row: crate::schema::Described + crate::RowMetadata + 'static;
     const ENTRY: crate::streams::StreamEntry<Self::Row>;
-    const ID: &'static str = Self::ENTRY.id();
-    const WINDOW: usize = Self::ENTRY.window();
+    const ID: &'static str = Self::ENTRY.id;
+    const WINDOW: usize = Self::ENTRY.window;
 
     fn metadata() -> crate::Metadata {
         Self::ENTRY.metadata()
@@ -99,8 +95,8 @@ pub trait StreamSpec {
 
 pub trait StreamRow: crate::schema::Described + crate::RowMetadata + Clone + Send + Sync + Serialize + DeserializeOwned + 'static {
     const ENTRY: StreamEntry<Self>;
-    const ID: &'static str = Self::ENTRY.id();
-    const WINDOW: usize = Self::ENTRY.window();
+    const ID: &'static str = Self::ENTRY.id;
+    const WINDOW: usize = Self::ENTRY.window;
 
     fn metadata() -> crate::Metadata {
         Self::ENTRY.metadata()
@@ -130,40 +126,36 @@ impl<R> StreamEntry<R> {
         Self {
             id,
             window,
-            presentation: Presentation {
-                label: id,
-                description: None,
-                tags: &[],
-                attributes_json: "{}",
-            },
+            label: id,
+            description: None,
+            tags: &[],
+            attributes_json: "{}",
             row: std::marker::PhantomData,
         }
     }
 
-    pub const fn id(self) -> &'static str {
-        self.id
-    }
-    pub const fn window(self) -> usize {
-        self.window
-    }
-    pub const fn label(mut self, label: &'static str) -> Self {
-        self.presentation.label = label;
-        self
-    }
-    pub const fn description(mut self, description: &'static str) -> Self {
-        self.presentation.description = Some(description);
-        self
-    }
-    pub const fn tags(mut self, tags: &'static [&'static str]) -> Self {
-        self.presentation.tags = tags;
-        self
-    }
-    pub const fn attributes_json(mut self, attributes: &'static str) -> Self {
-        self.presentation.attributes_json = attributes;
-        self
-    }
     pub fn metadata(self) -> crate::Metadata {
-        self.presentation.metadata(self.id).expect("valid authored stream presentation")
+        self.presentation().expect("valid authored stream presentation")
+    }
+
+    fn presentation(self) -> Result<crate::Metadata, Error> {
+        let Self { id, label, description, tags, .. } = self;
+        let identifier = crate::Identifier::new(id).map_err(|_| Error::InvalidId { id: id.to_owned() })?;
+        let attributes = serde_json::from_str(self.attributes_json).map_err(|error| Error::Metadata {
+            id: id.to_owned(),
+            reason: error.to_string(),
+        })?;
+        let mut unique = std::collections::BTreeSet::new();
+        if tags.iter().any(|tag| !unique.insert(tag)) {
+            return Err(Error::Metadata {
+                id: id.to_owned(),
+                reason: "duplicate tag".to_owned(),
+            });
+        }
+        let mut metadata = crate::Metadata::new(identifier, label, description.map(str::to_owned));
+        metadata.tags = tags.iter().map(|tag| (*tag).to_owned()).collect();
+        metadata.attributes = attributes;
+        Ok(metadata)
     }
 }
 
@@ -175,7 +167,7 @@ impl<R: crate::schema::Described + crate::RowMetadata + 'static> StreamEntry<R> 
         if self.window == 0 {
             return Err(Error::ZeroWindow { id: self.id.to_owned() });
         }
-        let metadata = self.presentation.metadata(self.id)?;
+        let metadata = self.presentation()?;
         let rows = <R as crate::RowMetadata>::row_metadata();
         let schema =
             crate::schema::graph::Schema::from_declaration(R::DEFINITION, &crate::config::SchemaSettings::default()).map_err(|source| {
@@ -190,27 +182,6 @@ impl<R: crate::schema::Described + crate::RowMetadata + 'static> StreamEntry<R> 
             source: source.into(),
         })?;
         Ok(definition.presentation(metadata, rows))
-    }
-}
-
-impl Presentation {
-    pub fn metadata(self, id: &str) -> Result<crate::Metadata, Error> {
-        let identifier = crate::Identifier::new(id).map_err(|_| Error::InvalidId { id: id.to_owned() })?;
-        let attributes = serde_json::from_str(self.attributes_json).map_err(|error| Error::Metadata {
-            id: id.to_owned(),
-            reason: error.to_string(),
-        })?;
-        let mut unique = std::collections::BTreeSet::new();
-        if self.tags.iter().any(|tag| !unique.insert(tag)) {
-            return Err(Error::Metadata {
-                id: id.to_owned(),
-                reason: "duplicate tag".to_owned(),
-            });
-        }
-        let mut metadata = crate::Metadata::new(identifier, self.label, self.description.map(str::to_owned));
-        metadata.tags = self.tags.iter().map(|tag| (*tag).to_owned()).collect();
-        metadata.attributes = attributes;
-        Ok(metadata)
     }
 }
 

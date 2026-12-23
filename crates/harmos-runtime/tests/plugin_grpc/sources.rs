@@ -64,13 +64,13 @@ impl Credentials for NoSecrets {
 async fn plugin_sources_read_through_the_file_service_a_client_cannot_call() {
     // Attach an SDK Plugin That Registers Nothing but Serves Its Files
     let host = HostFixture::new().await;
-    let mut listener = Plugin::new("reader", "1.0.0").start("127.0.0.1:0").await.unwrap();
+    let mut listener = Plugin::new("reader", "1.0.0", |_| Ok(())).unwrap().start("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}", listener.address());
     let plugin = host.runtime.attach_grpc(Placement::Remote(address), support::settings()).await.unwrap();
 
     // The Host Selects, Reads and Follows Files on the Plugin's Machine
     let directory = tempfile::tempdir().unwrap();
-    let sources = host.runtime.sources(Arc::new(NoSecrets)).unwrap();
+    let sources = host.runtime.sources(Arc::new(NoSecrets), Default::default()).unwrap();
     story::story(&sources, "reader", Source::plugin(directory.path().to_str().unwrap()), directory.path()).await;
 
     // A Client Holding the Exact Contract Is Refused the Protected Read

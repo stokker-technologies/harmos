@@ -63,17 +63,19 @@ use harmos_runtime::{
 
 /* === Constants === */
 
-static DECLARATION: WireDeclaration = WireDeclaration::request::<Host>(
-    "fixture.window_child",
-    OperationPolicy {
-        timeout: Duration::from_secs(30),
-        attempt_timeout: Duration::from_secs(30),
-        cancellation_timeout: Duration::ZERO,
-        retries: RetryPolicy::Never,
-    },
-)
-.visibility(Visibility::Public)
-.grpc(Grpc::new("fixture.host.v1", "WindowChildren", "Call"));
+static DECLARATION: WireDeclaration = WireDeclaration {
+    visibility: Visibility::Public,
+    grpc: Some(Grpc::new("fixture.host.v1", "WindowChildren", "Call")),
+    ..WireDeclaration::request::<Host>(
+        "fixture.window_child",
+        OperationPolicy {
+            timeout: Duration::from_secs(30),
+            attempt_timeout: Duration::from_secs(30),
+            cancellation_timeout: Duration::ZERO,
+            retries: RetryPolicy::Never,
+        },
+    )
+};
 
 /* === Structs === */
 

@@ -38,7 +38,9 @@ pub struct ValidatedSchematic {
 /* === Enums === */
 
 pub fn objects_catalog() -> harmos_domain::model::storage::ObjectCatalog {
-    harmos_domain::model::storage::ObjectCatalog::new().entry(harmos_domain::model::storage::ObjectDefinition::of::<ValidatedSchematic>())
+    harmos_domain::model::storage::ObjectCatalog {
+        entries: vec![harmos_domain::model::storage::ObjectDefinition::of::<ValidatedSchematic>()],
+    }
 }
 
 /* === Traits === */

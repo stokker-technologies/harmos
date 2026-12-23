@@ -83,7 +83,9 @@ impl StoredObject for Preview {
 async fn saved_preview_survives_atomic_replacement() {
     // Compose the Query Backend Beside the Document Adapter.
     let directory = tempfile::tempdir().unwrap();
-    let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<Preview>());
+    let catalog = ObjectCatalog {
+        entries: vec![ObjectDefinition::of::<Preview>()],
+    };
     let settings = StorageSettings {
         transfer: Default::default(),
         policy: Default::default(),
@@ -215,7 +217,7 @@ async fn saved_preview_survives_atomic_replacement() {
 async fn application_upload_fences_writers_and_publishes_readable_content() {
     // Compose the Query Backend Beside the Document Adapter.
     let directory = tempfile::tempdir().unwrap();
-    let catalog = ObjectCatalog::new();
+    let catalog = ObjectCatalog::default();
     let settings = StorageSettings {
         transfer: Default::default(),
         policy: Default::default(),

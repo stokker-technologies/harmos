@@ -370,7 +370,7 @@ impl Control {
 
 impl Backend {
     pub fn new(history: StoreHistory) -> Self {
-        Self::with_catalog(ObjectCatalog::new(), history)
+        Self::with_catalog(ObjectCatalog::default(), history)
     }
 }
 

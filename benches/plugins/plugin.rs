@@ -66,27 +66,26 @@ pub fn run(mut arguments: impl Iterator<Item = String>) {
         seconds: (nanos / 1_000_000_000) as i64,
         nanos: (nanos % 1_000_000_000) as i32,
     };
-    Plugin::new("window_benchmark", "1.0.0")
-        .register(|ctx| {
-            for index in 0..streams {
-                let stream = Stream::<Reading>::new(stream(index));
-                let reading = if observer == "window" {
-                    Observer::window(&stream, async |_: &Context, window: &Window| {
-                        Ok(Readings {
-                            value: (0..window.count).map(|offset| (window.sequence + offset) as f64).collect(),
-                        })
+    Plugin::new("window_benchmark", "1.0.0", |ctx| {
+        for index in 0..streams {
+            let stream = Stream::<Reading>::new(stream(index));
+            let reading = if observer == "window" {
+                Observer::window(&stream, async |_: &Context, window: &Window| {
+                    Ok(Readings {
+                        value: (0..window.count).map(|offset| (window.sequence + offset) as f64).collect(),
                     })
-                } else {
-                    Observer::new(&stream, async |context: &Context| Ok(Reading { value: context.sequence() as f64 }))
-                };
-                ctx.register(stream)?;
-                ctx.register(reading.every(interval))?;
-            }
-            Ok(())
-        })
-        .unwrap()
-        .run()
-        .unwrap();
+                })
+            } else {
+                Observer::new(&stream, async |context: &Context| Ok(Reading { value: context.sequence() as f64 }))
+            };
+            ctx.register(stream)?;
+            ctx.register(Observer { interval: Some(interval), ..reading })?;
+        }
+        Ok(())
+    })
+    .unwrap()
+    .run()
+    .unwrap();
 }
 
 /* === Private Functions === */

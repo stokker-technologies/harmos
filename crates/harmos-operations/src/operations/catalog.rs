@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 // Third Party Imports
 
 // Local Imports
-use super::{Direction, OperationDefinition, OperationPolicy, ReplaySafety, Visibility};
+use super::{Direction, OperationDefinition, WireDeclaration};
 use crate::catalog::{self, Node, Visitor};
 use crate::operations::{Error, Result};
 use harmos_domain::Identifier;
@@ -31,16 +31,6 @@ use harmos_domain::Identifier;
 
 /* === Structs === */
 
-#[derive(Clone, Copy, Debug)]
-pub struct Entry {
-    pub id: &'static str,
-    pub description: &'static str,
-    pub policy: OperationPolicy,
-    pub visibility: Visibility,
-    pub replay: ReplaySafety,
-    pub fingerprint: fn(&str) -> Result<harmos_domain::Fingerprint>,
-}
-
 pub struct Declarations;
 
 pub struct Callees;
@@ -51,57 +41,12 @@ pub struct Callees;
 
 /* === Implementations === */
 
-impl PartialEq for Entry {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-            && self.description == other.description
-            && self.policy == other.policy
-            && self.visibility == other.visibility
-            && self.replay == other.replay
-            && (self.fingerprint)(self.id).ok() == (other.fingerprint)(other.id).ok()
-    }
-}
-
-impl Eq for Entry {}
-
-impl Entry {
-    pub const fn request<Q: super::RequestShape>(id: &'static str, policy: OperationPolicy) -> Self {
-        Self {
-            id,
-            description: "",
-            policy,
-            visibility: Visibility::Protected,
-            replay: ReplaySafety::Unknown,
-            fingerprint: request_fingerprint::<Q>,
-        }
-    }
-
-    pub fn definition(&self) -> Result<OperationDefinition> {
-        let definition = self.declared()?;
-        definition.validate()?;
-        Ok(definition)
-    }
-
-    pub(super) fn declared(&self) -> Result<OperationDefinition> {
-        let id = Identifier::new(self.id)?;
-        let definition = OperationDefinition {
-            id,
-            description: self.description.to_owned(),
-            policy: self.policy,
-            visibility: self.visibility,
-            replay: self.replay,
-            fingerprint: (self.fingerprint)(self.id)?,
-        };
-        Ok(definition)
-    }
-}
-
 impl Visitor for Declarations {
-    type Entry = Entry;
+    type Entry = WireDeclaration;
 }
 
 impl Declarations {
-    pub fn from_tree(entries: &[Node<Entry>]) -> Result<Vec<OperationDefinition>> {
+    pub fn from_tree(entries: &[Node<WireDeclaration>]) -> Result<Vec<OperationDefinition>> {
         let mut names = BTreeSet::new();
         let mut definitions = Vec::with_capacity(catalog::count(entries));
         catalog::try_for_each(entries, |declaration| append(declaration, &mut names, &mut definitions))?;
@@ -131,7 +76,7 @@ pub(super) fn request_fingerprint<Q: super::RequestShape>(id: &str) -> Result<ha
     Ok(harmos_domain::schema::identity::operation(id, payload::<Q::Request>()?, payload::<Q::Response>()?, input, output))
 }
 
-fn append(declaration: &Entry, names: &mut BTreeSet<Identifier>, definitions: &mut Vec<OperationDefinition>) -> Result<()> {
+fn append(declaration: &WireDeclaration, names: &mut BTreeSet<Identifier>, definitions: &mut Vec<OperationDefinition>) -> Result<()> {
     let definition = declaration.definition()?;
     if !names.insert(definition.id.clone()) {
         return Err(Error::DuplicateOperation { id: declaration.id.to_owned() });

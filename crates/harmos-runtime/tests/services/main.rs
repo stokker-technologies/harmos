@@ -67,13 +67,11 @@ const PING_CONTRACT_DECLARATION_OPERATION: harmos_runtime::operations::Operation
     harmos_runtime::operations::OperationSpec::<PingContractDeclaration>::new(&PING_CONTRACT_DECLARATION_DESCRIPTION);
 
 fn operations_catalog() -> harmos_runtime::operations::Catalog {
-    operations_catalog_batch().named(concat!(module_path!(), "::Operations"))
-}
-
-fn operations_catalog_batch() -> harmos_runtime::__private::Catalog {
-    let mut batch = harmos_runtime::__private::Catalog::new();
-    batch = batch.entry(ping_contract_declaration_operation().expect("representable operation"));
-    batch
+    harmos_runtime::operations::Catalog {
+        name: concat!(module_path!(), "::Operations"),
+        operations: vec![ping_contract_declaration_operation().expect("representable operation")],
+        ..Default::default()
+    }
 }
 
 /* === Implementations === */

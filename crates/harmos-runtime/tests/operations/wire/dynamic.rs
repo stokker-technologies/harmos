@@ -49,10 +49,11 @@ struct UnaryDeclaration {
     optional: Option<u32>,
 }
 
-static UNARY_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<UnaryDeclaration>("dynamic.unary", POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public)
-        .grpc(harmos_runtime::operations::Grpc::new("dynamic.host.v1", "External", "Unary"));
+static UNARY_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    grpc: Some(harmos_runtime::operations::Grpc::new("dynamic.host.v1", "External", "Unary")),
+    ..harmos_runtime::operations::WireDeclaration::request::<UnaryDeclaration>("dynamic.unary", POLICY)
+};
 
 const UNARY_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<UnaryDeclaration> =
     harmos_runtime::operations::OperationSpec::<UnaryDeclaration>::new(&UNARY_DECLARATION_DESCRIPTION);
@@ -68,10 +69,11 @@ struct ExchangeDeclaration {
     optional: Option<u32>,
 }
 
-static EXCHANGE_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<ExchangeDeclaration>("dynamic.exchange", POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public)
-        .grpc(harmos_runtime::operations::Grpc::new("dynamic.host.v1", "External", "Exchange"));
+static EXCHANGE_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    grpc: Some(harmos_runtime::operations::Grpc::new("dynamic.host.v1", "External", "Exchange")),
+    ..harmos_runtime::operations::WireDeclaration::request::<ExchangeDeclaration>("dynamic.exchange", POLICY)
+};
 
 const EXCHANGE_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<ExchangeDeclaration> =
     harmos_runtime::operations::OperationSpec::<ExchangeDeclaration>::new(&EXCHANGE_DECLARATION_DESCRIPTION);
@@ -80,7 +82,7 @@ const EXCHANGE_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<
 
 #[test]
 fn dynamic_wire_interop() {
-    let contract = UNARY_DECLARATION_OPERATION.wire().contract().unwrap();
+    let contract = UNARY_DECLARATION_OPERATION.declaration.contract().unwrap();
     let operation = Operation::new(&contract, NonZeroUsize::new(4096).unwrap()).unwrap();
     let json = br#"{"small":7,"wide":"18446744073709551615","optional":0}"#;
     let payload = operation.request(json).unwrap();
@@ -118,7 +120,7 @@ fn dynamic_wire_interop() {
 
 #[test]
 fn dynamic_stream_interop() {
-    let contract = EXCHANGE_DECLARATION_OPERATION.wire().contract().unwrap();
+    let contract = EXCHANGE_DECLARATION_OPERATION.declaration.contract().unwrap();
     let operation = Operation::new(&contract, NonZeroUsize::new(4096).unwrap()).unwrap();
     let json = br#"{"small":7,"wide":"9"}"#;
     assert!(operation.client_streaming());
@@ -177,9 +179,14 @@ fn dynamic_managed_stream_validates_overwritten_fragments() {
         cancellation_timeout: Duration::from_millis(100),
         ..POLICY
     };
-    let declaration = harmos_runtime::operations::WireDeclaration::request::<ExchangeDeclaration>("dynamic.exchange", policy)
-        .visibility(harmos_runtime::operations::Visibility::Public)
-        .grpc(harmos_runtime::operations::Grpc::new("dynamic.host.v1", "External", "Exchange").managed());
+    let declaration = harmos_runtime::operations::WireDeclaration {
+        visibility: harmos_runtime::operations::Visibility::Public,
+        grpc: Some(harmos_runtime::operations::Grpc {
+            managed: true,
+            ..harmos_runtime::operations::Grpc::new("dynamic.host.v1", "External", "Exchange")
+        }),
+        ..harmos_runtime::operations::WireDeclaration::request::<ExchangeDeclaration>("dynamic.exchange", policy)
+    };
     let contract = declaration.contract().unwrap();
     let operation = Operation::new(&contract, NonZeroUsize::new(4096).unwrap()).unwrap();
     assert!(operation.request(br#"{"small":7}"#).is_ok());

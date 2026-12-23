@@ -46,8 +46,9 @@ struct ReadContractDeclaration {
     value: String,
 }
 
-static READ_CONTRACT_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<ReadContractDeclaration>(
+static READ_CONTRACT_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    replay: harmos_runtime::operations::ReplaySafety::Idempotent,
+    ..harmos_runtime::operations::WireDeclaration::request::<ReadContractDeclaration>(
         "owned.read",
         OperationPolicy {
             timeout: Duration::from_secs(2),
@@ -62,7 +63,7 @@ static READ_CONTRACT_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDe
             },
         },
     )
-    .replay(harmos_runtime::operations::ReplaySafety::Idempotent);
+};
 
 const READ_CONTRACT_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<ReadContractDeclaration> =
     harmos_runtime::operations::OperationSpec::<ReadContractDeclaration>::new(&READ_CONTRACT_DECLARATION_DESCRIPTION);
@@ -144,7 +145,10 @@ async fn wire_bindings_execute() {
         assert!(resources.events.lock().unwrap().is_empty());
         let invocation = runtime
             .operations
-            .submit_encoded(&format!("host.{}", READ_CONTRACT_DECLARATION_OPERATION.entry().id), protobuf(&Text { value: "hello".into() }))
+            .submit_encoded(
+                &format!("host.{}", READ_CONTRACT_DECLARATION_OPERATION.declaration.id),
+                protobuf(&Text { value: "hello".into() }),
+            )
             .unwrap();
         let response = invocation.await.unwrap();
         assert_eq!(decode_protobuf::<Text>(&response).value, "hello:1");
@@ -155,7 +159,7 @@ async fn wire_bindings_execute() {
         let (runtime, resources) = runtime().await;
         let encoded = runtime
             .operations
-            .submit_encoded(&format!("host.{}", READ_CONTRACT_DECLARATION_OPERATION.entry().id), payload("complete"))
+            .submit_encoded(&format!("host.{}", READ_CONTRACT_DECLARATION_OPERATION.declaration.id), payload("complete"))
             .unwrap()
             .await
             .unwrap();
@@ -192,7 +196,11 @@ async fn owner_assignments_isolate_instances() {
     for owner in ["camera", "simulator"] {
         runtime
             .plugin
-            .register_embedded_batch(
+            .register_embedded(
+                harmos_runtime::operations::Catalog {
+                    operations: vec![read_contract_declaration_operation().unwrap()],
+                    ..Default::default()
+                },
                 harmos_runtime::guest::PluginDefinition {
                     id: owner.into(),
                     version: "1.0.0".parse().unwrap(),
@@ -202,8 +210,7 @@ async fn owner_assignments_isolate_instances() {
                     contributions: Default::default(),
                 },
                 Default::default(),
-                harmos_runtime::operations::Registration::new(harmos_runtime::operations::Lane::default())
-                    .entry(read_contract_declaration_operation().unwrap()),
+                harmos_runtime::operations::Lane::default(),
             )
             .await
             .unwrap();
@@ -246,12 +253,12 @@ fn decode_protobuf<T: harmos_runtime::Portable>(bytes: &[u8]) -> T {
 #[tokio::test]
 async fn wire_registration_uses_supplied_schema_snapshot() {
     use harmos_runtime::operations::Contract;
-    let declaration = READ_CONTRACT_DECLARATION_OPERATION.wire().contract().unwrap();
+    let declaration = READ_CONTRACT_DECLARATION_OPERATION.declaration.contract().unwrap();
     let tiny = harmos_runtime::config::SchemaSettings {
         preparation_bytes: std::num::NonZeroUsize::MIN,
         ..Default::default()
     };
-    assert!(READ_CONTRACT_DECLARATION_OPERATION.wire().contract_with_settings(&tiny).is_err());
+    assert!(READ_CONTRACT_DECLARATION_OPERATION.declaration.contract_with_settings(&tiny).is_err());
     assert!(
         Contract::new_with_settings(
             declaration.operation().clone(),
@@ -283,7 +290,7 @@ async fn wire_registration_uses_supplied_schema_snapshot() {
             if initial || !accepted {
                 assert_eq!(runtime.is_ok(), accepted);
                 if let Ok(runtime) = runtime {
-                    assert!(runtime.operations.definition(READ_CONTRACT_DECLARATION_OPERATION.entry().id).is_ok());
+                    assert!(runtime.operations.definition(READ_CONTRACT_DECLARATION_OPERATION.declaration.id).is_ok());
                     crate::support::app::stop(&runtime).await.unwrap();
                 }
             } else {
@@ -296,7 +303,7 @@ async fn wire_registration_uses_supplied_schema_snapshot() {
                     )
                     .await;
                 assert_eq!(result.is_ok(), accepted);
-                assert_eq!(runtime.operations.definition(READ_CONTRACT_DECLARATION_OPERATION.entry().id).is_ok(), accepted);
+                assert_eq!(runtime.operations.definition(READ_CONTRACT_DECLARATION_OPERATION.declaration.id).is_ok(), accepted);
                 crate::support::app::stop(&runtime).await.unwrap();
             }
         }

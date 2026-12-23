@@ -47,10 +47,12 @@ impl harmos_runtime::state::CatalogCodec for Records {
     }
 }
 fn records_registry() -> harmos_runtime::state::RecordRegistry<Records> {
-    harmos_runtime::state::RecordRegistry::new().entry(<Noted as harmos_runtime::state::Record>::ENTRY, Records::Noted, |value| {
-        let Records::Noted(value) = value;
-        Some(value)
-    })
+    harmos_runtime::state::RecordRegistry {
+        entries: vec![harmos_runtime::state::RegistryEntry::of(<Noted as harmos_runtime::state::Record>::ENTRY, Records::Noted, |value| {
+            let Records::Noted(value) = value;
+            Some(value)
+        })],
+    }
 }
 
 /* === Implementations === */

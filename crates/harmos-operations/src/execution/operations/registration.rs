@@ -193,16 +193,7 @@ impl CatalogDescription {
             }
             return Ok(batch.operations.into_iter().map(|operation| operation.definition).collect());
         }
-        let mut entries = Vec::new();
-        let result: Result<(), std::convert::Infallible> = crate::execution::catalog::try_for_each(self.declarations, |declaration| {
-            entries.push(crate::execution::catalog::Node::Leaf(declaration.operation));
-            Ok(())
-        });
-        match result {
-            Ok(()) => {}
-            Err(error) => match error {},
-        }
-        super::Declarations::from_tree(&entries)
+        super::Declarations::from_tree(self.declarations)
     }
 
     #[doc(hidden)]
@@ -218,11 +209,7 @@ impl CatalogDescription {
 }
 
 impl Catalog {
-    pub fn named(mut self, name: &'static str) -> Self {
-        self.name = name;
-        self
-    }
-    pub fn build(self) -> Result<Self, ServingError> {
+    pub fn validate(&self) -> Result<(), ServingError> {
         let mut names = std::collections::BTreeSet::new();
         for operation in &self.operations {
             operation.validate_definition()?;
@@ -232,7 +219,7 @@ impl Catalog {
                 }));
             }
         }
-        Ok(self)
+        Ok(())
     }
     pub fn contracts(&self) -> Result<Vec<Contract>, super::ContractError> {
         self.operations.iter().map(OperationFactory::contract).collect()
@@ -240,29 +227,11 @@ impl Catalog {
     pub fn definitions(&self) -> Result<Vec<OperationDefinition>, crate::operations::Error> {
         Ok(self.operations.iter().map(|operation| operation.definition.clone()).collect())
     }
+}
 
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn entry(mut self, operation: OperationFactory) -> Self {
-        self.operations.push(operation);
-        self
-    }
-
-    pub fn entry_named(self, operation: OperationFactory, id: &str) -> Result<Self, ServingError> {
-        Ok(self.entry(operation.with_id(id)?))
-    }
-
-    pub fn extend(mut self, catalog: Catalog) -> Result<Self, ServingError> {
-        let batch = catalog.build()?;
-        self.operations.extend(batch.operations);
-        self.services.extend(batch.services);
-        Ok(self)
-    }
-
+impl OperationFactory {
     #[doc(hidden)]
-    pub fn carrier<D, O>(mut self, specification: super::OperationSpec<D>) -> Result<Self, ServingError>
+    pub fn carrier<D, O>(specification: super::OperationSpec<D>) -> Result<Self, ServingError>
     where
         D: super::RequestShape,
         O: Carrier<Declaration = D>,
@@ -270,20 +239,19 @@ impl Catalog {
         let definition = specification.declared().map_err(ServingError::Declaration)?;
         let declared = definition.clone();
         let named = specification;
-        let original_id = specification.declaration.operation.id;
+        let original_id = specification.declaration.id;
         let grant = specification.grant;
         let contract = specification.declaration;
         let callees = specification.callees;
-        self.operations.push(OperationFactory {
+        Ok(Self {
             resources: &[],
             operations: std::sync::Arc::new(move || {
                 callees
                     .iter()
                     .map(|declaration| {
                         Ok(super::calls::OperationDependency {
-                            id: declaration.operation.id.to_owned(),
-                            fingerprint: (declaration.operation.fingerprint)(declaration.operation.id)
-                                .map_err(ServingError::Declaration)?,
+                            id: declaration.id.to_owned(),
+                            fingerprint: (declaration.fingerprint)(declaration.id).map_err(ServingError::Declaration)?,
                         })
                     })
                     .collect()
@@ -399,26 +367,9 @@ impl Catalog {
                 .map(|prepared| prepared.memory())
             },
             decoding_memory: <D::Request as crate::execution::Message>::decoding_memory,
-        });
-        Ok(self)
+        })
     }
 
-    pub fn service<S: Service>(mut self, local_id: &str, policy: ServicePolicy) -> Self {
-        self.services.push(ServiceFactory {
-            local_id: local_id.to_owned(),
-            policy,
-            initialize: |context| {
-                Box::pin(async move {
-                    let service = S::initialize(context).await.map_err(service_error)?;
-                    Ok(Box::new(InitializedService { service }) as Box<dyn ServiceInstance>)
-                })
-            },
-        });
-        self
-    }
-}
-
-impl OperationFactory {
     #[doc(hidden)]
     pub fn prepare_carrier<C: Carrier>(
         dependencies: ResourceSet, request: <C::Declaration as RequestShape>::Request, endpoints: C::StreamEndpoints,
@@ -657,6 +608,19 @@ impl<O: Carrier> NativeInstance for CarrierOperation<O> {
 }
 
 impl ServiceFactory {
+    pub fn of<S: Service>(local_id: &str, policy: ServicePolicy) -> Self {
+        Self {
+            local_id: local_id.to_owned(),
+            policy,
+            initialize: |context| {
+                Box::pin(async move {
+                    let service = S::initialize(context).await.map_err(service_error)?;
+                    Ok(Box::new(InitializedService { service }) as Box<dyn ServiceInstance>)
+                })
+            },
+        }
+    }
+
     pub fn initialize(&self, context: ExecutionContext) -> ServiceFuture<'static, Box<dyn ServiceInstance>> {
         (self.initialize)(context)
     }

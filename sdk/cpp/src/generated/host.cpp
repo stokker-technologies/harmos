@@ -122,9 +122,9 @@ InstanceState HostInvocationsResource::cancel(const uint64_t &instance, const st
 HostInvocationsWatch HostInvocationsResource::watch(const uint64_t &instance, size_t max_item_bytes, HostInvocationsWatchOptions options) {
   InvocationsWatchRequest request;
   request.set_instance(instance);
-  auto operation = Operation<InvocationsWatchRequest, InvocationsWatchResponse>("harmos.plugin.v1.Invocations/Watch", VISIBILITY_PUBLIC);
+  auto operation = Operation<InvocationsWatchRequest, InvocationsWatchResponse>("harmos.plugin.v1.Invocations/Watch", VISIBILITY_PUBLIC, {},
+                                                                                {.watch = true});
   (void)options;
-  operation.watch();
   auto incoming = std::make_shared<Watching<InvocationsWatchResponse>>(context.watch(operation, request, max_item_bytes));
   return HostInvocationsWatch([incoming]() -> optional<InstanceState> {
     auto response = incoming->next();
@@ -142,7 +142,7 @@ namespace harmos::plugin {
 HostRoot Context::host() {
   return {{*this}, {*this}, {*this}, {*this}};
 }
-Registrar &Registrar::add(HostOperation operation) {
+void Registrar::add(HostOperation operation) {
   switch (operation) {
   case HostOperation::InvocationsGet:
     return add(Dependency{Operation<InvocationsGetRequest, InvocationsGetResponse>("harmos.plugin.v1.Invocations/Get", VISIBILITY_PUBLIC)});
@@ -150,8 +150,8 @@ Registrar &Registrar::add(HostOperation operation) {
     return add(Dependency{
         Operation<InvocationsCancelRequest, InvocationsCancelResponse>("harmos.plugin.v1.Invocations/Cancel", VISIBILITY_PUBLIC)});
   case HostOperation::InvocationsWatch:
-    return add(Dependency{
-        Operation<InvocationsWatchRequest, InvocationsWatchResponse>("harmos.plugin.v1.Invocations/Watch", VISIBILITY_PUBLIC).watch()});
+    return add(Dependency{Operation<InvocationsWatchRequest, InvocationsWatchResponse>("harmos.plugin.v1.Invocations/Watch",
+                                                                                       VISIBILITY_PUBLIC, {}, {.watch = true})});
   case HostOperation::OperationsList:
     return add(Dependency{Operation<OperationsListRequest, OperationsListResponse>("harmos.plugin.v1.Operations/List", VISIBILITY_PUBLIC)});
   case HostOperation::OperationsGet:
@@ -165,8 +165,7 @@ Registrar &Registrar::add(HostOperation operation) {
     return add(Dependency{Operation<StatePutRequest, StatePutResponse>("harmos.plugin.v1.plugins.State/Put", VISIBILITY_PUBLIC)});
   case HostOperation::SubscriptionsSubscribe:
     return add(Dependency{Operation<SubscriptionsSubscribeRequest, SubscriptionsSubscribeResponse>(
-                              "harmos.plugin.v1.Subscriptions/Subscribe", VISIBILITY_PUBLIC)
-                              .watch()});
+        "harmos.plugin.v1.Subscriptions/Subscribe", VISIBILITY_PUBLIC, {}, {.watch = true})});
   case HostOperation::TimeGet:
     return add(Dependency{Operation<TimeGetRequest, TimeGetResponse>("harmos.plugin.v1.Time/Get", VISIBILITY_PUBLIC)});
   case HostOperation::TimeSleep:

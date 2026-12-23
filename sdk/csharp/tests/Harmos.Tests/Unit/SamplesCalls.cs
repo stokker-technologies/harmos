@@ -29,7 +29,7 @@ public sealed class SamplesCalls
   {
     var starts = 0;
     var stops = 0;
-    var plugin = new Harmos.Plugins.Plugin("google", "1.0.0").Register(ctx => ctx.Register(
+    var plugin = new Harmos.Plugins.Plugin("google", "1.0.0", ctx => ctx.Register(
         "google.fixture", new Duration { Seconds = 1 }, context => Task.FromResult(new StringValue { Value = "sample" }),
         onStart: context =>
         {
@@ -365,11 +365,11 @@ public sealed class SamplesCalls
     ];
     var plugins = new[]
     {
-      new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register("tests.fixture", new Duration { Seconds = 1 },
+      new Harmos.Plugins.Plugin("tests", "1.0.0", ctx => ctx.Register("tests.fixture", new Duration { Seconds = 1 },
           context => Task.FromResult(rows[context.Sequence - 1]))),
-      new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register<Reading, ReadingColumns>("tests.fixture", new Duration { Seconds = 1 },
+      new Harmos.Plugins.Plugin("tests", "1.0.0", ctx => ctx.Register<Reading, ReadingColumns>("tests.fixture", new Duration { Seconds = 1 },
           (context, window) => Task.FromResult(columns))),
-      new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register<Reading>("tests.fixture", new Duration { Seconds = 1 },
+      new Harmos.Plugins.Plugin("tests", "1.0.0", ctx => ctx.Register<Reading>("tests.fixture", new Duration { Seconds = 1 },
           (context, window) => Task.FromResult<IReadOnlyList<Reading>>(rows)))
     };
     foreach (var plugin in plugins)
@@ -390,7 +390,7 @@ public sealed class SamplesCalls
   public async Task WindowPartsSplitAtSampleBoundariesWithinTheMessageLimit()
   {
     const ulong limit = 40;
-    var plugin = new Harmos.Plugins.Plugin("google", "1.0.0").Register(ctx => ctx.Register("google.fixture", new Duration { Seconds = 1 },
+    var plugin = new Harmos.Plugins.Plugin("google", "1.0.0", ctx => ctx.Register("google.fixture", new Duration { Seconds = 1 },
         context => Task.FromResult(new StringValue { Value = $"sample{context.Sequence}" })));
     var call = new Call();
     var serving = Serve(plugin, limit).Samples(call, call, call.Context);
@@ -419,7 +419,7 @@ public sealed class SamplesCalls
   public async Task SampleLargerThanTheMessageLimitFailsTheWindowBeforeAnyPart(ulong large)
   {
     const ulong limit = 24;
-    var plugin = new Harmos.Plugins.Plugin("google", "1.0.0").Register(ctx => ctx.Register("google.fixture", new Duration { Seconds = 1 },
+    var plugin = new Harmos.Plugins.Plugin("google", "1.0.0", ctx => ctx.Register("google.fixture", new Duration { Seconds = 1 },
         context => Task.FromResult(new StringValue { Value = new string('x', context.Sequence == large ? 32 : 1) })));
     var call = new Call();
     var serving = Serve(plugin, limit).Samples(call, call, call.Context);
@@ -443,7 +443,7 @@ public sealed class SamplesCalls
     foreach (var registration in incomplete)
     {
       var call = new Call("tests.fixture");
-      var serving = Serve(new Harmos.Plugins.Plugin("tests", "1.0.0").Register(registration)).Samples(call, call, call.Context);
+      var serving = Serve(new Harmos.Plugins.Plugin("tests", "1.0.0", registration)).Samples(call, call, call.Context);
       await call.Grant(1, 2);
       var refusal = await Assert.ThrowsAsync<RpcException>(() => serving);
       Assert.Equal(StatusCode.Internal, refusal.StatusCode);
@@ -479,7 +479,7 @@ public sealed class SamplesCalls
   {
     foreach (var strict in new[] { false, true })
     {
-      var plugin = new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register<Reading, ReadingColumns>("tests.fixture",
+      var plugin = new Harmos.Plugins.Plugin("tests", "1.0.0", ctx => ctx.Register<Reading, ReadingColumns>("tests.fixture",
           new Duration { Seconds = 1 }, (context, window) => throw new InvalidOperationException("Read Buffer: Restart the Device"), strict: strict));
       var call = new Call("tests.fixture");
       var serving = Serve(plugin).Samples(call, call, call.Context);
@@ -582,17 +582,23 @@ public sealed class SamplesCalls
   }
 
   private static Harmos.Plugins.Plugin Collection(Func<Harmos.Plugins.Context, Task<IReadOnlyList<(string, IMessage)>>> observer,
-      Func<Harmos.Plugins.Context, Task>? onStop = null) => new Harmos.Plugins.Plugin("tests", "1.0.0").Register(ctx => ctx.Register(
+      Func<Harmos.Plugins.Context, Task>? onStop = null) => new Harmos.Plugins.Plugin("tests", "1.0.0", ctx => ctx.Register(
       [new CollectionStream("tests.trip", StringValue.Descriptor), new CollectionStream("tests.rail", Reading.Descriptor)],
       new Duration { Seconds = 1 }, observer, onStop: onStop));
 
   private static PluginService Service(Func<Harmos.Plugins.Context, Task<StringValue>> observer, bool device = false)
   {
-    var plugin = new Harmos.Plugins.Plugin("google", "1.0.0").Register(ctx => ctx.Register(Echo)).Register(ctx => ctx.Register(Watch)).Register(ctx => ctx.Register(HostOperation.TimeGet)).Register(ctx => ctx.Register(HostOperation.PluginsSettingsList));
-    plugin = device
-        ? plugin.Register(ctx => ctx.Register<StringValue>("google.fixture", async (context, publisher) => { await context.CancelledAsync(); }))
-        : plugin.Register(ctx => ctx.Register("google.fixture", new Duration { Seconds = 1 }, observer));
-    return Serve(plugin);
+    return Serve(new Harmos.Plugins.Plugin("google", "1.0.0", ctx =>
+    {
+      ctx.Register(Echo);
+      ctx.Register(Watch);
+      ctx.Register(HostOperation.TimeGet);
+      ctx.Register(HostOperation.PluginsSettingsList);
+      if (device)
+        ctx.Register<StringValue>("google.fixture", async (context, publisher) => { await context.CancelledAsync(); });
+      else
+        ctx.Register("google.fixture", new Duration { Seconds = 1 }, observer);
+    }));
   }
 
   private static PluginService Serve(Harmos.Plugins.Plugin plugin, ulong messageBytes = 1 << 20) =>

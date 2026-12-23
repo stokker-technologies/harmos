@@ -428,11 +428,12 @@ fn host(methods: &[Method], type_names: &BTreeMap<String, String>, namespace: &s
                     source.push("  }".to_owned());
                 }
             }
-            source.push(format!("  auto operation = Operation<{request}, {response}>(\"{}\", VISIBILITY_PUBLIC);", method.identity()));
+            let watch = if method.server_streaming { ", {}, {.watch = true}" } else { "" };
+            source
+                .push(format!("  auto operation = Operation<{request}, {response}>(\"{}\", VISIBILITY_PUBLIC{watch});", method.identity()));
             if method.server_streaming {
                 source.extend([
                     format!("  (void){options};"),
-                    "  operation.watch();".to_owned(),
                     format!("  auto incoming = std::make_shared<Watching<{response}>>(context.watch(operation, request, {maximum}));"),
                     format!("  return Host{name}([incoming]() -> std::optional<{value_type}> {{"),
                     "    auto response = incoming->next();".to_owned(),
@@ -489,19 +490,19 @@ fn host(methods: &[Method], type_names: &BTreeMap<String, String>, namespace: &s
         Some(segment) => source.extend([
             "}".to_owned(),
             format!("namespace {namespace} {{"),
-            format!("Registrar& Registrar::add({segment}::HostOperation operation) {{"),
+            format!("void Registrar::add({segment}::HostOperation operation) {{"),
             format!("  using {segment}::HostOperation;"),
             "  using ::harmos::VISIBILITY_PUBLIC;".to_owned(),
             "  using ::harmos::plugin::Operation;".to_owned(),
             "  using ::harmos::plugin::Dependency;".to_owned(),
         ]),
-        None => source.push("Registrar& Registrar::add(HostOperation operation) {".to_owned()),
+        None => source.push("void Registrar::add(HostOperation operation) {".to_owned()),
     }
     source.push("  switch (operation) {".to_owned());
     for (method, name) in methods.iter().zip(&operation_names) {
-        let watch = if method.server_streaming { ".watch()" } else { "" };
+        let watch = if method.server_streaming { ", {}, {.watch = true}" } else { "" };
         source.push(format!(
-            "    case HostOperation::{name}: return add(Dependency{{Operation<{}, {}>(\"{}\", VISIBILITY_PUBLIC){watch}}});",
+            "    case HostOperation::{name}: return add(Dependency{{Operation<{}, {}>(\"{}\", VISIBILITY_PUBLIC{watch})}});",
             wire_names[method.request.as_str()],
             wire_names[method.response.as_str()],
             method.identity()

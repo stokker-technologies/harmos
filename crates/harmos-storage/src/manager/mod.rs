@@ -307,14 +307,14 @@ impl StorageManager {
 
 impl StorageManager {
     pub fn new(backends: StorageBackends, settings: StorageSettings) -> Result<Self> {
-        Self::with_catalog(super::ObjectCatalog::new(), backends, settings)
+        Self::with_catalog(super::ObjectCatalog::default(), backends, settings)
     }
 
     pub fn with_catalog(catalog: super::ObjectCatalog, backends: StorageBackends, settings: StorageSettings) -> Result<Self> {
         Self::with_catalog_execution(catalog, backends, settings, Execution::default())
     }
     pub fn with_execution(backends: StorageBackends, settings: StorageSettings, execution: Execution) -> Result<Self> {
-        Self::with_catalog_execution(super::ObjectCatalog::new(), backends, settings, execution)
+        Self::with_catalog_execution(super::ObjectCatalog::default(), backends, settings, execution)
     }
     #[tracing::instrument(name = "storage.manager.new", level = "debug", skip_all)]
     pub fn with_catalog_execution(

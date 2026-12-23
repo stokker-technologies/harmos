@@ -128,10 +128,11 @@ pub(super) struct EchoDeclaration {
     pub value: String,
 }
 
-pub(super) static ECHO_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<EchoDeclaration>("fixture.echo", ECHO_POLICY)
-        .replay(harmos_runtime::operations::ReplaySafety::Idempotent)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+pub(super) static ECHO_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    replay: harmos_runtime::operations::ReplaySafety::Idempotent,
+    visibility: harmos_runtime::operations::Visibility::Public,
+    ..harmos_runtime::operations::WireDeclaration::request::<EchoDeclaration>("fixture.echo", ECHO_POLICY)
+};
 
 pub(super) const ECHO_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<EchoDeclaration> =
     harmos_runtime::operations::OperationSpec::<EchoDeclaration>::new(&ECHO_DECLARATION_DESCRIPTION);
@@ -146,8 +147,10 @@ pub(super) struct PrivateEchoDeclaration {
 }
 
 pub(super) static PRIVATE_ECHO_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<PrivateEchoDeclaration>("fixture.protected_echo", ECHO_POLICY)
-        .replay(harmos_runtime::operations::ReplaySafety::Idempotent);
+    harmos_runtime::operations::WireDeclaration {
+        replay: harmos_runtime::operations::ReplaySafety::Idempotent,
+        ..harmos_runtime::operations::WireDeclaration::request::<PrivateEchoDeclaration>("fixture.protected_echo", ECHO_POLICY)
+    };
 
 pub(super) const PRIVATE_ECHO_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<PrivateEchoDeclaration> =
     harmos_runtime::operations::OperationSpec::<PrivateEchoDeclaration>::new(&PRIVATE_ECHO_DECLARATION_DESCRIPTION);
@@ -162,8 +165,10 @@ pub(super) struct NestedDeclaration {
 }
 
 pub(super) static NESTED_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<NestedDeclaration>("fixture.nested_echo", NESTED_POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+    harmos_runtime::operations::WireDeclaration {
+        visibility: harmos_runtime::operations::Visibility::Public,
+        ..harmos_runtime::operations::WireDeclaration::request::<NestedDeclaration>("fixture.nested_echo", NESTED_POLICY)
+    };
 
 pub(super) const NESTED_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<NestedDeclaration> =
     harmos_runtime::operations::OperationSpec::<NestedDeclaration>::new(&NESTED_DECLARATION_DESCRIPTION);
@@ -348,7 +353,7 @@ pub(super) async fn nested_declaration_handler(
     let destination = ctx.resource::<Destination>().expect("declared resource is registered");
     let result: ::core::result::Result<String, Failed> = async move {
         let reply = context
-            .call_encoded(&format!("{}.{}", destination.0, PRIVATE_ECHO_DECLARATION_OPERATION.entry().id), protobuf(&request))
+            .call_encoded(&format!("{}.{}", destination.0, PRIVATE_ECHO_DECLARATION_OPERATION.declaration.id), protobuf(&request))
             .await?;
         Ok(decode_protobuf::<String>(&reply))
     }
@@ -382,7 +387,8 @@ async fn same_lane_declaration_handler(
         resources.prepared.fetch_add(1, Ordering::SeqCst);
     }
     let result: ::core::result::Result<String, Failed> = async move {
-        let reply = context.call_encoded(&format!("host.{}", PRIVATE_ECHO_DECLARATION_OPERATION.entry().id), protobuf(&request)).await?;
+        let reply =
+            context.call_encoded(&format!("host.{}", PRIVATE_ECHO_DECLARATION_OPERATION.declaration.id), protobuf(&request)).await?;
         Ok(decode_protobuf::<String>(&reply))
     }
     .await;
@@ -407,8 +413,8 @@ pub(super) async fn detached_declaration_handler(
     let context = host.borrow();
     let result: ::core::result::Result<String, Failed> = async move {
         let started = resources.wire_started.notified();
-        let _child =
-            context.submit_encoded(&format!("host.{}", PRIVATE_ECHO_DECLARATION_OPERATION.entry().id), protobuf(&Text::from("block")))?;
+        let _child = context
+            .submit_encoded(&format!("host.{}", PRIVATE_ECHO_DECLARATION_OPERATION.declaration.id), protobuf(&Text::from("block")))?;
         started.await;
         Ok("parent".to_owned())
     }
@@ -447,7 +453,7 @@ async fn malformed_payload_refused() {
         .await
         .unwrap();
     assert!(matches!(
-        runtime.operations.submit_encoded(&format!("host.{}", ECHO_DECLARATION_OPERATION.entry().id), vec![0xff]),
+        runtime.operations.submit_encoded(&format!("host.{}", ECHO_DECLARATION_OPERATION.declaration.id), vec![0xff]),
         Err(Error::OperationPayload { .. })
     ));
     // The refused payload constructs nothing.
@@ -465,7 +471,7 @@ async fn decode_panic_refused() {
         .await
         .unwrap();
     assert!(matches!(
-        runtime.operations.submit_encoded(&format!("host.{}", CODEC_OPERATION.entry().id), protobuf(&Text::from("decode_panic"))),
+        runtime.operations.submit_encoded(&format!("host.{}", CODEC_OPERATION.declaration.id), protobuf(&Text::from("decode_panic"))),
         Err(Error::OperationPanicked { .. })
     ));
     // The panic stays inside submission and constructs nothing.
@@ -483,7 +489,7 @@ async fn encode_panic_settles() {
         .await
         .unwrap();
     assert!(matches!(
-        runtime.operations.call_encoded(&format!("host.{}", CODEC_OPERATION.entry().id), protobuf(&Text::from("encode_panic"))).await,
+        runtime.operations.call_encoded(&format!("host.{}", CODEC_OPERATION.declaration.id), protobuf(&Text::from("encode_panic"))).await,
         Err(Error::OperationPanicked { .. })
     ));
     // The response panics after one completed run.
@@ -508,7 +514,7 @@ async fn decode_races_replacement() {
             std::thread::spawn(move || {
                 tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
                     operations
-                        .unregister(&harmos_runtime::QualifiedId::qualify("host", CODEC_OPERATION.entry().id).unwrap())
+                        .unregister(&harmos_runtime::QualifiedId::qualify("host", CODEC_OPERATION.declaration.id).unwrap())
                         .await
                         .unwrap();
                     operations
@@ -525,14 +531,14 @@ async fn decode_races_replacement() {
         }));
     });
     assert!(matches!(
-        runtime.operations.submit_encoded(&format!("host.{}", CODEC_OPERATION.entry().id), protobuf(&Text::from("original"))),
+        runtime.operations.submit_encoded(&format!("host.{}", CODEC_OPERATION.declaration.id), protobuf(&Text::from("original"))),
         Err(Error::Closing { .. })
     ));
     assert_eq!(old.prepared.load(Ordering::SeqCst), 0);
     assert_eq!(replacement.prepared.load(Ordering::SeqCst), 0);
     let reply = runtime
         .operations
-        .call_encoded(&format!("host.{}", CODEC_OPERATION.entry().id), protobuf(&Text::from("replacement")))
+        .call_encoded(&format!("host.{}", CODEC_OPERATION.declaration.id), protobuf(&Text::from("replacement")))
         .await
         .unwrap();
     assert_eq!(decode_protobuf::<Text>(&reply).value, "replacement");
@@ -585,7 +591,7 @@ async fn success_joins_unawaited() {
     assert_eq!(owner.wire_joined.load(Ordering::SeqCst), 1);
     runtime
         .operations
-        .unregister(&harmos_runtime::QualifiedId::qualify("host", PRIVATE_ECHO_DECLARATION_OPERATION.entry().id).unwrap())
+        .unregister(&harmos_runtime::QualifiedId::qualify("host", PRIVATE_ECHO_DECLARATION_OPERATION.declaration.id).unwrap())
         .await
         .unwrap();
     crate::support::app::stop(&runtime).await.unwrap();

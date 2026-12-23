@@ -43,7 +43,13 @@ enum Change {}
 /* === Implementations === */
 
 impl harmos_runtime::streams::StreamRow for PresentedSample {
-    const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry::new("presentation.samples", 8).label("InstanceSamplesResponse").description("Portable samples").tags(&["lab"]).attributes_json(r#"{"acme.owner":{"type":"text","value":"bench"},"config":{"type":"object","value":{"gain":{"type":"integer","value":"2"},"channels":{"type":"array","value":[{"type":"integer","value":"1"},{"type":"integer","value":"2"}]}}}}"#);
+    const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+        label: "InstanceSamplesResponse",
+        description: Some("Portable samples"),
+        tags: &["lab"],
+        attributes_json: r#"{"acme.owner":{"type":"text","value":"bench"},"config":{"type":"object","value":{"gain":{"type":"integer","value":"2"},"channels":{"type":"array","value":[{"type":"integer","value":"1"},{"type":"integer","value":"2"}]}}}}"#,
+        ..harmos_runtime::StreamEntry::new("presentation.samples", 8)
+    };
 }
 
 impl Transaction<State> for Change {
@@ -175,14 +181,19 @@ mod streams {
     /* === Implementations === */
 
     impl harmos_runtime::streams::StreamRow for Pulse {
-        const ENTRY: harmos_runtime::StreamEntry<Self> =
-            harmos_runtime::StreamEntry::new("pulse", 4).label("Pulse").description("A waveform-shaped row.");
+        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+            label: "Pulse",
+            description: Some("A waveform-shaped row."),
+            ..harmos_runtime::StreamEntry::new("pulse", 4)
+        };
     }
 
     impl harmos_runtime::streams::StreamRow for Reading {
-        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry::new("reading", 2)
-            .label("Reading")
-            .description("A second vertical row proves dispatch and demand stay per-stream.");
+        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+            label: "Reading",
+            description: Some("A second vertical row proves dispatch and demand stay per-stream."),
+            ..harmos_runtime::StreamEntry::new("reading", 2)
+        };
     }
 
     impl<'de> Deserialize<'de> for Pulse {
@@ -242,7 +253,10 @@ fn row_and_stream_values_preserve_presentation() {
 
 #[test]
 fn stream_values_validate_identity_window_and_presentation() {
-    let valid = harmos_runtime::StreamEntry::<PresentedSample>::new("values.samples", 4).label("InstanceSamplesResponse");
+    let valid = harmos_runtime::StreamEntry::<PresentedSample> {
+        label: "InstanceSamplesResponse",
+        ..harmos_runtime::StreamEntry::<PresentedSample>::new("values.samples", 4)
+    };
     assert_eq!(valid.build().unwrap().metadata().label, "InstanceSamplesResponse");
     assert!(matches!(
         harmos_runtime::StreamEntry::<PresentedSample>::new("bad/path", 4).build(),
@@ -252,6 +266,16 @@ fn stream_values_validate_identity_window_and_presentation() {
         harmos_runtime::StreamEntry::<PresentedSample>::new("values.samples", 0).build(),
         Err(harmos_domain::streams::Error::ZeroWindow { .. })
     ));
-    assert!(matches!(valid.attributes_json("broken").build(), Err(harmos_domain::streams::Error::Metadata { .. })));
-    assert!(matches!(valid.tags(&["duplicate", "duplicate"]).build(), Err(harmos_domain::streams::Error::Metadata { .. })));
+    assert!(matches!(
+        harmos_runtime::StreamEntry { attributes_json: "broken", ..valid }.build(),
+        Err(harmos_domain::streams::Error::Metadata { .. })
+    ));
+    assert!(matches!(
+        harmos_runtime::StreamEntry {
+            tags: &["duplicate", "duplicate"],
+            ..valid
+        }
+        .build(),
+        Err(harmos_domain::streams::Error::Metadata { .. })
+    ));
 }

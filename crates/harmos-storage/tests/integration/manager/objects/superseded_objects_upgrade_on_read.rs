@@ -76,11 +76,15 @@ impl StoredObject for Angle {
 /* === Private Functions === */
 
 fn released() -> ObjectCatalog {
-    ObjectCatalog::new().entry(ObjectDefinition::of::<AngleV1>())
+    ObjectCatalog {
+        entries: vec![ObjectDefinition::of::<AngleV1>()],
+    }
 }
 
 fn current() -> ObjectCatalog {
-    ObjectCatalog::new().entry(ObjectDefinition::of::<Angle>()).entry(ObjectDefinition::superseded::<AngleV1>())
+    ObjectCatalog {
+        entries: vec![ObjectDefinition::of::<Angle>(), ObjectDefinition::superseded::<AngleV1>()],
+    }
 }
 
 fn manager(catalog: ObjectCatalog, primary: &Arc<Backend>, recovery: &Arc<RecoveryBackend>) -> StorageManager {
@@ -168,7 +172,13 @@ async fn superseded_objects_upgrade_on_read() {
     let admitted = storage.write_object(&AngleV1 { id: "c".into(), degrees: 90.0 }).await.unwrap();
     storage.flush_until(&admitted.position).await.unwrap();
     storage.close().await.unwrap();
-    let storage = manager(ObjectCatalog::new().entry(ObjectDefinition::of::<Angle>()), &primary, &recovery);
+    let storage = manager(
+        ObjectCatalog {
+            entries: vec![ObjectDefinition::of::<Angle>()],
+        },
+        &primary,
+        &recovery,
+    );
     super::super::fixture::start(&storage).await;
     assert!(storage.get_object::<Angle>(&"c".to_owned(), ObjectVersion::Latest).await.is_err());
     storage.close().await.unwrap();

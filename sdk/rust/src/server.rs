@@ -48,8 +48,8 @@ use tonic::{Request, Response, Status, Streaming, transport};
 use crate::{
     Context, Error, Plugin, Result, columns,
     context::ChildOutput,
-    operation::Handler,
-    stream::{Lifecycle, Observer, Runs},
+    operation::{Handler, LocalFuture},
+    stream::{Hook, Observer, Runs},
 };
 use harmos_protocol::{
     model::Declarations,
@@ -107,6 +107,12 @@ struct Publication {
     producer: Option<Arc<dyn Handler>>,
 }
 
+/// Runs a Listener Hook and Marks Its Completed Effect, Which Its Reply May Lose to a Cancellation.
+struct Completing {
+    hook: Arc<dyn Handler>,
+    completed: Arc<AtomicBool>,
+}
+
 struct Job {
     handler: Arc<dyn Handler>,
     context: Context,
@@ -121,6 +127,20 @@ struct Job {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Handler for Completing {
+    fn validate(&self, payload: &[u8]) -> result::Result<(), Status> {
+        self.hook.validate(payload)
+    }
+
+    fn execute<'a>(&'a self, context: &'a Context, payload: Vec<u8>) -> LocalFuture<'a, Result<Vec<u8>>> {
+        Box::pin(async move {
+            let reply = self.hook.execute(context, payload).await?;
+            self.completed.store(true, Ordering::Release);
+            Ok(reply)
+        })
+    }
+}
 
 impl Cleanup {
     pub(crate) fn run(&self) -> Result<()> {
@@ -253,11 +273,12 @@ pub(crate) async fn run(
     let executor = tokio::task::spawn_local(execute(receiver));
     let requires = Plugin::requirements(&declarations);
     let streams = plugin
+        .catalog
         .streams
         .into_iter()
         .map(|stream| {
             // Declarations Refused Every Observer Without Columns Before Serving.
-            let observer = plugin.observers.iter().find(|observer| observer.stream == stream.declaration.id).cloned();
+            let observer = plugin.catalog.observers.iter().find(|observer| observer.sampler.stream == stream.declaration.id).cloned();
             (stream.declaration.id, Publication { observer, producer: stream.producer })
         })
         .collect();
@@ -278,7 +299,13 @@ pub(crate) async fn run(
             sdk_version: env!("CARGO_PKG_VERSION").into(),
             message_bytes: message_bytes as u64,
         },
-        operations: plugin.operations.into_iter().chain(plugin.files).map(|operation| (operation.contract.id, operation.handler)).collect(),
+        operations: plugin
+            .catalog
+            .operations
+            .into_iter()
+            .chain(plugin.catalog.files)
+            .map(|operation| (operation.id, operation.handler.run))
+            .collect(),
         streams,
         requires,
         message_bytes,
@@ -427,7 +454,7 @@ async fn samples(
     // Parts of the Answered Window Still to Send, in Order.
     let mut parts = VecDeque::new();
     let mut sequence = 0;
-    let collection = observer.as_ref().is_some_and(|observer| observer.columns.is_none());
+    let collection = observer.as_ref().is_some_and(|observer| observer.sampler.columns.is_none());
     let mut active = false;
     let result = async {
     loop {
@@ -446,10 +473,10 @@ async fn samples(
                 match frame.frame {
                     Some(instance_samples_request::Frame::Demand(demand)) if observer.is_some() => {
                         let observer = observer.as_ref().expect("sampling observer");
-                        let members = observer.members.lock().expect("collection members lock is healthy").clone();
                         let mut selected = BTreeSet::new();
                         for stream in &demand.streams {
-                            let declared = if collection { members.contains_key(stream) } else { stream == &observer.stream };
+                            let members = observer.sampler.members.get();
+                            let declared = members.map_or(stream == &observer.sampler.stream, |members| members.contains_key(stream));
                             if !declared || !selected.insert(stream) {
                                 return Err(Status::invalid_argument("Change Collection Demand: select each declared member at most once"));
                             }
@@ -468,7 +495,7 @@ async fn samples(
                         while rows.try_recv().is_ok() {}
                         if active != wanted {
                             if !wanted { active = false; }
-                            transition(&jobs, &observer.lifecycle, &context, wanted, Some(&mut *input), output).await?;
+                            transition(&jobs, observer, &context, wanted, Some(&mut *input), output).await?;
                             active = wanted;
                         }
                         output.send(Ok(InstanceSamplesResponse {
@@ -503,6 +530,7 @@ async fn samples(
                         window_context.queue.call_changes = context.queue.call_changes.clone();
                         window_context.samples = context.samples.clone();
                         window_context.sequence = window.sequence;
+                        window_context.strict = observer.strict;
                         window_context.capturing_executions = window.capturing_executions.clone();
                         window_context.failure_mapper = context.failure_mapper.clone();
                         window_context.queue.output = Some(ChildOutput::Samples {
@@ -510,7 +538,7 @@ async fn samples(
                         });
                         context = window_context;
                         let payload = Message::encode_to_vec(&window);
-                        observing = Some((window.count, dispatch(&jobs, observer.handler.clone(), context.clone(), payload).await?));
+                        observing = Some((window.count, dispatch(&jobs, observer.sampler.handler.clone(), context.clone(), payload).await?));
                     }
                     Some(instance_samples_request::Frame::WindDown(true)) => context.request_wind_down(),
                     Some(instance_samples_request::Frame::Child(child)) if observing.is_some() => context.reply(child).await?,
@@ -536,7 +564,7 @@ async fn samples(
                     Error::Transport(status) if collection => status,
                     error => Status::internal(error.to_string()),
                 })?;
-                if let Some(layout) = &observer.as_ref().expect("Validated Window Observer").columns {
+                if let Some(layout) = &observer.as_ref().expect("Validated Window Observer").sampler.columns {
                     let layout = layout.as_ref().expect("validated observer columns");
                     for run in Runs::decode(answer.as_slice()).map_err(|error| Status::internal(error.to_string()))?.runs {
                         parts.extend(columns::parts(layout, run, count, message_bytes)?);
@@ -576,7 +604,7 @@ async fn samples(
         complete.cancel().await;
     }
     let stopped = if active {
-        transition(&jobs, &observer.as_ref().expect("collection observer").lifecycle, &context, false, None, output).await
+        transition(&jobs, observer.as_ref().expect("collection observer"), &context, false, None, output).await
     } else {
         Ok(())
     };
@@ -589,30 +617,34 @@ async fn samples(
 }
 
 async fn transition(
-    jobs: &mpsc::Sender<Job>, lifecycle: &Lifecycle, context: &Context, start: bool, input: Option<&mut Streaming<InstanceSamplesRequest>>,
+    jobs: &mpsc::Sender<Job>, observer: &Observer, context: &Context, start: bool, input: Option<&mut Streaming<InstanceSamplesRequest>>,
     output: &mpsc::Sender<result::Result<InstanceSamplesResponse, Status>>,
 ) -> result::Result<(), Status> {
-    let mut active = lifecycle.active.lock().await;
+    let mut active = observer.sampler.active.lock().await;
     let hook = if start {
         if *active == 0 {
-            lifecycle.start.as_ref()
+            observer.on_start.as_ref()
         } else {
             None
         }
     } else {
         *active -= 1;
         if *active == 0 {
-            lifecycle.stop.as_ref()
+            observer.on_stop.as_ref()
         } else {
             None
         }
     };
-    if let Some(hook) = hook {
-        lifecycle.completed.store(false, Ordering::Release);
+    if let Some(Hook(hook)) = hook {
+        let completed = Arc::new(AtomicBool::new(false));
+        let hook = Arc::new(Completing {
+            hook: hook.clone(),
+            completed: completed.clone(),
+        });
         let mut context = context.clone();
         context.queue.output = None;
         context.cancellation = watch::channel(None).0;
-        let mut complete = dispatch(jobs, hook.clone(), context, Vec::new()).await?;
+        let mut complete = dispatch(jobs, hook, context, Vec::new()).await?;
         let closing = async {
             if let Some(input) = input
                 && start
@@ -626,13 +658,13 @@ async fn transition(
             biased;
             result = &mut complete => Some(result),
             // Cleanup Retains Its Work Until the Hook Has Completed Its Effect.
-            () = output.closed(), if start || lifecycle.completed.load(Ordering::Acquire) => None,
+            () = output.closed(), if start || completed.load(Ordering::Acquire) => None,
             () = closing => None,
         };
         let Some(result) = result else {
             complete.cancel().await;
             // Preserve Completed Hook Effects When Their Reply Lost the Race With Cancellation.
-            if lifecycle.completed.load(Ordering::Acquire) {
+            if completed.load(Ordering::Acquire) {
                 if start {
                     *active += 1;
                 }

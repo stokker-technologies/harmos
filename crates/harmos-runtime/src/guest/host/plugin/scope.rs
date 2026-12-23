@@ -693,7 +693,6 @@ impl PluginScope {
 mod tests {
     use super::*;
     use crate::Application;
-    use crate::operations::RegistrationExt;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Model;
@@ -782,11 +781,16 @@ mod tests {
         let mut receipt = runtime.operations.stage_plugin(&scope, |_| Ok(())).unwrap();
         assert!(scope.commit());
         scope
-            .register_batch(
-                harmos_operations::execution::__private::Catalog::new()
-                    .entry(read_operation().expect("representable operation"))
-                    .service::<Worker>("service", crate::services::POLICY)
-                    .lane(crate::operations::Lane::default()),
+            .register_catalog(
+                harmos_operations::execution::operations::Catalog {
+                    operations: vec![read_operation().expect("representable operation")],
+                    services: vec![harmos_operations::execution::operations::ServiceFactory::of::<Worker>(
+                        "service",
+                        crate::services::POLICY,
+                    )],
+                    ..Default::default()
+                },
+                crate::operations::Lane::default(),
             )
             .await
             .unwrap();
@@ -811,9 +815,12 @@ mod tests {
         .unwrap();
         let mut receipt = runtime.operations.stage_plugin(&scope, |_| Ok(())).unwrap();
         assert!(scope.commit());
-        let batch = harmos_operations::execution::__private::Catalog::new().entry(read_operation().expect("representable operation"));
+        let batch = harmos_operations::execution::operations::Catalog {
+            operations: vec![read_operation().expect("representable operation")],
+            ..Default::default()
+        };
         let invocation = scope.operation::<Read>(Read);
-        scope.register_batch(batch.clone().lane(crate::operations::Lane::default())).await.unwrap();
+        scope.register_catalog(batch.clone(), crate::operations::Lane::default()).await.unwrap();
         assert_eq!(initialized.load(Ordering::SeqCst), 0);
         assert_eq!(*invocation.await.unwrap(), 7);
         assert_eq!(initialized.load(Ordering::SeqCst), 1);
@@ -822,7 +829,7 @@ mod tests {
         let stale = scope.operation::<Read>(Read);
         receipt.shutdown().await.unwrap();
         assert!(stale.start().await.is_err());
-        assert!(scope.register_batch(batch.lane(crate::operations::Lane::default())).await.is_err());
+        assert!(scope.register_catalog(batch, crate::operations::Lane::default()).await.is_err());
         assert!(runtime.operations.definitions().iter().all(|definition| definition.id.as_str() != "read"));
         runtime.stop().await.unwrap();
     }

@@ -44,7 +44,7 @@ pub struct Reading {
 /* === Implementations === */
 
 impl harmos::streams::StreamRow for Reading {
-    const ENTRY: harmos::StreamEntry<Self> = harmos::StreamEntry::new("reading", 8).label("Reading");
+    const ENTRY: harmos::StreamEntry<Self> = harmos::StreamEntry { label: "Reading", ..harmos::StreamEntry::new("reading", 8) };
 }
 
 /* === Public Functions === */

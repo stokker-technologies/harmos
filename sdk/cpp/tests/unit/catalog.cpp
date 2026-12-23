@@ -75,12 +75,13 @@ TEST_CASE("Lanes Encode Facts and Refuse Invalid Declarations") {
   harmos::plugin::Operation<Value, Value> operation("example.measure", harmos::VISIBILITY_PUBLIC,
                                                     [](harmos::plugin::Context &, Value request) {
                                                       return request;
-                                                    });
-  operation.lane(instrument);
-  harmos::plugin::Plugin plugin("example", "1.0.0");
-  plugin.lane(instrument).lane(parallel).lane(open).add([&](harmos::plugin::Registrar &ctx) {
-    ctx.add(operation);
-  });
+                                                    },
+                                                    {.lane = instrument});
+  harmos::plugin::Plugin plugin("example", "1.0.0",
+                                [&](harmos::plugin::Registrar &ctx) {
+                                  ctx.add(operation);
+                                },
+                                {.lanes = {instrument, parallel, open}});
   const auto declarations = plugin.declarations();
   REQUIRE(declarations.lanes(0).SerializeAsString() == string("\x0a\x0a"
                                                               "instrument"
@@ -97,9 +98,9 @@ TEST_CASE("Lanes Encode Facts and Refuse Invalid Declarations") {
   REQUIRE(declarations.operations(0).lane() == "instrument");
   REQUIRE_THROWS_AS(harmos::plugin::Lane::serial(""), invalid_argument);
   REQUIRE_THROWS_AS(harmos::plugin::Lane::concurrent("instrument", 0), invalid_argument);
-  REQUIRE_THROWS_AS(plugin.lane(instrument), invalid_argument);
-  harmos::plugin::Plugin undeclared("example", "1.0.0");
-  undeclared.add([&](harmos::plugin::Registrar &ctx) {
+  const harmos::plugin::Plugin repeated("example", "1.0.0", {}, {.lanes = {instrument, instrument}});
+  REQUIRE_THROWS_AS(repeated.declarations(), invalid_argument);
+  harmos::plugin::Plugin undeclared("example", "1.0.0", [&](harmos::plugin::Registrar &ctx) {
     ctx.add(operation);
   });
   REQUIRE_THROWS_AS(undeclared.declarations(), invalid_argument);
@@ -110,50 +111,44 @@ TEST_CASE("A Declaration Refuses Duplicate Operations") {
     harmos::plugin::Operation<Value, Value> echo("example.echo", harmos::VISIBILITY_PUBLIC, [](harmos::plugin::Context &, Value request) {
       return request;
     });
-    harmos::plugin::Plugin plugin("example", "1.0.0");
-    plugin
-        .add([&](harmos::plugin::Registrar &ctx) {
-          ctx.add(echo);
-        })
-        .add([&](harmos::plugin::Registrar &ctx) {
-          ctx.add(echo);
-        });
+    harmos::plugin::Plugin plugin("example", "1.0.0", [&](harmos::plugin::Registrar &ctx) {
+      ctx.add(echo);
+      ctx.add(echo);
+    });
     REQUIRE_THROWS_AS(plugin.declarations(), invalid_argument);
   }
 }
 
 TEST_CASE("An Observer Preserves Its Stream Contract") {
   SECTION("Row Types Stay Stable and Incompatible Rows Are Refused") {
-    harmos::plugin::Stream<Value> stream("example.samples");
-    harmos::plugin::Observer<Value> observer(stream, [](harmos::plugin::Context &) {
-      return Value{};
-    });
+    const harmos::plugin::Stream<Value> stream{.id = "example.samples", .description = "Samples"};
     Duration interval;
     interval.set_seconds(2);
-    observer.every(interval);
-    harmos::plugin::Plugin plugin("example", "1.0.0");
-    plugin
-        .add([&](harmos::plugin::Registrar &ctx) {
-          ctx.add(stream);
-        })
-        .add([&](harmos::plugin::Registrar &ctx) {
-          ctx.add(observer);
-        });
-    auto declarations = plugin.declarations();
-    REQUIRE(declarations.streams(0).row() == Value::descriptor()->full_name());
-
-    harmos::plugin::Stream<harmos::host::v1::TimeGetRequest> different_row("example.samples");
-    harmos::plugin::Observer<harmos::host::v1::TimeGetRequest> incompatible(different_row, [](harmos::plugin::Context &) {
-      return harmos::host::v1::TimeGetRequest{};
-    });
-    incompatible.every(interval);
-    harmos::plugin::Plugin invalid("example", "1.0.0");
-    invalid.add([&](harmos::plugin::Registrar &ctx) {
+    const harmos::plugin::Plugin plugin("example", "1.0.0", [&](harmos::plugin::Registrar &ctx) {
       ctx.add(stream);
+      ctx.add(harmos::plugin::Observer<Value>{.stream = stream,
+                                              .sample =
+                                                  [](harmos::plugin::Context &) {
+                                                    return Value{};
+                                                  },
+                                              .interval = interval});
     });
-    REQUIRE_THROWS_AS(invalid.add([&](harmos::plugin::Registrar &ctx) {
-      ctx.add(incompatible);
-    }),
+    const auto declarations = plugin.declarations();
+    REQUIRE(declarations.streams(0).row() == Value::descriptor()->full_name());
+    REQUIRE(declarations.streams(0).description() == "Samples");
+
+    using harmos::host::v1::TimeGetRequest;
+    const harmos::plugin::Observer<TimeGetRequest> incompatible{.stream = {"example.samples"},
+                                                                .sample =
+                                                                    [](harmos::plugin::Context &) {
+                                                                      return TimeGetRequest{};
+                                                                    },
+                                                                .interval = interval};
+    REQUIRE_THROWS_AS(harmos::plugin::Plugin("example", "1.0.0",
+                                             [&](harmos::plugin::Registrar &ctx) {
+                                               ctx.add(stream);
+                                               ctx.add(incompatible);
+                                             }),
                       invalid_argument);
   }
 }
@@ -163,41 +158,48 @@ TEST_CASE("Interval Observers Declare One Value per Field and Their Window Colum
   using harmos::conformance::Graph;
   Duration interval;
   interval.set_seconds(1);
+  const auto refused = [](const auto &observer) {
+    REQUIRE_THROWS_AS(harmos::plugin::Plugin("example", "1.0.0",
+                                             [&](harmos::plugin::Registrar &ctx) {
+                                               ctx.add(observer.stream);
+                                               ctx.add(observer);
+                                             }),
+                      invalid_argument);
+  };
   SECTION("Repeated, Map, Oneof and Optional Row Fields Are Refused") {
-    harmos::plugin::Stream<Graph> repeated("example.graph");
-    REQUIRE_THROWS_AS(harmos::plugin::Observer<Graph>(repeated,
-                                                      [](harmos::plugin::Context &) {
-                                                        return Graph{};
-                                                      }),
-                      invalid_argument);
-    harmos::plugin::Stream<Graph::Nested> optional("example.nested");
-    REQUIRE_THROWS_AS(harmos::plugin::Observer<Graph::Nested>(optional,
-                                                              [](harmos::plugin::Context &) {
-                                                                return Graph::Nested{};
-                                                              }),
-                      invalid_argument);
+    refused(harmos::plugin::Observer<Graph>{.stream = {"example.graph"},
+                                            .sample =
+                                                [](harmos::plugin::Context &) {
+                                                  return Graph{};
+                                                },
+                                            .interval = interval});
+    refused(harmos::plugin::Observer<Graph::Nested>{.stream = {"example.nested"},
+                                                    .sample =
+                                                        [](harmos::plugin::Context &) {
+                                                          return Graph::Nested{};
+                                                        },
+                                                    .interval = interval});
   }
   SECTION("Window Columns Must Repeat Each Row Field") {
-    harmos::plugin::Stream<Value> stream("example.samples");
-    const auto mismatched = [](harmos::plugin::Context &, const harmos::plugin::Window &) {
-      return Value{};
-    };
-    REQUIRE_THROWS_AS(harmos::plugin::Observer<Value>::window<Value>(stream, mismatched), invalid_argument);
+    refused(harmos::plugin::Observer<Value>{
+        .stream = {"example.samples"},
+        .window = harmos::plugin::columns<Value>([](harmos::plugin::Context &, const harmos::plugin::Window &) {
+          return Value{};
+        }),
+        .interval = interval});
   }
   SECTION("A Window Observer Declares Its Window Setting and Columns Type") {
-    harmos::plugin::Stream<Value> stream("example.samples");
-    auto observer = harmos::plugin::Observer<Value>::window<Values>(stream, [](harmos::plugin::Context &, const harmos::plugin::Window &) {
-      return Values{};
+    const harmos::plugin::Stream<Value> stream{"example.samples"};
+    const harmos::plugin::Plugin plugin("example", "1.0.0", [&](harmos::plugin::Registrar &ctx) {
+      ctx.add(stream);
+      ctx.add(harmos::plugin::Observer<Value>{
+          .stream = stream,
+          .window = harmos::plugin::columns<Values>([](harmos::plugin::Context &, const harmos::plugin::Window &) {
+            return Values{};
+          }),
+          .interval = interval,
+          .window_setting = "window"});
     });
-    observer.every(interval).window_setting("window");
-    harmos::plugin::Plugin plugin("example", "1.0.0");
-    plugin
-        .add([&](harmos::plugin::Registrar &ctx) {
-          ctx.add(stream);
-        })
-        .add([&](harmos::plugin::Registrar &ctx) {
-          ctx.add(observer);
-        });
     const auto declarations = plugin.declarations();
     REQUIRE(declarations.streams(0).window_setting() == "window");
     REQUIRE(declarations.streams(0).row() == Value::descriptor()->full_name());
@@ -213,17 +215,11 @@ TEST_CASE("A Declaration Preserves Typed Sections and Their Dependencies") {
   SECTION("Typed Sections Retain Their Values and Resolve Dependencies") {
     harmos::host::v1::TimeSleepRequest setting;
     setting.mutable_duration()->set_seconds(37);
-    harmos::plugin::Plugin plugin("example", "1.0.0");
-    plugin
-        .add([&](harmos::plugin::Registrar &ctx) {
-          ctx.add(harmos::plugin::HostOperation::TimeGet);
-        })
-        .add([&](harmos::plugin::Registrar &ctx) {
-          ctx.add(harmos::plugin::HostOperation::TimeSleep);
-        })
-        .add([&](harmos::plugin::Registrar &ctx) {
-          ctx.add(harmos::plugin::Contribution{setting});
-        });
+    harmos::plugin::Plugin plugin("example", "1.0.0", [&](harmos::plugin::Registrar &ctx) {
+      ctx.add(harmos::plugin::HostOperation::TimeGet);
+      ctx.add(harmos::plugin::HostOperation::TimeSleep);
+      ctx.add(harmos::plugin::Contribution{setting});
+    });
     setting.mutable_duration()->set_seconds(99);
     const auto declarations = plugin.declarations();
     const auto decoded = harmos::plugin::decode<harmos::host::v1::TimeSleepRequest>(declarations.sections(0).payload());
@@ -251,17 +247,11 @@ TEST_CASE("Settings Preserve Typed Defaults") {
   interval.mutable_default_()->mutable_duration()->set_seconds(2);
   interval.mutable_minimum()->mutable_duration()->set_seconds(1);
   interval.mutable_maximum()->mutable_duration()->set_seconds(3);
-  harmos::plugin::Plugin plugin("example", "1.0.0");
-  plugin
-      .add([&](harmos::plugin::Registrar &ctx) {
-        ctx.add(flag);
-      })
-      .add([&](harmos::plugin::Registrar &ctx) {
-        ctx.add(interval);
-      })
-      .add([&](harmos::plugin::Registrar &ctx) {
-        ctx.add(harmos::plugin::HostOperation::PluginsSettingsList);
-      });
+  harmos::plugin::Plugin plugin("example", "1.0.0", [&](harmos::plugin::Registrar &ctx) {
+    ctx.add(flag);
+    ctx.add(interval);
+    ctx.add(harmos::plugin::HostOperation::PluginsSettingsList);
+  });
   const auto declarations = plugin.declarations();
   const auto settings = harmos::plugin::decode<harmos::SettingsDeclarations>(declarations.sections(0).payload());
   REQUIRE(settings.values(0).default_().has_flag());

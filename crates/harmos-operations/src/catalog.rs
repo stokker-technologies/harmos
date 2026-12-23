@@ -12,7 +12,7 @@
 /* === Re-Exports === */
 
 pub use crate::listeners::Entry as ListenerEntry;
-pub use crate::operations::{Entry as OperationEntry, WireDeclaration as WireEntry};
+pub use crate::operations::WireDeclaration as WireEntry;
 pub use crate::plugin::Requirement as RequirementEntry;
 
 /* === Imports === */

@@ -229,23 +229,26 @@ mod other {
         }
     }
     pub fn movement_state_catalog() -> harmos_runtime::state::StateCatalog<Ledger, Movement> {
-        harmos_runtime::state::StateCatalog::new()
-            .transaction(Pay::ENTRY, Movement::Paid, |value| match value {
-                Movement::Paid(value) => Some(value),
-                _ => None,
-            })
-            .transaction(Explode::ENTRY, Movement::Blew, |value| match value {
-                Movement::Blew(value) => Some(value),
-                _ => None,
-            })
-            .transaction(Withdraw::ENTRY, Movement::Took, |value| match value {
-                Movement::Took(value) => Some(value),
-                _ => None,
-            })
-            .transaction(Deposit::ENTRY, Movement::Put, |value| match value {
-                Movement::Put(value) => Some(value),
-                _ => None,
-            })
+        harmos_runtime::state::StateCatalog {
+            entries: vec![
+                harmos_runtime::state::StateEntry::of(Pay::ENTRY, Movement::Paid, |value| match value {
+                    Movement::Paid(value) => Some(value),
+                    _ => None,
+                }),
+                harmos_runtime::state::StateEntry::of(Explode::ENTRY, Movement::Blew, |value| match value {
+                    Movement::Blew(value) => Some(value),
+                    _ => None,
+                }),
+                harmos_runtime::state::StateEntry::of(Withdraw::ENTRY, Movement::Took, |value| match value {
+                    Movement::Took(value) => Some(value),
+                    _ => None,
+                }),
+                harmos_runtime::state::StateEntry::of(Deposit::ENTRY, Movement::Put, |value| match value {
+                    Movement::Put(value) => Some(value),
+                    _ => None,
+                }),
+            ],
+        }
     }
 
     #[derive(Clone, Debug)]
@@ -270,10 +273,16 @@ mod other {
         }
     }
     pub fn observed_registry() -> harmos_runtime::state::RecordRegistry<Observed> {
-        harmos_runtime::state::RecordRegistry::new().entry(<Noted as harmos_runtime::state::Record>::ENTRY, Observed::Remark, |value| {
-            let Observed::Remark(value) = value;
-            Some(value)
-        })
+        harmos_runtime::state::RecordRegistry {
+            entries: vec![harmos_runtime::state::RegistryEntry::of(
+                <Noted as harmos_runtime::state::Record>::ENTRY,
+                Observed::Remark,
+                |value| {
+                    let Observed::Remark(value) = value;
+                    Some(value)
+                },
+            )],
+        }
     }
 
     /* === Traits === */

@@ -38,12 +38,8 @@ use super::{Get, List, Schemas, Streams};
 /* === Implementations === */
 
 pub fn host_catalog() -> crate::execution::operations::Catalog {
-    host_catalog_batch().named("harmos.host")
-}
-
-pub fn host_catalog_batch() -> crate::execution::__private::Catalog {
-    crate::execution::__private::Catalog {
-        name: "",
+    crate::execution::operations::Catalog {
+        name: "harmos.host",
         operations: vec![
             crate::execution::operations::OperationFactory::protobuf::<List>()
                 .and_then(crate::execution::operations::OperationFactory::with_native::<crate::host::declarations::host::List>)

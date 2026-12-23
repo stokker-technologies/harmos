@@ -47,11 +47,12 @@ struct OverlayParentDeclaration {}
 static OVERLAY_PARENT_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
     harmos_runtime::operations::WireDeclaration::request::<OverlayParentDeclaration>("overlay.parent", POLICY);
 
-static OVERLAY_PARENT_DECLARATION_CALLEES: [harmos_runtime::operations::WireDeclaration; 1] =
-    [OVERLAY_CHILD_DECLARATION_DESCRIPTION.copied()];
+static OVERLAY_PARENT_DECLARATION_CALLEES: [harmos_runtime::operations::WireDeclaration; 1] = [OVERLAY_CHILD_DECLARATION_DESCRIPTION];
 const OVERLAY_PARENT_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<OverlayParentDeclaration> =
-    harmos_runtime::operations::OperationSpec::<OverlayParentDeclaration>::new(&OVERLAY_PARENT_DECLARATION_DESCRIPTION)
-        .calls(&OVERLAY_PARENT_DECLARATION_CALLEES);
+    harmos_runtime::operations::OperationSpec::<OverlayParentDeclaration> {
+        callees: &OVERLAY_PARENT_DECLARATION_CALLEES,
+        ..harmos_runtime::operations::OperationSpec::<OverlayParentDeclaration>::new(&OVERLAY_PARENT_DECLARATION_DESCRIPTION)
+    };
 
 #[derive(harmos_runtime::Message, Debug, Default)]
 #[harmos_path(harmos_runtime)]
@@ -76,11 +77,12 @@ struct DeclareParentDeclaration {}
 static DECLARE_PARENT_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
     harmos_runtime::operations::WireDeclaration::request::<DeclareParentDeclaration>("middleware.parent", POLICY);
 
-static DECLARE_PARENT_DECLARATION_CALLEES: [harmos_runtime::operations::WireDeclaration; 1] =
-    [DECLARE_CHILD_DECLARATION_DESCRIPTION.copied()];
+static DECLARE_PARENT_DECLARATION_CALLEES: [harmos_runtime::operations::WireDeclaration; 1] = [DECLARE_CHILD_DECLARATION_DESCRIPTION];
 const DECLARE_PARENT_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<DeclareParentDeclaration> =
-    harmos_runtime::operations::OperationSpec::<DeclareParentDeclaration>::new(&DECLARE_PARENT_DECLARATION_DESCRIPTION)
-        .calls(&DECLARE_PARENT_DECLARATION_CALLEES);
+    harmos_runtime::operations::OperationSpec::<DeclareParentDeclaration> {
+        callees: &DECLARE_PARENT_DECLARATION_CALLEES,
+        ..harmos_runtime::operations::OperationSpec::<DeclareParentDeclaration>::new(&DECLARE_PARENT_DECLARATION_DESCRIPTION)
+    };
 
 #[derive(harmos_runtime::Message, Debug, Default)]
 #[harmos_path(harmos_runtime)]
@@ -412,7 +414,7 @@ async fn overrides_preserve_type() {
     let runtime = runtime().await;
     runtime
         .operations
-        .unregister(&harmos_runtime::QualifiedId::qualify("host", DECLARE_CHILD_DECLARATION_OPERATION.entry().id).unwrap())
+        .unregister(&harmos_runtime::QualifiedId::qualify("host", DECLARE_CHILD_DECLARATION_OPERATION.declaration.id).unwrap())
         .await
         .unwrap();
     runtime
@@ -425,14 +427,14 @@ async fn overrides_preserve_type() {
         .unwrap();
     let operations = runtime.operations.with_context(context("alice"));
     let result = operations
-        .submit_at::<DeclareChildDeclaration>(DECLARE_CHILD_DECLARATION_OPERATION.entry().id, DeclareChildDeclaration {})
+        .submit_at::<DeclareChildDeclaration>(DECLARE_CHILD_DECLARATION_OPERATION.declaration.id, DeclareChildDeclaration {})
         .unwrap()
         .await
         .unwrap();
     assert_eq!(&*result, "alice");
     assert!(
         operations
-            .submit_at::<DeclareParentDeclaration>(DECLARE_CHILD_DECLARATION_OPERATION.entry().id, DeclareParentDeclaration {})
+            .submit_at::<DeclareParentDeclaration>(DECLARE_CHILD_DECLARATION_OPERATION.declaration.id, DeclareParentDeclaration {})
             .is_err()
     );
     crate::support::app::stop(&runtime).await.unwrap();
@@ -484,9 +486,13 @@ impl Middleware for Wait {
 #[derive(Clone)]
 struct RetryDeclaration {}
 
-static RETRY_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<RetryDeclaration>("middleware.retry", super::COMPUTE_OPERATION.entry().policy)
-        .replay(harmos_runtime::operations::ReplaySafety::Idempotent);
+static RETRY_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    replay: harmos_runtime::operations::ReplaySafety::Idempotent,
+    ..harmos_runtime::operations::WireDeclaration::request::<RetryDeclaration>(
+        "middleware.retry",
+        super::COMPUTE_OPERATION.declaration.policy,
+    )
+};
 
 const RETRY_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<RetryDeclaration> =
     harmos_runtime::operations::OperationSpec::<RetryDeclaration>::new(&RETRY_DECLARATION_DESCRIPTION);

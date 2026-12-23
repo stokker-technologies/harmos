@@ -564,7 +564,9 @@ mod tests {
     async fn start_with(primary: Arc<Backend>, policy: StoragePolicy) -> StorageManager {
         let count = NonZeroUsize::new(64).unwrap();
         let storage = StorageManager::with_catalog(
-            ObjectCatalog::new().entry(ObjectDefinition::of::<Evidence>()),
+            ObjectCatalog {
+                entries: vec![ObjectDefinition::of::<Evidence>()],
+            },
             StorageBackends {
                 primary: primary.clone(),
                 state: Arc::new(RecoveryBackend::new(primary.history.clone())),
@@ -608,7 +610,9 @@ mod tests {
 
     fn primary() -> Arc<Backend> {
         Arc::new(Backend::with_catalog(
-            ObjectCatalog::new().entry(ObjectDefinition::of::<Evidence>()),
+            ObjectCatalog {
+                entries: vec![ObjectDefinition::of::<Evidence>()],
+            },
             StoreHistory {
                 store: Identifier::new("native-retention").unwrap(),
                 epoch: Identifier::new("epoch").unwrap(),
@@ -625,7 +629,9 @@ mod tests {
 
     async fn object_fixture() -> (StorageManager, ExecutionContext, ObjectValue) {
         let storage = start(primary()).await;
-        let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<Evidence>()).build().unwrap();
+        let catalog = ObjectCatalog {
+            entries: vec![ObjectDefinition::of::<Evidence>()],
+        };
         let value = catalog
             .encode(
                 &Evidence {
@@ -697,7 +703,9 @@ mod tests {
                 },
             )
             .await;
-            let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<Evidence>()).build().unwrap();
+            let catalog = ObjectCatalog {
+                entries: vec![ObjectDefinition::of::<Evidence>()],
+            };
             let snapshots = SavedSnapshots::new(NonZeroUsize::new(8).unwrap());
             let mut cuts = Vec::new();
             for id in 1..7 {
@@ -796,7 +804,9 @@ mod tests {
     async fn implicit_read_observes_compound_deletion() {
         // Put Two Objects and Open an Implicit Snapshot Before Deleting Both.
         let (storage, context, value) = object_fixture().await;
-        let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<Evidence>()).build().unwrap();
+        let catalog = ObjectCatalog {
+            entries: vec![ObjectDefinition::of::<Evidence>()],
+        };
         let second = catalog
             .encode(
                 &Evidence {

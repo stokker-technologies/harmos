@@ -39,8 +39,10 @@ pub struct PlaceSymbol {
     pub rotation: Rotation,
 }
 impl PlaceSymbol {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<Schematic, Self> =
-        harmos_runtime::state::TransactionEntry::new("symbol.place").barrier();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<Schematic, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::Barrier,
+        ..harmos_runtime::state::TransactionEntry::new("symbol.place")
+    };
 }
 
 /* === Enums === */

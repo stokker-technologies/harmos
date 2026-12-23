@@ -30,8 +30,8 @@ use tokio::sync::Notify;
 
 // Local Imports
 use harmos_runtime::operations::{
-    ExecutionContext, FailureKind, HostContext, Lane, NativeInvocation, NativeOperation, OperationFactory, Registration, ReplaySafety,
-    Resource, ServingError,
+    ExecutionContext, FailureKind, HostContext, Lane, NativeInvocation, NativeOperation, OperationFactory, ReplaySafety, Resource,
+    ServingError,
 };
 use harmos_runtime::state::Never;
 use harmos_runtime::{
@@ -106,8 +106,12 @@ impl Lifecycle for Model {
         let waiting = OperationFactory::native::<Waiting>().unwrap();
         let capture = OperationFactory::native::<Capture>().unwrap();
         let forward = OperationFactory::native::<Forward>().unwrap();
-        setup.settings().with_registration(
-            Registration::new(Lane::default()).entry(factory).entry(parent).entry(waiting).entry(capture).entry(forward),
+        setup.settings().catalog(
+            harmos_runtime::operations::Catalog {
+                operations: vec![factory, parent, waiting, capture, forward],
+                ..Default::default()
+            },
+            Lane::default(),
         );
         Ok(Self)
     }

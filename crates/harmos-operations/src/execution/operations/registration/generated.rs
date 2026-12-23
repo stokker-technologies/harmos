@@ -531,13 +531,13 @@ fn project<O: ProtobufOperation>(settings: &SchemaSettings) -> Result<Contract, 
     if matches!(O::ID, "harmos.host.v1.Time/Sleep" | "harmos.host.v1.Time/Get") {
         let clock = Contract::clock(O::ID == "harmos.host.v1.Time/Sleep", O::POLICY, settings)?;
         let same_fingerprint = protobuf.fingerprint(O::ID)? == clock.fingerprint();
-        let same_mapping = clock.grpc() == O::GRPC.as_ref();
+        let same_mapping = clock.grpc().cloned() == O::GRPC.map(Into::into);
         if !same_fingerprint || !same_mapping || operation.visibility != clock.operation().visibility {
             return Err(ContractError::Protobuf("clock declaration differs from the protocol-owned contract".into()));
         }
         return Ok(clock);
     }
-    let contract = Contract::from_protobuf(operation, protobuf, O::GRPC, settings)?;
+    let contract = Contract::from_protobuf(operation, protobuf, O::GRPC.map(Into::into), settings)?;
     if O::ID.starts_with("harmos.host.v1.") {
         return Ok(contract);
     }

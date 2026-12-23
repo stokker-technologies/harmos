@@ -59,6 +59,7 @@ pub struct Sources {
     #[cfg_attr(not(any(feature = "ftp", feature = "ssh")), expect(dead_code, reason = "only remote transports resolve secrets"))]
     credentials: Arc<dyn Credentials>,
     plugins: Arc<dyn PluginFiles>,
+    #[cfg_attr(not(any(feature = "ftp", feature = "ssh")), expect(dead_code, reason = "only remote transports authenticate servers"))]
     trust: Trust,
     /// Logged-In Remote Sessions Between Calls, by Plugin, Server and Secret: Every Reader of a Server Shares Them.
     #[cfg(any(feature = "ftp", feature = "ssh"))]
@@ -80,10 +81,13 @@ pub struct Chunk {
     pub change: Option<Change>,
 }
 
+/// What Authenticates the Servers of Remote Sources.
 #[derive(Clone, Debug, Default)]
-struct Trust {
-    known_hosts: Option<PathBuf>,
-    certificates: Option<PathBuf>,
+pub struct Trust {
+    /// OpenSSH `known_hosts` That Authenticates SSH Servers; the Default Is `~/.ssh/known_hosts`.
+    pub known_hosts: Option<PathBuf>,
+    /// PEM Certificate Authorities That Authenticate FTPS Servers; FTPS Refuses Until Set.
+    pub certificates: Option<PathBuf>,
 }
 
 /// A Message Error That Names the Action.
@@ -147,27 +151,15 @@ pub trait PluginFiles: Send + Sync {
 /* === Implementations === */
 
 impl Sources {
-    pub fn new(storage: StorageManager, credentials: Arc<dyn Credentials>, plugins: Arc<dyn PluginFiles>) -> Self {
+    pub fn new(storage: StorageManager, credentials: Arc<dyn Credentials>, plugins: Arc<dyn PluginFiles>, trust: Trust) -> Self {
         Self {
             storage,
             credentials,
             plugins,
-            trust: Trust::default(),
+            trust,
             #[cfg(any(feature = "ftp", feature = "ssh"))]
             idle: Mutex::default(),
         }
-    }
-
-    /// OpenSSH `known_hosts` That Authenticates SSH Servers; the Default Is `~/.ssh/known_hosts`.
-    pub fn known_hosts(mut self, path: impl Into<PathBuf>) -> Self {
-        self.trust.known_hosts = Some(path.into());
-        self
-    }
-
-    /// PEM Certificate Authorities That Authenticate FTPS Servers; FTPS Refuses Until Set.
-    pub fn certificates(mut self, path: impl Into<PathBuf>) -> Self {
-        self.trust.certificates = Some(path.into());
-        self
     }
 
     /// The Selected Files in Path Order; With Newest, the Newest of Each Include, Chosen After Excludes.

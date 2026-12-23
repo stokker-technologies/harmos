@@ -590,7 +590,6 @@ pub(super) fn budget(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::operations::RegistrationExt;
 
     struct Model;
     impl crate::Lifecycle for Model {
@@ -651,8 +650,11 @@ mod tests {
         })
         .await
         .unwrap();
-        let batch = harmos_operations::execution::__private::Catalog::new().entry(probe_operation().expect("representable operation"));
-        runtime.register_batch(batch.lane(crate::operations::Lane::default())).await.unwrap();
+        let batch = harmos_operations::execution::operations::Catalog {
+            operations: vec![probe_operation().expect("representable operation")],
+            ..Default::default()
+        };
+        runtime.register_catalog(batch, crate::operations::Lane::default()).await.unwrap();
 
         let source = Source::Host.external().unwrap();
         assert!(matches!(
@@ -670,9 +672,12 @@ mod tests {
     #[tokio::test]
     async fn assigned_identity_fences_before_decoding() {
         let runtime = crate::Runtime::<Model>::start((), ()).await.unwrap();
-        let batch = harmos_operations::execution::__private::Catalog::new().entry(probe_operation().expect("representable operation"));
-        runtime.register_batch(batch.clone().lane(crate::operations::Lane::default())).await.unwrap();
-        let entry = runtime.operations.entry(PROBE_OPERATION.entry().id).unwrap();
+        let batch = harmos_operations::execution::operations::Catalog {
+            operations: vec![probe_operation().expect("representable operation")],
+            ..Default::default()
+        };
+        runtime.register_catalog(batch.clone(), crate::operations::Lane::default()).await.unwrap();
+        let entry = runtime.operations.entry(PROBE_OPERATION.declaration.id).unwrap();
         let fingerprint = entry.declared().fingerprint.0;
         let generation = entry.generation.value();
         let mut wrong = fingerprint;
@@ -697,7 +702,7 @@ mod tests {
 
         let id = crate::QualifiedId::parse("host.fenced.probe").unwrap();
         runtime.unregister(&id).await.unwrap();
-        runtime.register_batch(batch.lane(crate::operations::Lane::default())).await.unwrap();
+        runtime.register_catalog(batch, crate::operations::Lane::default()).await.unwrap();
         assert!(matches!(submit(fingerprint, generation), Err(Error::InvalidInput { field: "encoded operation identity", .. })));
         runtime.stop().await.unwrap();
     }

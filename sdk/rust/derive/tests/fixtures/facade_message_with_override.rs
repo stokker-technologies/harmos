@@ -95,11 +95,11 @@ enum ExcludedEnum {
 /* === Implementations === */
 
 impl ::facade::__harmos::streams::StreamRow for Reading {
-    const ENTRY: ::facade::__harmos::StreamEntry<Self> = ::facade::__harmos::StreamEntry::new("reading", 8).label("Reading");
+    const ENTRY: ::facade::__harmos::StreamEntry<Self> = ::facade::__harmos::StreamEntry { label: "Reading", ..::facade::__harmos::StreamEntry::new("reading", 8) };
 }
 
 impl ::facade::__harmos::streams::StreamRow for Portable {
-    const ENTRY: ::facade::__harmos::StreamEntry<Self> = ::facade::__harmos::StreamEntry::new("portable", 4).label("Portable");
+    const ENTRY: ::facade::__harmos::StreamEntry<Self> = ::facade::__harmos::StreamEntry { label: "Portable", ..::facade::__harmos::StreamEntry::new("portable", 4) };
 }
 
 impl std::fmt::Debug for CustomDebug {

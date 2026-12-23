@@ -182,15 +182,19 @@ mod sheet {
         pub to: String,
     }
     impl Rename {
-        pub const ENTRY: harmos_runtime::state::TransactionEntry<Sheet, Self> =
-            harmos_runtime::state::TransactionEntry::new("sheet.rename").reversible::<Self>();
+        pub const ENTRY: harmos_runtime::state::TransactionEntry<Sheet, Self> = harmos_runtime::state::TransactionEntry {
+            undo: harmos_runtime::state::Undo::inverse::<Self>(),
+            ..harmos_runtime::state::TransactionEntry::new("sheet.rename")
+        };
     }
 
     #[derive(harmos_runtime::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
     pub struct Erase;
     impl Erase {
-        pub const ENTRY: harmos_runtime::state::TransactionEntry<Sheet, Self> =
-            harmos_runtime::state::TransactionEntry::new("sheet.erase").barrier();
+        pub const ENTRY: harmos_runtime::state::TransactionEntry<Sheet, Self> = harmos_runtime::state::TransactionEntry {
+            undo: harmos_runtime::state::Undo::Barrier,
+            ..harmos_runtime::state::TransactionEntry::new("sheet.erase")
+        };
     }
 
     #[derive(harmos_runtime::Described, Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -252,15 +256,18 @@ mod sheet {
         }
     }
     pub fn change_state_catalog() -> harmos_runtime::state::StateCatalog<Sheet, Change> {
-        harmos_runtime::state::StateCatalog::new()
-            .transaction(Rename::ENTRY, Change::Rename, |value| match value {
-                Change::Rename(value) => Some(value),
-                _ => None,
-            })
-            .transaction(Erase::ENTRY, Change::Erase, |value| match value {
-                Change::Erase(value) => Some(value),
-                _ => None,
-            })
+        harmos_runtime::state::StateCatalog {
+            entries: vec![
+                harmos_runtime::state::StateEntry::of(Rename::ENTRY, Change::Rename, |value| match value {
+                    Change::Rename(value) => Some(value),
+                    _ => None,
+                }),
+                harmos_runtime::state::StateEntry::of(Erase::ENTRY, Change::Erase, |value| match value {
+                    Change::Erase(value) => Some(value),
+                    _ => None,
+                }),
+            ],
+        }
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -285,10 +292,16 @@ mod sheet {
         }
     }
     pub fn fact_registry() -> harmos_runtime::state::RecordRegistry<Fact> {
-        harmos_runtime::state::RecordRegistry::new().entry(<Noted as harmos_runtime::state::Record>::ENTRY, Fact::Noted, |value| {
-            let Fact::Noted(value) = value;
-            Some(value)
-        })
+        harmos_runtime::state::RecordRegistry {
+            entries: vec![harmos_runtime::state::RegistryEntry::of(
+                <Noted as harmos_runtime::state::Record>::ENTRY,
+                Fact::Noted,
+                |value| {
+                    let Fact::Noted(value) = value;
+                    Some(value)
+                },
+            )],
+        }
     }
 
     /* === Traits === */
@@ -399,15 +412,19 @@ mod counter {
     #[derive(harmos_runtime::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
     pub struct Up(pub i64);
     impl Up {
-        pub const ENTRY: harmos_runtime::state::TransactionEntry<Tally, Self> =
-            harmos_runtime::state::TransactionEntry::new("tally.up").reversible::<Down>();
+        pub const ENTRY: harmos_runtime::state::TransactionEntry<Tally, Self> = harmos_runtime::state::TransactionEntry {
+            undo: harmos_runtime::state::Undo::inverse::<Down>(),
+            ..harmos_runtime::state::TransactionEntry::new("tally.up")
+        };
     }
 
     #[derive(harmos_runtime::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
     pub struct Down(pub i64);
     impl Down {
-        pub const ENTRY: harmos_runtime::state::TransactionEntry<Tally, Self> =
-            harmos_runtime::state::TransactionEntry::new("tally.down").reversible::<Up>();
+        pub const ENTRY: harmos_runtime::state::TransactionEntry<Tally, Self> = harmos_runtime::state::TransactionEntry {
+            undo: harmos_runtime::state::Undo::inverse::<Up>(),
+            ..harmos_runtime::state::TransactionEntry::new("tally.down")
+        };
     }
 
     #[derive(Clone, Copy, Debug)]
@@ -480,15 +497,18 @@ mod counter {
         }
     }
     pub fn step_state_catalog() -> harmos_runtime::state::StateCatalog<Tally, Step> {
-        harmos_runtime::state::StateCatalog::new()
-            .transaction(Up::ENTRY, Step::Up, |value| match value {
-                Step::Up(value) => Some(value),
-                _ => None,
-            })
-            .transaction(Down::ENTRY, Step::Down, |value| match value {
-                Step::Down(value) => Some(value),
-                _ => None,
-            })
+        harmos_runtime::state::StateCatalog {
+            entries: vec![
+                harmos_runtime::state::StateEntry::of(Up::ENTRY, Step::Up, |value| match value {
+                    Step::Up(value) => Some(value),
+                    _ => None,
+                }),
+                harmos_runtime::state::StateEntry::of(Down::ENTRY, Step::Down, |value| match value {
+                    Step::Down(value) => Some(value),
+                    _ => None,
+                }),
+            ],
+        }
     }
 
     /* === Traits === */
@@ -605,15 +625,24 @@ fn catalog_projects_borrowed() {
         }
     }
     fn facts_registry() -> harmos_runtime::state::RecordRegistry<Facts> {
-        harmos_runtime::state::RecordRegistry::new()
-            .entry(<First as harmos_runtime::state::Record>::ENTRY, Facts::First, |value| match value {
-                Facts::First(value) => Some(value),
-                _ => None,
-            })
-            .entry(<Second as harmos_runtime::state::Record>::ENTRY, Facts::Second, |value| match value {
-                Facts::Second(value) => Some(value),
-                _ => None,
-            })
+        harmos_runtime::state::RecordRegistry {
+            entries: vec![
+                harmos_runtime::state::RegistryEntry::of(
+                    <First as harmos_runtime::state::Record>::ENTRY,
+                    Facts::First,
+                    |value| match value {
+                        Facts::First(value) => Some(value),
+                        _ => None,
+                    },
+                ),
+                harmos_runtime::state::RegistryEntry::of(<Second as harmos_runtime::state::Record>::ENTRY, Facts::Second, |value| {
+                    match value {
+                        Facts::Second(value) => Some(value),
+                        _ => None,
+                    }
+                }),
+            ],
+        }
     }
 
     let first = Facts::First(First("first".to_owned()));

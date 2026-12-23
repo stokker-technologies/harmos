@@ -16,16 +16,16 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::marker::PhantomData;
+use std::{collections::BTreeMap, marker::PhantomData};
 
 // Third Party Imports
 
 // Local Imports
-use super::{Plugin, Required};
+use super::{Catalog, Required};
 use crate::{
     Error, Message, OperationRequest, Result, message,
     operation::Operation,
-    stream::{Collection, Observer, Stream},
+    stream::{Collection, CollectionStream, Observer, Stream},
 };
 use harmos_protocol::model::{Section, SettingsDeclarations};
 
@@ -39,7 +39,7 @@ use harmos_protocol::model::{Section, SettingsDeclarations};
 
 /// Declaration-Only Admission Context; No Runtime Facilities Are Available.
 pub struct Registrar<'a> {
-    pub(super) plugin: &'a mut Plugin,
+    pub(super) catalog: &'a mut Catalog,
 }
 
 /// An Opaque Product Declaration Section.
@@ -93,32 +93,31 @@ impl<T> Default for Dependency<T> {
 
 impl Registration for Operation {
     fn register(self, ctx: &mut Registrar<'_>) -> Result<()> {
-        ctx.plugin.operations.push(self);
+        ctx.catalog.operations.push(self);
         Ok(())
     }
 }
 
 impl<T: Message> Registration for Stream<T> {
     fn register(self, ctx: &mut Registrar<'_>) -> Result<()> {
-        ctx.plugin.streams.push(self.definition);
+        ctx.catalog.streams.push(self.into());
         Ok(())
     }
 }
 
 impl Registration for Observer {
     fn register(self, ctx: &mut Registrar<'_>) -> Result<()> {
-        ctx.plugin.observers.push(self);
+        ctx.catalog.observers.push(self);
         Ok(())
     }
 }
 
 impl Registration for Collection {
     fn register(mut self, ctx: &mut Registrar<'_>) -> Result<()> {
-        let members = self.observer.members.lock().expect("collection members lock is healthy");
+        let members: BTreeMap<_, _> =
+            self.streams.iter().map(|CollectionStream(stream)| (stream.declaration.id.clone(), stream.declaration.row.clone())).collect();
         let id = members.keys().next().ok_or_else(|| Error::Invalid("Register Collection: declare at least one stream".into()))?.clone();
-        drop(members);
-        self.observer.stream = id.clone();
-        for mut stream in self.streams {
+        for CollectionStream(mut stream) in self.streams {
             if stream.producer.is_some() {
                 return Err(Error::Invalid(format!(
                     "Register Collection `{id}`: remove member `{}`'s device producer",
@@ -126,16 +125,26 @@ impl Registration for Collection {
                 )));
             }
             stream.declaration.collection = id.clone();
-            ctx.plugin.streams.push(stream);
+            ctx.catalog.streams.push(stream);
         }
-        ctx.plugin.observers.push(self.observer);
+        self.sampler.stream = id;
+        self.sampler.members.set(members).expect("a collection registers once");
+        ctx.catalog.observers.push(Observer {
+            sampler: self.sampler,
+            interval: self.interval,
+            interval_setting: self.interval_setting,
+            window_setting: self.window_setting,
+            on_start: self.on_start,
+            on_stop: self.on_stop,
+            strict: self.strict,
+        });
         Ok(())
     }
 }
 
 impl<T: Message> Registration for Contribution<T> {
     fn register(self, ctx: &mut Registrar<'_>) -> Result<()> {
-        ctx.plugin.sections.push((
+        ctx.catalog.sections.push((
             Section {
                 r#type: T::name(),
                 payload: self.0.encode_to_vec(),
@@ -148,7 +157,7 @@ impl<T: Message> Registration for Contribution<T> {
 
 impl Registration for SettingsDeclarations {
     fn register(self, ctx: &mut Registrar<'_>) -> Result<()> {
-        if let Some((section, _)) = ctx.plugin.sections.iter_mut().find(|(section, _)| section.r#type == SettingsDeclarations::name()) {
+        if let Some((section, _)) = ctx.catalog.sections.iter_mut().find(|(section, _)| section.r#type == SettingsDeclarations::name()) {
             let mut declarations = <SettingsDeclarations as prost::Message>::decode(section.payload.as_slice())
                 .map_err(|error| Error::Invalid(format!("Register Settings: {error}")))?;
             declarations.values.extend(self.values);
@@ -161,7 +170,7 @@ impl Registration for SettingsDeclarations {
 
 impl<T: Message> Registration for Descriptor<T> {
     fn register(self, ctx: &mut Registrar<'_>) -> Result<()> {
-        ctx.plugin.messages.push((T::name(), T::types()));
+        ctx.catalog.messages.push((T::name(), T::types()));
         Ok(())
     }
 }
@@ -170,7 +179,7 @@ impl<T: OperationRequest> Registration for Dependency<T> {
     fn register(self, ctx: &mut Registrar<'_>) -> Result<()> {
         let mut types = T::types();
         message::merge_descriptor_types(&mut types, T::Response::types());
-        ctx.plugin.requirements.push(Required {
+        ctx.catalog.requirements.push(Required {
             id: T::ID.into(),
             request: T::name(),
             response: T::Response::name(),

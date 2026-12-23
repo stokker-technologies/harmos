@@ -478,20 +478,6 @@ fn host(methods: &[Method], namespace: &str, visibility: &str, product: bool, de
     let mut lines = vec![HEADER.to_owned(), "#nullable enable".to_owned()];
     lines.extend(usings.iter().map(|using| format!("using {using};")));
     lines.push(format!("namespace {namespace};"));
-    if product {
-        lines.extend([format!("{visibility} sealed partial class Plugin"), "{".to_owned()]);
-        lines.extend(
-            [
-                "  internal Plugin RequiresLibrary(Harmos.Plugins.HostOperation operation)",
-                "  {",
-                "    transport.Register(ctx => ctx.Register(operation));",
-                "    return this;",
-                "  }",
-                "}",
-            ]
-            .map(str::to_owned),
-        );
-    }
     lines.extend([format!("{visibility} enum HostOperation"), "{".to_owned()]);
     lines.extend(methods.iter().map(|method| format!("  {},", joined(&method.path))));
     lines.extend(["}", "internal static class HostContracts", "{"].map(str::to_owned));
@@ -505,37 +491,28 @@ fn host(methods: &[Method], namespace: &str, visibility: &str, product: bool, de
             method.server_streaming
         ));
     }
-    let requirement = if product {
-        "  public static Plugin Requires(this Plugin plugin, HostOperation operation) => operation switch"
-    } else {
-        "  public static Registrar Register(this Registrar ctx, HostOperation operation) => operation switch"
-    };
     lines.extend([
         "}".to_owned(),
         format!("{visibility} static class HostRequirements"),
         "{".to_owned(),
-        requirement.to_owned(),
+        "  public static void Register(this Registrar ctx, HostOperation operation)".to_owned(),
         "  {".to_owned(),
+        "    switch (operation)".to_owned(),
+        "    {".to_owned(),
     ]);
     for method in methods {
         let name = joined(&method.path);
-        let contract = if delegated && method.owner == "harmos" {
-            format!("Harmos.Plugins.HostOperation.{name}")
-        } else {
-            format!("HostContracts.{name}")
-        };
-        lines.push(if product {
-            format!(
-                "    HostOperation.{name} => plugin.{}({contract}),",
-                if method.owner == "harmos" { "RequiresLibrary" } else { "Requires" }
-            )
-        } else {
-            format!("    HostOperation.{name} => ctx.Register({contract}),")
-        });
+        let owner = if delegated && method.owner == "harmos" { "Harmos.Plugins.HostOperation" } else { "HostContracts" };
+        lines.push(format!("      case HostOperation.{name}: ctx.Register({owner}.{name}); break;"));
     }
     lines.extend(
-        ["    _ => throw new ArgumentOutOfRangeException(nameof(operation), \"Declare Host Requirement: Unknown Operation\")", "  };", "}"]
-            .map(str::to_owned),
+        [
+            "      default: throw new ArgumentOutOfRangeException(nameof(operation), \"Declare Host Requirement: Unknown Operation\");",
+            "    }",
+            "  }",
+            "}",
+        ]
+        .map(str::to_owned),
     );
     lines.extend([format!("{visibility} sealed class HostRoot(Context context)"), "{".to_owned()]);
     lines.extend(

@@ -322,7 +322,10 @@ mod colliding {
     /* === Implementations === */
 
     impl harmos_runtime::streams::StreamRow for Imposter {
-        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry::new("pulse", 1).label("Imposter");
+        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+            label: "Imposter",
+            ..harmos_runtime::StreamEntry::new("pulse", 1)
+        };
     }
 
     /* === Public Functions === */

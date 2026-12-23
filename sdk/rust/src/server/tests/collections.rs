@@ -39,7 +39,7 @@ use tonic::{Code, Streaming};
 use crate::server::{self, Job};
 use crate::{
     Error, Message,
-    plugin::{Collection, CollectionOutput, Context, Observer, Plugin, Stream, Window},
+    plugin::{Collection, CollectionOutput, Context, Hook, Observer, Plugin, Stream, Window},
 };
 use harmos_protocol::plugin::{
     self, InstanceSamplesRequest, InstanceSamplesResponse, instance_client::InstanceClient, instance_samples_request,
@@ -154,16 +154,16 @@ async fn ordinary_observer_hooks_follow_first_and_last_demand_and_restart() {
     let release = Arc::new(Notify::new());
     let cleaned = Arc::new(Notify::new());
     let readings = Stream::<Reading>::new("fixture.alpha");
-    let observer = Observer::new(&readings, async |_: &Context| Ok(Reading { value: 7 }))
-        .every(Duration { seconds: 1, nanos: 0 })
-        .on_start({
+    let observer = Observer {
+        interval: Some(Duration { seconds: 1, nanos: 0 }),
+        on_start: Some(Hook::new({
             let starts = starts.clone();
             async move |_: &Context| {
                 starts.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             }
-        })
-        .on_stop({
+        })),
+        on_stop: Some(Hook::new({
             let stops = stops.clone();
             let stopping = stopping.clone();
             let release = release.clone();
@@ -178,13 +178,14 @@ async fn ordinary_observer_hooks_follow_first_and_last_demand_and_restart() {
                 }
                 Ok(())
             }
-        });
-    let plugin = Plugin::new("fixture", "1.0.0")
-        .register(|ctx| {
-            ctx.register(readings)?;
-            ctx.register(observer)
-        })
-        .unwrap();
+        })),
+        ..Observer::new(&readings, async |_: &Context| Ok(Reading { value: 7 }))
+    };
+    let plugin = Plugin::new("fixture", "1.0.0", |ctx| {
+        ctx.register(readings)?;
+        ctx.register(observer)
+    })
+    .unwrap();
     let mut listener = plugin.start("127.0.0.1:0").await.unwrap();
     let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
     let (first, mut first_input) = open(&mut client, "first").await;
@@ -225,38 +226,38 @@ async fn collections_publish_zero_and_many_rows_and_share_first_last_hooks() {
     let calls = Arc::new(AtomicUsize::new(0));
     let starts = Arc::new(AtomicUsize::new(0));
     let stops = Arc::new(AtomicUsize::new(0));
-    let collection = Collection::operation({
-        let alpha = alpha.clone();
-        let beta = beta.clone();
-        let calls = calls.clone();
-        async move |_: &Context, out: CollectionOutput| {
-            let value = calls.fetch_add(1, Ordering::SeqCst) as u64;
-            out.publish(&alpha, Reading { value });
-            for value in 0..3 {
-                out.publish(&beta, Reading { value });
+    let collection = Collection {
+        streams: vec![alpha.clone().into(), beta.clone().into(), silent.into()],
+        interval: Some(Duration { seconds: 1, nanos: 0 }),
+        on_start: Some(Hook::new({
+            let starts = starts.clone();
+            async move |_: &Context| {
+                starts.fetch_add(1, Ordering::SeqCst);
+                Ok(())
             }
-            Ok(())
-        }
-    })
-    .stream(alpha)
-    .stream(beta)
-    .stream(silent)
-    .every(Duration { seconds: 1, nanos: 0 })
-    .on_start({
-        let starts = starts.clone();
-        async move |_: &Context| {
-            starts.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        }
-    })
-    .on_stop({
-        let stops = stops.clone();
-        async move |_: &Context| {
-            stops.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        }
-    });
-    let plugin = Plugin::new("fixture", "1.0.0").register(|ctx| ctx.register(collection)).unwrap();
+        })),
+        on_stop: Some(Hook::new({
+            let stops = stops.clone();
+            async move |_: &Context| {
+                stops.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        })),
+        ..Collection::new({
+            let alpha = alpha.clone();
+            let beta = beta.clone();
+            let calls = calls.clone();
+            async move |_: &Context, out: CollectionOutput| {
+                let value = calls.fetch_add(1, Ordering::SeqCst) as u64;
+                out.publish(&alpha, Reading { value });
+                for value in 0..3 {
+                    out.publish(&beta, Reading { value });
+                }
+                Ok(())
+            }
+        })
+    };
+    let plugin = Plugin::new("fixture", "1.0.0", |ctx| ctx.register(collection)).unwrap();
     let declarations = plugin.declarations().unwrap();
     assert!(declarations.streams.iter().all(|stream| stream.collection == "fixture.alpha"));
     let mut listener = plugin.start("127.0.0.1:0").await.unwrap();
@@ -297,29 +298,30 @@ async fn ending_collection_demand_settles_the_handler_before_last_stop() {
     let entered = Arc::new(Notify::new());
     let released = Arc::new(AtomicUsize::new(0));
     let stopped = Arc::new(AtomicUsize::new(0));
-    let collection = Collection::operation({
-        let entered = entered.clone();
-        let released = released.clone();
-        async move |_: &Context, _: CollectionOutput| {
-            let _released = Released(released.clone());
-            entered.notify_one();
-            future::pending::<()>().await;
-            Ok(())
-        }
-    })
-    .stream(Stream::<Reading>::new("fixture.alpha"))
-    .every(Duration { seconds: 1, nanos: 0 })
-    .on_stop({
-        let released = released.clone();
-        let stopped = stopped.clone();
-        async move |_: &Context| {
-            assert_eq!(released.load(Ordering::SeqCst), 1);
-            stopped.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        }
-    });
-    let mut listener =
-        Plugin::new("fixture", "1.0.0").register(|ctx| ctx.register(collection)).unwrap().start("127.0.0.1:0").await.unwrap();
+    let collection = Collection {
+        streams: vec![Stream::<Reading>::new("fixture.alpha").into()],
+        interval: Some(Duration { seconds: 1, nanos: 0 }),
+        on_stop: Some(Hook::new({
+            let released = released.clone();
+            let stopped = stopped.clone();
+            async move |_: &Context| {
+                assert_eq!(released.load(Ordering::SeqCst), 1);
+                stopped.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        })),
+        ..Collection::new({
+            let entered = entered.clone();
+            let released = released.clone();
+            async move |_: &Context, _: CollectionOutput| {
+                let _released = Released(released.clone());
+                entered.notify_one();
+                future::pending::<()>().await;
+                Ok(())
+            }
+        })
+    };
+    let mut listener = Plugin::new("fixture", "1.0.0", |ctx| ctx.register(collection)).unwrap().start("127.0.0.1:0").await.unwrap();
     let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
     let (output, mut input) = open(&mut client, "first").await;
     demand(&output, &mut input, &["fixture.alpha"]).await;
@@ -336,10 +338,10 @@ async fn ending_collection_demand_settles_the_handler_before_last_stop() {
 async fn failed_collection_start_does_not_acquire_a_demand_share() {
     let starts = Arc::new(AtomicUsize::new(0));
     let stops = Arc::new(AtomicUsize::new(0));
-    let collection = Collection::operation(async |_: &Context, _: CollectionOutput| Ok(()))
-        .stream(Stream::<Reading>::new("fixture.alpha"))
-        .every(Duration { seconds: 1, nanos: 0 })
-        .on_start({
+    let collection = Collection {
+        streams: vec![Stream::<Reading>::new("fixture.alpha").into()],
+        interval: Some(Duration { seconds: 1, nanos: 0 }),
+        on_start: Some(Hook::new({
             let starts = starts.clone();
             async move |_: &Context| {
                 if starts.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -347,16 +349,17 @@ async fn failed_collection_start_does_not_acquire_a_demand_share() {
                 }
                 Ok(())
             }
-        })
-        .on_stop({
+        })),
+        on_stop: Some(Hook::new({
             let stops = stops.clone();
             async move |_: &Context| {
                 stops.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             }
-        });
-    let mut listener =
-        Plugin::new("fixture", "1.0.0").register(|ctx| ctx.register(collection)).unwrap().start("127.0.0.1:0").await.unwrap();
+        })),
+        ..Collection::new(async |_: &Context, _: CollectionOutput| Ok(()))
+    };
+    let mut listener = Plugin::new("fixture", "1.0.0", |ctx| ctx.register(collection)).unwrap().start("127.0.0.1:0").await.unwrap();
     let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
     let (output, mut input) = open(&mut client, "first").await;
     output
@@ -388,10 +391,10 @@ async fn failed_collection_start_does_not_acquire_a_demand_share() {
 #[tokio::test]
 async fn failed_collection_stop_releases_its_share_once_and_allows_new_demand() {
     let stops = Arc::new(AtomicUsize::new(0));
-    let collection = Collection::operation(async |_: &Context, _: CollectionOutput| Ok(()))
-        .stream(Stream::<Reading>::new("fixture.alpha"))
-        .every(Duration { seconds: 1, nanos: 0 })
-        .on_stop({
+    let collection = Collection {
+        streams: vec![Stream::<Reading>::new("fixture.alpha").into()],
+        interval: Some(Duration { seconds: 1, nanos: 0 }),
+        on_stop: Some(Hook::new({
             let stops = stops.clone();
             async move |_: &Context| {
                 if stops.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -399,9 +402,10 @@ async fn failed_collection_stop_releases_its_share_once_and_allows_new_demand() 
                 }
                 Ok(())
             }
-        });
-    let mut listener =
-        Plugin::new("fixture", "1.0.0").register(|ctx| ctx.register(collection)).unwrap().start("127.0.0.1:0").await.unwrap();
+        })),
+        ..Collection::new(async |_: &Context, _: CollectionOutput| Ok(()))
+    };
+    let mut listener = Plugin::new("fixture", "1.0.0", |ctx| ctx.register(collection)).unwrap().start("127.0.0.1:0").await.unwrap();
     let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
     let (output, mut input) = open(&mut client, "first").await;
     demand(&output, &mut input, &["fixture.alpha"]).await;
@@ -425,21 +429,22 @@ async fn failed_collection_stop_releases_its_share_once_and_allows_new_demand() 
 #[tokio::test]
 async fn collection_output_refuses_unregistered_members_and_still_runs_cleanup() {
     let stopped = Arc::new(AtomicUsize::new(0));
-    let collection = Collection::operation(async |_: &Context, output: CollectionOutput| {
-        output.publish(&Stream::<Reading>::new("fixture.missing"), Reading { value: 1 });
-        Ok(())
-    })
-    .stream(Stream::<Reading>::new("fixture.alpha"))
-    .every(Duration { seconds: 1, nanos: 0 })
-    .on_stop({
-        let stopped = stopped.clone();
-        async move |_: &Context| {
-            stopped.fetch_add(1, Ordering::SeqCst);
+    let collection = Collection {
+        streams: vec![Stream::<Reading>::new("fixture.alpha").into()],
+        interval: Some(Duration { seconds: 1, nanos: 0 }),
+        on_stop: Some(Hook::new({
+            let stopped = stopped.clone();
+            async move |_: &Context| {
+                stopped.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        })),
+        ..Collection::new(async |_: &Context, output: CollectionOutput| {
+            output.publish(&Stream::<Reading>::new("fixture.missing"), Reading { value: 1 });
             Ok(())
-        }
-    });
-    let mut listener =
-        Plugin::new("fixture", "1.0.0").register(|ctx| ctx.register(collection)).unwrap().start("127.0.0.1:0").await.unwrap();
+        })
+    };
+    let mut listener = Plugin::new("fixture", "1.0.0", |ctx| ctx.register(collection)).unwrap().start("127.0.0.1:0").await.unwrap();
     let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
     let (output, mut input) = open(&mut client, "first").await;
     demand(&output, &mut input, &["fixture.alpha"]).await;
@@ -455,10 +460,10 @@ async fn closing_demand_during_acquisition_cancels_and_settles_the_start_hook() 
     let entered = Arc::new(Notify::new());
     let released = Arc::new(AtomicUsize::new(0));
     let stopped = Arc::new(AtomicUsize::new(0));
-    let collection = Collection::operation(async |_: &Context, _: CollectionOutput| Ok(()))
-        .stream(Stream::<Reading>::new("fixture.alpha"))
-        .every(Duration { seconds: 1, nanos: 0 })
-        .on_start({
+    let collection = Collection {
+        streams: vec![Stream::<Reading>::new("fixture.alpha").into()],
+        interval: Some(Duration { seconds: 1, nanos: 0 }),
+        on_start: Some(Hook::new({
             let entered = entered.clone();
             let released = released.clone();
             async move |_: &Context| {
@@ -467,16 +472,17 @@ async fn closing_demand_during_acquisition_cancels_and_settles_the_start_hook() 
                 future::pending::<()>().await;
                 Ok(())
             }
-        })
-        .on_stop({
+        })),
+        on_stop: Some(Hook::new({
             let stopped = stopped.clone();
             async move |_: &Context| {
                 stopped.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             }
-        });
-    let mut listener =
-        Plugin::new("fixture", "1.0.0").register(|ctx| ctx.register(collection)).unwrap().start("127.0.0.1:0").await.unwrap();
+        })),
+        ..Collection::new(async |_: &Context, _: CollectionOutput| Ok(()))
+    };
+    let mut listener = Plugin::new("fixture", "1.0.0", |ctx| ctx.register(collection)).unwrap().start("127.0.0.1:0").await.unwrap();
     let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
     let (output, mut input) = open(&mut client, "first").await;
     output
@@ -500,17 +506,17 @@ async fn completed_acquisition_is_released_when_its_reply_is_lost() {
         .run_until(async {
             let acquired = Arc::new(AtomicUsize::new(0));
             let stopped = Arc::new(AtomicUsize::new(0));
-            let collection = Collection::operation(async |_: &Context, _: CollectionOutput| Ok(()))
-                .stream(Stream::<Reading>::new("fixture.alpha"))
-                .every(Duration { seconds: 1, nanos: 0 })
-                .on_start({
+            let collection = Collection {
+                streams: vec![Stream::<Reading>::new("fixture.alpha").into()],
+                interval: Some(Duration { seconds: 1, nanos: 0 }),
+                on_start: Some(Hook::new({
                     let acquired = acquired.clone();
                     async move |_: &Context| {
                         acquired.fetch_add(1, Ordering::SeqCst);
                         Ok(())
                     }
-                })
-                .on_stop({
+                })),
+                on_stop: Some(Hook::new({
                     let acquired = acquired.clone();
                     let stopped = stopped.clone();
                     async move |_: &Context| {
@@ -518,7 +524,9 @@ async fn completed_acquisition_is_released_when_its_reply_is_lost() {
                         stopped.fetch_add(1, Ordering::SeqCst);
                         Ok(())
                     }
-                });
+                })),
+                ..Collection::new(async |_: &Context, _: CollectionOutput| Ok(()))
+            };
             let (jobs, mut input) = mpsc::channel::<Job>(1);
             let executor = task::spawn_local(async move {
                 while let Some(Job {
@@ -541,15 +549,17 @@ async fn completed_acquisition_is_released_when_its_reply_is_lost() {
             let (output, receiver) = mpsc::channel(1);
             drop(receiver);
             let context = Context::new(plugin::Request::default(), "fixture".into(), Arc::new(HashMap::new()));
-            let lifecycle = &collection.observer.lifecycle;
-            server::transition(&jobs, lifecycle, &context, true, None, &output).await.unwrap();
+            let plugin = Plugin::new("fixture", "1.0.0", |ctx| ctx.register(collection)).unwrap();
+            let observer = &plugin.catalog.observers[0];
+            let active = &observer.sampler.active;
+            server::transition(&jobs, observer, &context, true, None, &output).await.unwrap();
             assert_eq!(acquired.load(Ordering::SeqCst), 1);
-            assert_eq!(*lifecycle.active.lock().await, 1);
-            let result = server::transition(&jobs, lifecycle, &context, false, None, &output).await;
+            assert_eq!(*active.lock().await, 1);
+            let result = server::transition(&jobs, observer, &context, false, None, &output).await;
             result.unwrap();
             assert_eq!(acquired.load(Ordering::SeqCst), 0);
             assert_eq!(stopped.load(Ordering::SeqCst), 1);
-            assert_eq!(*lifecycle.active.lock().await, 0);
+            assert_eq!(*active.lock().await, 0);
             drop(jobs);
             executor.await.unwrap();
         })
@@ -562,28 +572,25 @@ async fn failed_samples_stay_holes_unless_the_observer_is_strict() {
     for strict in [false, true] {
         let calls = Arc::new(AtomicUsize::new(0));
         let readings = Stream::<Reading>::new("fixture.alpha");
-        let observer = Observer::new(&readings, {
-            let calls = calls.clone();
-            async move |context: &Context| {
-                calls.fetch_add(1, Ordering::SeqCst);
-                match context.sequence() {
-                    2 | 3 => Err(Error::Invalid("Sensor Offline".into())),
-                    value => Ok(Reading { value }),
+        let observer = Observer {
+            interval: Some(Duration { seconds: 1, nanos: 0 }),
+            strict,
+            ..Observer::new(&readings, {
+                let calls = calls.clone();
+                async move |context: &Context| {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    match context.sequence() {
+                        2 | 3 => Err(Error::Invalid("Sensor Offline".into())),
+                        value => Ok(Reading { value }),
+                    }
                 }
-            }
-        })
-        .every(Duration { seconds: 1, nanos: 0 });
-        let observer = if strict {
-            observer.strict()
-        } else {
-            observer
-        };
-        let plugin = Plugin::new("fixture", "1.0.0")
-            .register(|ctx| {
-                ctx.register(readings)?;
-                ctx.register(observer)
             })
-            .unwrap();
+        };
+        let plugin = Plugin::new("fixture", "1.0.0", |ctx| {
+            ctx.register(readings)?;
+            ctx.register(observer)
+        })
+        .unwrap();
         let mut listener = plugin.start("127.0.0.1:0").await.unwrap();
         let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
         let (output, mut input) = open(&mut client, "first").await;
@@ -610,22 +617,23 @@ async fn a_failed_window_stays_one_hole() {
     // The Second of Three Windows Fails as a Whole.
     let calls = Arc::new(AtomicUsize::new(0));
     let readings = Stream::<Reading>::new("fixture.alpha");
-    let observer = Observer::window(&readings, {
-        let calls = calls.clone();
-        async move |_: &Context, window: &Window| match calls.fetch_add(1, Ordering::SeqCst) {
-            1 => Err(Error::Invalid("Sensor Offline".into())),
-            _ => Ok(Readings {
-                value: (window.sequence..window.sequence + window.count).collect(),
-            }),
-        }
-    })
-    .every(Duration { seconds: 1, nanos: 0 });
-    let plugin = Plugin::new("fixture", "1.0.0")
-        .register(|ctx| {
-            ctx.register(readings)?;
-            ctx.register(observer)
+    let observer = Observer {
+        interval: Some(Duration { seconds: 1, nanos: 0 }),
+        ..Observer::window(&readings, {
+            let calls = calls.clone();
+            async move |_: &Context, window: &Window| match calls.fetch_add(1, Ordering::SeqCst) {
+                1 => Err(Error::Invalid("Sensor Offline".into())),
+                _ => Ok(Readings {
+                    value: (window.sequence..window.sequence + window.count).collect(),
+                }),
+            }
         })
-        .unwrap();
+    };
+    let plugin = Plugin::new("fixture", "1.0.0", |ctx| {
+        ctx.register(readings)?;
+        ctx.register(observer)
+    })
+    .unwrap();
     let mut listener = plugin.start("127.0.0.1:0").await.unwrap();
     let mut client = InstanceClient::connect(format!("http://{}", listener.address())).await.unwrap();
     let (output, mut input) = open(&mut client, "first").await;

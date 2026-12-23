@@ -94,7 +94,9 @@ fn compound_value(id: u64, value: u64) -> ObjectValue {
 }
 
 fn catalog() -> ObjectCatalog {
-    ObjectCatalog::new().entry(ObjectDefinition::of::<Counter>())
+    ObjectCatalog {
+        entries: vec![ObjectDefinition::of::<Counter>()],
+    }
 }
 
 /* === Tests === */

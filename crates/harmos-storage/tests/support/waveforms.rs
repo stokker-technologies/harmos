@@ -42,7 +42,9 @@ pub struct Experiment {
 /* === Enums === */
 
 pub fn objects_catalog() -> harmos_domain::model::storage::ObjectCatalog {
-    harmos_domain::model::storage::ObjectCatalog::new().entry(harmos_domain::model::storage::ObjectDefinition::of::<Experiment>())
+    harmos_domain::model::storage::ObjectCatalog {
+        entries: vec![harmos_domain::model::storage::ObjectDefinition::of::<Experiment>()],
+    }
 }
 
 /* === Implementations === */

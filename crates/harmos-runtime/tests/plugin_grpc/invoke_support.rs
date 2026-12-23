@@ -45,7 +45,7 @@ use harmos_runtime::{
     Error, Resource, Response, Runtime, Scope,
     clock::Clock,
     grpc, operations,
-    operations::{OperationPolicy, Registration, RetryPolicy},
+    operations::{OperationPolicy, RetryPolicy},
     plugin, storage, streams,
 };
 
@@ -132,17 +132,19 @@ impl RequestShape for Host {
     type Input = operations::NoStream;
     type Output = operations::NoStream;
 }
-static HOST_DESCRIPTION: WireDeclaration = WireDeclaration::request::<Host>(
-    "fixture.host",
-    OperationPolicy {
-        timeout: Duration::from_secs(30),
-        attempt_timeout: Duration::from_secs(30),
-        cancellation_timeout: Duration::ZERO,
-        retries: RetryPolicy::Never,
-    },
-)
-.visibility(operations::Visibility::Public)
-.grpc(operations::Grpc::new("fixture.host.v1", "Host", "Call"));
+static HOST_DESCRIPTION: WireDeclaration = WireDeclaration {
+    visibility: operations::Visibility::Public,
+    grpc: Some(operations::Grpc::new("fixture.host.v1", "Host", "Call")),
+    ..WireDeclaration::request::<Host>(
+        "fixture.host",
+        OperationPolicy {
+            timeout: Duration::from_secs(30),
+            attempt_timeout: Duration::from_secs(30),
+            cancellation_timeout: Duration::ZERO,
+            retries: RetryPolicy::Never,
+        },
+    )
+};
 
 const HOST_OPERATION: OperationSpec<Host> = OperationSpec::<Host>::new(&HOST_DESCRIPTION);
 
@@ -196,11 +198,14 @@ impl HostFixture {
             setup.settings().attach_streams(Store(stored.clone(), storage::Cursor::ORIGIN, signals.clone()));
         })
         .await;
-        let registration = Registration::new(operations::Lane::default())
-            .operation(host_operation().expect("representable operation"), "fixture.host")
+        runtime
+            .register_operation(
+                host_operation().expect("representable operation").with_id("fixture.host").unwrap(),
+                operations::Lane::default(),
+            )
+            .await
             .unwrap();
-        runtime.register_batch(registration).await.unwrap();
-        let contract = HOST_OPERATION.wire().contract().unwrap();
+        let contract = HOST_OPERATION.declaration.contract().unwrap();
         let binding = contract.grpc().unwrap();
         let service = grpc::descriptor(&binding.package, &binding.service, &[(&binding.method, &contract)]).unwrap();
         let method = service.methods().find(|method| method.name() == "Call").unwrap();

@@ -153,8 +153,7 @@ detail::WatchHandle Context::open_subscription(const string &stream, const googl
   request.set_row(row->full_name());
   request.set_types(detail::encode(detail::types(row)));
   Operation<plugin::v1::SubscriptionsSubscribeRequest, plugin::v1::SubscriptionsSubscribeResponse> operation(
-      "harmos.plugin.v1.Subscriptions/Subscribe", VISIBILITY_PUBLIC);
-  operation.watch();
+      "harmos.plugin.v1.Subscriptions/Subscribe", VISIBILITY_PUBLIC, {}, {.watch = true});
   detail::WatchHandle incoming(open_watch(operation.definition, detail::encode(request), max_item_bytes));
   auto payload = incoming.next();
   if (!payload)

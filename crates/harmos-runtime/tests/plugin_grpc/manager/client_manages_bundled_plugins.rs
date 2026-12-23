@@ -170,7 +170,7 @@ async fn managed_bundle_version_survives_activation_replacement_and_reinstall() 
         // Each Entry Serves Its Own Files, and the Shared Plugin Identity Alone Is Ambiguous
         let files = tempfile::tempdir().unwrap();
         fs::write(files.path().join("a.log"), b"entry").unwrap();
-        let sources = host.runtime.sources(std::sync::Arc::new(crate::plugin_grpc::sources::NoSecrets)).unwrap();
+        let sources = host.runtime.sources(std::sync::Arc::new(crate::plugin_grpc::sources::NoSecrets), Default::default()).unwrap();
         let source = harmos_runtime::storage::sources::Source {
             include: vec!["*.log".into()],
             ..harmos_runtime::storage::sources::Source::plugin(files.path().to_str().unwrap())

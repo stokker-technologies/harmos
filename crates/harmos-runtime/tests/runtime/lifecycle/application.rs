@@ -124,24 +124,19 @@ enum Phase {
 }
 
 fn operations_catalog() -> harmos_runtime::operations::Catalog {
-    operations_catalog_batch().named(concat!(module_path!(), "::Operations"))
-}
-
-fn operations_catalog_batch() -> harmos_runtime::__private::Catalog {
-    let mut batch = harmos_runtime::__private::Catalog::new();
-    batch = batch.entry(read_operation().expect("representable operation"));
-    batch = batch.entry(pending_operation().expect("representable operation"));
-    batch
+    harmos_runtime::operations::Catalog {
+        name: concat!(module_path!(), "::Operations"),
+        operations: vec![read_operation().expect("representable operation"), pending_operation().expect("representable operation")],
+        ..Default::default()
+    }
 }
 
 fn missing_operations_catalog() -> harmos_runtime::operations::Catalog {
-    missing_operations_catalog_batch().named(concat!(module_path!(), "::MissingOperations"))
-}
-
-fn missing_operations_catalog_batch() -> harmos_runtime::__private::Catalog {
-    let mut batch = harmos_runtime::__private::Catalog::new();
-    batch = batch.entry(missing_operation().expect("representable operation"));
-    batch
+    harmos_runtime::operations::Catalog {
+        name: concat!(module_path!(), "::MissingOperations"),
+        operations: vec![missing_operation().expect("representable operation")],
+        ..Default::default()
+    }
 }
 
 /* === Implementations === */

@@ -50,8 +50,7 @@ using harmos::plugin::v1::SubscriptionsSubscribeResponse;
 /* === Public Declarations === */
 
 TEST_CASE("Typed Subscriptions Preserve Timestamps Gaps and Independent Closure") {
-  Plugin plugin("fixture", "1.0.0");
-  plugin.add([](Registrar &ctx) {
+  Plugin plugin("fixture", "1.0.0", [](Registrar &ctx) {
     ctx.add(HostOperation::SubscriptionsSubscribe);
   });
   const auto declarations = plugin.declarations();

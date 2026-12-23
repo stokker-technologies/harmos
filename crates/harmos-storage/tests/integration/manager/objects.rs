@@ -53,19 +53,27 @@ struct Counter {
 /* === Enums === */
 
 fn numeric_objects_catalog() -> harmos_domain::model::storage::ObjectCatalog {
-    harmos_domain::model::storage::ObjectCatalog::new().entry(harmos_domain::model::storage::ObjectDefinition::of::<Counter>())
+    harmos_domain::model::storage::ObjectCatalog {
+        entries: vec![harmos_domain::model::storage::ObjectDefinition::of::<Counter>()],
+    }
 }
 
 fn objects_catalog() -> harmos_domain::model::storage::ObjectCatalog {
-    harmos_domain::model::storage::ObjectCatalog::new()
-        .entry(harmos_domain::model::storage::ObjectDefinition::of::<Document>())
-        .entry(harmos_domain::model::storage::ObjectDefinition::of::<DifferentDocument>())
+    harmos_domain::model::storage::ObjectCatalog {
+        entries: vec![
+            harmos_domain::model::storage::ObjectDefinition::of::<Document>(),
+            harmos_domain::model::storage::ObjectDefinition::of::<DifferentDocument>(),
+        ],
+    }
 }
 
 fn ambiguous_catalog() -> harmos_domain::model::storage::ObjectCatalog {
-    harmos_domain::model::storage::ObjectCatalog::new()
-        .entry(harmos_domain::model::storage::ObjectDefinition::of::<Document>())
-        .entry(harmos_domain::model::storage::ObjectDefinition::of::<Duplicate>())
+    harmos_domain::model::storage::ObjectCatalog {
+        entries: vec![
+            harmos_domain::model::storage::ObjectDefinition::of::<Document>(),
+            harmos_domain::model::storage::ObjectDefinition::of::<Duplicate>(),
+        ],
+    }
 }
 
 /* === Implementations === */

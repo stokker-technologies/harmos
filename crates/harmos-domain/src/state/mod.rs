@@ -21,8 +21,8 @@ mod transaction;
 pub use entry::{At, CausationId, CorrelationId, Entry, Link, Metadata, Position, PrincipalId, Receipt, RequestKey, Timestamp};
 pub use envelope::{DefinitionId, Envelope, FactSource, Kind, SystemFact};
 pub use record::{CatalogCodec, PreparationError, Prepared, Record, RecordEntry, Records};
-pub use record_registry::RecordRegistry;
-pub use state_catalog::{StateCatalog, StateDecoder, StateInverse, TransactionEntry};
+pub use record_registry::{RecordRegistry, RegistryEntry};
+pub use state_catalog::{StateCatalog, StateDecoder, StateEntry, StateInverse, TransactionEntry, Undo, UndoInverse};
 pub use transaction::{DecodeError, Invertible, Never, Transaction};
 
 /* === Imports === */

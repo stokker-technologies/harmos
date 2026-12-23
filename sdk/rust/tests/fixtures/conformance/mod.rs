@@ -20,7 +20,7 @@ pub use wire::{Graph, PayloadOnly, Value, Values, graph};
 /* === Imports === */
 
 // Standard Library Imports
-use std::{collections::HashMap, future::Future, num::NonZeroUsize, task::Poll, time::Duration};
+use std::{collections::HashMap, future::Future, num::NonZeroUsize, sync::Arc, task::Poll, time::Duration};
 
 // Third Party Imports
 use prost::Message;
@@ -31,7 +31,7 @@ use graph::Nested;
 use harmos::model::Failure;
 use harmos::plugin::HostOperation;
 use harmos::plugin::TimeGetResponse;
-use harmos::plugin::{Context, Lane, Observer, Operation, Plugin, Publisher, Registrar, Registration, Stream, Window};
+use harmos::plugin::{Context, Lane, Observer, Operation, Plugin, Producer, Publisher, Registrar, Registration, Stream, Window};
 use harmos::{Classification, OperationRequest, Result, Visibility};
 use harmos::{SettingDeclaration, SettingValue, SettingsDeclarations, setting_value};
 
@@ -191,41 +191,73 @@ impl OperationRequest for HostFail {
 /* === Private Functions === */
 
 pub fn plugin() -> Plugin {
-    Plugin::new("conformance", "1.0.0")
-        .failure_mapper(|error| match error.downcast_ref::<harmos::Error>() {
+    Plugin {
+        lanes: vec![Lane::serial("instrument"), Lane::concurrent("parallel", 2), Lane::unbounded("open"), Lane::serial("other")],
+        failure_mapper: Some(Arc::new(|error| match error.downcast_ref::<harmos::Error>() {
             Some(harmos::Error::Io(error)) if error.to_string() == "Fixture Failure" => Some(fixture_failure().into()),
             _ => None,
-        })
-        .lane(Lane::serial("instrument"))
-        .lane(Lane::concurrent("parallel", 2))
-        .lane(Lane::unbounded("open"))
-        .lane(Lane::serial("other"))
-        .register(|ctx| ctx.register(catalog()))
-        .expect("Register Plugin Declarations")
+        })),
+        ..Plugin::new("conformance", "1.0.0", |ctx| ctx.register(catalog())).expect("Register Plugin Declarations")
+    }
 }
 
 pub fn catalog() -> impl Registration {
+    let second = Some(prost_types::Duration { seconds: 1, nanos: 0 });
     let interval = Stream::<Value>::new("conformance.interval");
-    let observer = Observer::new(&interval, sequence).every(prost_types::Duration { seconds: 1, nanos: 0 });
-    let device = Stream::<Value>::new("conformance.device").publish_on(device);
+    let observer = Observer {
+        interval: second,
+        ..Observer::new(&interval, sequence)
+    };
+    let device = Stream {
+        producer: Some(Producer::new(device)),
+        ..Stream::<Value>::new("conformance.device")
+    };
     let settings = Stream::<Value>::new("conformance.settings");
-    let configured = Observer::new(&settings, sequence).every(prost_types::Duration { seconds: 1, nanos: 0 }).interval_setting("interval");
+    let configured = Observer {
+        interval: second,
+        interval_setting: "interval".into(),
+        ..Observer::new(&settings, sequence)
+    };
     let children_stream = Stream::<Value>::new("conformance.window_children");
-    let children_observer = Observer::new(&children_stream, window_children).every(prost_types::Duration { seconds: 1, nanos: 0 });
+    let children_observer = Observer {
+        interval: second,
+        ..Observer::new(&children_stream, window_children)
+    };
     let context_stream = Stream::<Value>::new("conformance.window_context");
-    let context_observer = Observer::new(&context_stream, window_context).every(prost_types::Duration { seconds: 1, nanos: 0 });
+    let context_observer = Observer {
+        interval: second,
+        ..Observer::new(&context_stream, window_context)
+    };
     let failure_stream = Stream::<Value>::new("conformance.window_failure");
-    let failure_observer = Observer::new(&failure_stream, window_failure).every(prost_types::Duration { seconds: 1, nanos: 0 });
+    let failure_observer = Observer {
+        interval: second,
+        ..Observer::new(&failure_stream, window_failure)
+    };
     let watch_stream = Stream::<Value>::new("conformance.window_watch");
-    let watch_observer = Observer::new(&watch_stream, window_watch).every(prost_types::Duration { seconds: 1, nanos: 0 });
+    let watch_observer = Observer {
+        interval: second,
+        ..Observer::new(&watch_stream, window_watch)
+    };
     let cancel_stream = Stream::<Value>::new("conformance.window_cancel");
-    let cancel_observer = Observer::new(&cancel_stream, window_cancel).every(prost_types::Duration { seconds: 1, nanos: 0 });
+    let cancel_observer = Observer {
+        interval: second,
+        ..Observer::new(&cancel_stream, window_cancel)
+    };
     let refusal_stream = Stream::<Value>::new("conformance.window_caller_refusal");
-    let refusal_observer = Observer::new(&refusal_stream, window_caller_refusal).every(prost_types::Duration { seconds: 1, nanos: 0 });
+    let refusal_observer = Observer {
+        interval: second,
+        ..Observer::new(&refusal_stream, window_caller_refusal)
+    };
     let window_stream = Stream::<Value>::new("conformance.window");
-    let window_observer = Observer::window(&window_stream, window).every(prost_types::Duration { seconds: 1, nanos: 0 });
+    let window_observer = Observer {
+        interval: second,
+        ..Observer::window(&window_stream, window)
+    };
     let oversized_stream = Stream::<Value>::new("conformance.oversized");
-    let oversized_observer = Observer::new(&oversized_stream, oversized).every(prost_types::Duration { seconds: 1, nanos: 0 });
+    let oversized_observer = Observer {
+        interval: second,
+        ..Observer::new(&oversized_stream, oversized)
+    };
     let instrument = Lane::serial("instrument");
     let parallel = Lane::concurrent("parallel", 2);
     let other = Lane::serial("other");
@@ -295,32 +327,50 @@ pub fn catalog() -> impl Registration {
             ],
         })?;
         ctx.register(harmos::plugin::Descriptor::<PayloadOnly>::new())?;
-        ctx.register(Operation::new("conformance.local", local).visibility(Visibility::Private).replay_safe())?;
-        ctx.register(Operation::new("conformance.local_call", local_call).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.step.0", echo).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.children", children).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.cancel", cancel).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.failure", failure).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.child_failure", child_failure).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.policy", policy).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.untyped", untyped_call).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.schema", schema).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.nested", nested).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.projected", projected).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.clock", clock).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.plugin.v1.Lifecycle/Initialize", echo).visibility(harmos::Visibility::Protected))?;
-        ctx.register(Operation::new("conformance.plugin.v1.Steps/Execute", resources).visibility(Visibility::Public).replay_safe())?;
-        ctx.register(Operation::new("conformance.cancel_reason", cancel_reason).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.watch", watch).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.peer_call", peer_call).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.settings_read", settings_read).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.discover", discover).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.caller_refusal", caller_refusal).visibility(Visibility::Public))?;
-        ctx.register(Operation::new("conformance.lane.first", cancel).visibility(Visibility::Public).lane(&instrument))?;
-        ctx.register(Operation::new("conformance.lane.second", cancel).visibility(Visibility::Public).lane(&instrument))?;
-        ctx.register(Operation::new("conformance.lane.parallel", cancel).visibility(Visibility::Public).lane(&parallel))?;
-        ctx.register(Operation::new("conformance.lane.other", cancel).visibility(Visibility::Public).lane(&other))?;
-        ctx.register(Operation::new("conformance.lane.open", cancel).visibility(Visibility::Public))?;
+        ctx.register(Operation {
+            replay_safe: true,
+            ..Operation::new("conformance.local", Visibility::Private, local)
+        })?;
+        ctx.register(Operation::new("conformance.local_call", Visibility::Public, local_call))?;
+        ctx.register(Operation::new("conformance.step.0", Visibility::Public, echo))?;
+        ctx.register(Operation::new("conformance.children", Visibility::Public, children))?;
+        ctx.register(Operation::new("conformance.cancel", Visibility::Public, cancel))?;
+        ctx.register(Operation::new("conformance.failure", Visibility::Public, failure))?;
+        ctx.register(Operation::new("conformance.child_failure", Visibility::Public, child_failure))?;
+        ctx.register(Operation::new("conformance.policy", Visibility::Public, policy))?;
+        ctx.register(Operation::new("conformance.untyped", Visibility::Public, untyped_call))?;
+        ctx.register(Operation::new("conformance.schema", Visibility::Public, schema))?;
+        ctx.register(Operation::new("conformance.nested", Visibility::Public, nested))?;
+        ctx.register(Operation::new("conformance.projected", Visibility::Public, projected))?;
+        ctx.register(Operation::new("conformance.clock", Visibility::Public, clock))?;
+        ctx.register(Operation::new("conformance.plugin.v1.Lifecycle/Initialize", harmos::Visibility::Protected, echo))?;
+        ctx.register(Operation {
+            replay_safe: true,
+            ..Operation::new("conformance.plugin.v1.Steps/Execute", Visibility::Public, resources)
+        })?;
+        ctx.register(Operation::new("conformance.cancel_reason", Visibility::Public, cancel_reason))?;
+        ctx.register(Operation::new("conformance.watch", Visibility::Public, watch))?;
+        ctx.register(Operation::new("conformance.peer_call", Visibility::Public, peer_call))?;
+        ctx.register(Operation::new("conformance.settings_read", Visibility::Public, settings_read))?;
+        ctx.register(Operation::new("conformance.discover", Visibility::Public, discover))?;
+        ctx.register(Operation::new("conformance.caller_refusal", Visibility::Public, caller_refusal))?;
+        ctx.register(Operation {
+            lane: Some(instrument.clone()),
+            ..Operation::new("conformance.lane.first", Visibility::Public, cancel)
+        })?;
+        ctx.register(Operation {
+            lane: Some(instrument.clone()),
+            ..Operation::new("conformance.lane.second", Visibility::Public, cancel)
+        })?;
+        ctx.register(Operation {
+            lane: Some(parallel.clone()),
+            ..Operation::new("conformance.lane.parallel", Visibility::Public, cancel)
+        })?;
+        ctx.register(Operation {
+            lane: Some(other.clone()),
+            ..Operation::new("conformance.lane.other", Visibility::Public, cancel)
+        })?;
+        ctx.register(Operation::new("conformance.lane.open", Visibility::Public, cancel))?;
         ctx.register(harmos::plugin::Dependency::<CreateInvocation>::new())?;
         ctx.register(harmos::plugin::Dependency::<PeerPublic>::new())?;
         ctx.register(harmos::plugin::Dependency::<PeerProtected>::new())?;

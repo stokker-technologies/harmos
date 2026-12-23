@@ -145,9 +145,18 @@ impl Lifecycle for App {
     async fn prepare(_: Self::Config, setup: &mut Setup<Self>) -> result::Result<Self, Self::Error> {
         setup.catalog(crate::product::catalog(), Default::default());
         let factory = OperationFactory::protobuf::<Probe>().expect("caller probe contract");
-        setup.catalog(Catalog::new().entry(factory), Default::default());
         setup.catalog(
-            Catalog::new().entry(OperationFactory::protobuf::<NativeRefusal>().expect("native refusal contract")),
+            Catalog {
+                operations: vec![factory],
+                ..Default::default()
+            },
+            Default::default(),
+        );
+        setup.catalog(
+            Catalog {
+                operations: vec![OperationFactory::protobuf::<NativeRefusal>().expect("native refusal contract")],
+                ..Default::default()
+            },
             Default::default(),
         );
         setup.catalog(harmos_operations::lifecycle_catalog(), Default::default());

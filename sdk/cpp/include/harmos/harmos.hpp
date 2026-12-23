@@ -60,8 +60,8 @@ template <class Q, class R> class Operation;
 template <class R> class Call;
 template <class R> class Watching;
 template <class R> class Subscription;
-template <class R> class Stream;
-template <class R> class Observer;
+template <class R> struct Stream;
+template <class R> struct Observer;
 
 // One Host Grant of an Interval Stream: Sample i Is at start + i * period with Sequence sequence + i.
 struct Window {
@@ -116,6 +116,20 @@ struct DynamicObserver {
   // Ends Sampling at the First Failure; by Default It Leaves a Hole and Sampling Continues.
   bool strict = false;
 };
+
+// A Whole Window's Rows as One Message; Build It With `columns`.
+struct Columns {
+  std::function<std::unique_ptr<google::protobuf::Message>(Context &, const Window &)> read{};
+  const google::protobuf::Descriptor *type = nullptr;
+};
+// C Repeats Every Field of the Stream's Row With the Same Number and Type.
+template <class C> Columns columns(std::function<C(Context &, const Window &)> read) {
+  static_assert(std::is_base_of_v<google::protobuf::Message, C>);
+  return {[read = std::move(read)](Context &ctx, const Window &grant) -> std::unique_ptr<google::protobuf::Message> {
+            return std::make_unique<C>(read(ctx, grant));
+          },
+          C::descriptor()};
+}
 
 struct Gap {
   std::uint64_t missed;
@@ -380,20 +394,16 @@ private:
   ::harmos::LaneDeclaration declaration_;
 };
 
+struct PluginOptions {
+  std::vector<Lane> lanes{};
+  ::harmos::StorageTransferSettings transfer{};
+  std::vector<std::function<void()>> on_stop{};
+  std::function<std::optional<OperationError>(std::exception_ptr)> failure_mapper{};
+};
+
 class Plugin {
 public:
-  Plugin(std::string id, std::string version);
-  Plugin &add(std::function<void(Registrar &)> catalog);
-  Plugin &lane(const Lane &lane);
-  Plugin &transfer(const ::harmos::StorageTransferSettings &settings) {
-    transfer_ = settings;
-    return *this;
-  }
-  Plugin &on_stop(std::function<void()> cleanup);
-  Plugin &failure_mapper(std::function<std::optional<OperationError>(std::exception_ptr)> mapper) {
-    failure_mapper_ = std::move(mapper);
-    return *this;
-  }
+  Plugin(std::string id, std::string version, const std::function<void(Registrar &)> &catalog = {}, PluginOptions options = {});
   Declarations declarations() const;
   // Binds the Supplied Address; Port Zero Selects a Free Port. Stop Keeps Serving.
   Listener start(std::string address) const;
@@ -406,70 +416,58 @@ private:
   Listener start(std::string address, bool remote) const;
   // The Built-In File Service Every Plugin Serves to Its Host, Declared After Its Own Operations.
   std::vector<detail::OperationDefinition> files() const;
-  google::protobuf::FileDescriptorSet messages_;
-  ::harmos::StorageTransferSettings transfer_;
-  SettingsDeclarations settings_;
   std::string id_;
   std::string version_;
+  PluginOptions options_;
+  google::protobuf::FileDescriptorSet messages_;
+  SettingsDeclarations settings_;
   std::vector<detail::OperationDefinition> operations_;
-  std::vector<::harmos::LaneDeclaration> lanes_;
   std::vector<detail::StreamDefinition> streams_;
   std::vector<std::pair<Requirement, google::protobuf::FileDescriptorSet>> requirements_;
   std::vector<std::pair<Section, google::protobuf::FileDescriptorSet>> sections_;
-  std::vector<std::function<void()>> cleanup_;
-  std::function<std::optional<OperationError>(std::exception_ptr)> failure_mapper_;
 };
 
 // Declaration-Only Accumulation; No Runtime Facilities Are Available.
 class Registrar {
 public:
-  Registrar &add(std::function<void(Registrar &)> catalog) {
+  void add(const std::function<void(Registrar &)> &catalog) {
     catalog(*this);
-    return *this;
   }
-  Registrar &add(HostOperation operation);
-  template <class Q, class R> Registrar &add(const Operation<Q, R> &operation) {
+  void add(HostOperation operation);
+  template <class Q, class R> void add(const Operation<Q, R> &operation) {
     if (operation.definition.watch)
       throw std::invalid_argument("Register " + operation.definition.contract.id() + ": Plugin Operations Are Unary");
     plugin_.operations_.push_back(operation.definition);
-    return *this;
   }
-  template <class Q, class R> Registrar &add(const Dependency<Operation<Q, R>> &dependency) {
+  template <class Q, class R> void add(const Dependency<Operation<Q, R>> &dependency) {
     const auto &operation = dependency.operation;
     Requirement requirement;
     requirement.set_id(operation.definition.contract.id());
     requirement.set_fingerprint(operation.definition.contract.fingerprint());
     plugin_.requirements_.emplace_back(std::move(requirement), operation.definition.types);
-    return *this;
   }
-  template <class R> Registrar &add(const Stream<R> &stream);
-  template <class R> Registrar &add(const Observer<R> &observer);
-  Registrar &add(const Collection &collection);
-  Registrar &add(const DynamicObserver &observer);
-  template <class T> Registrar &add(Descriptor<T>) {
+  template <class R> void add(const Stream<R> &stream);
+  template <class R> void add(const Observer<R> &observer);
+  void add(const Collection &collection);
+  void add(const DynamicObserver &observer);
+  template <class T> void add(Descriptor<T>) {
     detail::merge(plugin_.messages_, detail::types(T::descriptor()));
-    return *this;
   }
-  template <class T> Registrar &add(const Contribution<T> &contribution) {
+  template <class T> void add(const Contribution<T> &contribution) {
     Section section;
     section.set_type(T::descriptor()->full_name());
     section.set_payload(detail::encode(contribution.value));
     plugin_.sections_.emplace_back(std::move(section), detail::types(T::descriptor()));
-    return *this;
   }
-  Registrar &add(SettingDeclaration declaration);
+  void add(SettingDeclaration declaration);
 
 private:
   friend class Plugin;
+  // Fill the Declared Stream an Observer Names; a Window Observer Also Declares Its Columns Type.
+  void observe(const DynamicObserver &observer, const google::protobuf::Descriptor *columns);
   explicit Registrar(Plugin &plugin) : plugin_(plugin) {}
   Plugin &plugin_;
 };
-
-inline Plugin &Plugin::add(std::function<void(Registrar &)> catalog) {
-  Registrar ctx(*this);
-  ctx.add(std::move(catalog));
-  return *this;
-}
 
 /* === Templates === */
 
@@ -498,6 +496,15 @@ private:
   std::function<void()> cancel_;
 };
 
+struct OperationOptions {
+  std::optional<Lane> lane{};
+  std::optional<OperationPolicy> policy{};
+  bool replay_safe = false;
+  std::string description{};
+  // Answers a Stream of Responses; Read It With Context::watch.
+  bool watch = false;
+};
+
 template <class Q, class R> class Operation {
 private:
   friend class Plugin;
@@ -506,7 +513,7 @@ private:
   detail::OperationDefinition definition;
 
 public:
-  explicit Operation(std::string id, Visibility visibility, std::function<R(Context &, Q)> handler = {}) {
+  explicit Operation(std::string id, Visibility visibility, std::function<R(Context &, Q)> handler = {}, OperationOptions options = {}) {
     auto request = detail::types(Q::descriptor());
     auto response = detail::types(R::descriptor());
     auto &contract = definition.contract;
@@ -515,6 +522,18 @@ public:
     contract.set_response(R::descriptor()->full_name());
     contract.set_visibility(visibility);
     contract.set_fingerprint(detail::sha256(id + std::string(1, '\0') + detail::encode(request) + detail::encode(response)));
+    contract.set_replay_safe(options.replay_safe);
+    contract.set_description(std::move(options.description));
+    if (options.lane)
+      contract.set_lane(options.lane->declaration().name());
+    if (options.policy)
+      *contract.mutable_policy() = std::move(*options.policy);
+    if (options.watch) {
+      const auto item = detail::sha256(id + std::string(1, '\0') + detail::encode(response) + detail::encode(response));
+      contract.set_fingerprint(detail::sha256(std::string(::harmos::detail::stream_fingerprint_prefix, 26) + contract.fingerprint() +
+                                              std::string("\0\1", 2) + item));
+    }
+    definition.watch = options.watch;
     definition.types = request;
     detail::merge(definition.types, response);
     if (handler)
@@ -523,36 +542,6 @@ public:
           return detail::encode(handler(ctx, value));
         };
       };
-  }
-  Operation &lane(const Lane &lane) {
-    definition.contract.set_lane(lane.declaration().name());
-    return *this;
-  }
-  Operation &visibility(Visibility value) {
-    definition.contract.set_visibility(value);
-    return *this;
-  }
-  Operation &watch() {
-    if (definition.watch)
-      return *this;
-    definition.watch = true;
-    const auto response = detail::encode(detail::types(R::descriptor()));
-    const auto item = detail::sha256(definition.contract.id() + std::string(1, '\0') + response + response);
-    definition.contract.set_fingerprint(detail::sha256(std::string(::harmos::detail::stream_fingerprint_prefix, 26) +
-                                                       definition.contract.fingerprint() + std::string("\0\1", 2) + item));
-    return *this;
-  }
-  Operation &replay_safe() {
-    definition.contract.set_replay_safe(true);
-    return *this;
-  }
-  Operation &policy(OperationPolicy value) {
-    *definition.contract.mutable_policy() = std::move(value);
-    return *this;
-  }
-  Operation &description(std::string value) {
-    definition.contract.set_description(std::move(value));
-    return *this;
   }
 };
 
@@ -632,116 +621,57 @@ private:
   std::function<void(std::string, std::optional<google::protobuf::Timestamp>)> send_;
 };
 
-template <class R> class Stream {
-private:
-  friend class Plugin;
-  friend class Registrar;
-  friend class Observer<R>;
-  detail::StreamDefinition definition;
+// One Stream of Rows: Publish Them From `producer`, or Register an Observer for It.
+template <class R> struct Stream {
+  std::string id;
+  std::string description{};
+  std::function<void(Context &, Publisher<R>)> producer{};
+};
 
-public:
-  explicit Stream(std::string id) {
-    definition.declaration.set_id(std::move(id));
-    definition.declaration.set_row(R::descriptor()->full_name());
-    definition.types = detail::types(R::descriptor());
-    definition.row = R::descriptor();
-  }
-  Stream &publish_on(std::function<void(Context &, Publisher<R>)> producer) {
-    definition.producer = [producer](Context &ctx, std::function<void(std::string, std::optional<google::protobuf::Timestamp>)> send) {
+// The Observer of One Declared Stream. Give One of `sample`, Which Answers One Sample per Call in Order, and `window`,
+// Which Answers a Whole Window.
+template <class R> struct Observer {
+  Stream<R> stream;
+  std::function<R(Context &)> sample{};
+  Columns window{};
+  std::optional<google::protobuf::Duration> interval{};
+  std::string interval_setting{};
+  // Names a Plugin Duration Setting That Overrides the Host's Window Length.
+  std::string window_setting{};
+  std::function<void(Context &)> on_start{};
+  std::function<void(Context &)> on_stop{};
+  // Ends Sampling at the First Failure; by Default It Leaves a Hole and Sampling Continues.
+  bool strict = false;
+};
+
+template <class R> void Registrar::add(const Stream<R> &stream) {
+  detail::StreamDefinition definition;
+  definition.declaration.set_id(stream.id);
+  definition.declaration.set_row(R::descriptor()->full_name());
+  definition.declaration.set_description(stream.description);
+  definition.types = detail::types(R::descriptor());
+  definition.row = R::descriptor();
+  if (stream.producer)
+    definition.producer = [producer = stream.producer](Context &ctx, auto send) {
       producer(ctx, Publisher<R>(std::move(send)));
     };
-    return *this;
-  }
-  Stream &description(std::string value) {
-    definition.declaration.set_description(std::move(value));
-    return *this;
-  }
-};
-
-template <class R> class Observer {
-private:
-  friend class Plugin;
-  friend class Registrar;
-  detail::StreamDefinition definition;
-  google::protobuf::FileDescriptorSet columns_;
-
-  explicit Observer(const Stream<R> &stream) : definition(stream.definition) {
-    detail::validate_row(R::descriptor());
-  }
-
-public:
-  Observer &on_start(std::function<void(Context &)> hook) {
-    definition.sampling->start = std::move(hook);
-    return *this;
-  }
-  Observer &on_stop(std::function<void(Context &)> hook) {
-    definition.sampling->stop = std::move(hook);
-    return *this;
-  }
-  // Answers One Sample per Call; the SDK Calls It for Each Sample of a Window in Order.
-  Observer(const Stream<R> &stream, std::function<R(Context &)> handler) : Observer(stream) {
-    definition.sample = [handler](Context &ctx) -> std::unique_ptr<google::protobuf::Message> {
-      return std::make_unique<R>(handler(ctx));
-    };
-  }
-  // Answers a Whole Window; C Repeats Every Field of R with the Same Number and Type.
-  template <class C> static Observer window(const Stream<R> &stream, std::function<C(Context &, const Window &)> handler) {
-    static_assert(std::is_base_of_v<google::protobuf::Message, C>);
-    Observer observer(stream);
-    detail::validate_columns(R::descriptor(), C::descriptor());
-    observer.columns_ = detail::types(C::descriptor());
-    observer.definition.window = [handler](Context &ctx, const Window &grant) -> std::unique_ptr<google::protobuf::Message> {
-      return std::make_unique<C>(handler(ctx, grant));
-    };
-    return observer;
-  }
-  Observer &every(const google::protobuf::Duration &interval) {
-    *definition.declaration.mutable_interval() = interval;
-    return *this;
-  }
-  Observer &interval_setting(std::string id) {
-    definition.declaration.set_interval_setting(std::move(id));
-    return *this;
-  }
-  // Names a Plugin Duration Setting That Overrides the Host's Window Length for This Stream.
-  Observer &window_setting(std::string id) {
-    definition.declaration.set_window_setting(std::move(id));
-    return *this;
-  }
-  // Ends Sampling at the First Failure; by Default a Failed Sample or Window Leaves a Hole and Sampling Continues.
-  Observer &strict() {
-    definition.strict = true;
-    return *this;
-  }
-};
-
-template <class R> Registrar &Registrar::add(const Stream<R> &stream) {
-  plugin_.streams_.push_back(stream.definition);
-  return *this;
+  plugin_.streams_.push_back(std::move(definition));
 }
-template <class R> Registrar &Registrar::add(const Observer<R> &observer) {
-  for (auto &stream : plugin_.streams_) {
-    if (stream.declaration.id() != observer.definition.declaration.id())
-      continue;
-    if (stream.observed() || stream.producer || observer.definition.producer)
-      throw std::invalid_argument("Duplicate Stream Producer");
-    const bool same_row = stream.declaration.row() == observer.definition.declaration.row();
-    const bool same_types = detail::encode(stream.types) == detail::encode(observer.definition.types);
-    if (!same_row || !same_types)
-      throw std::invalid_argument("Observer Row Differs from Its Stream");
-    stream.sample = observer.definition.sample;
-    stream.window = observer.definition.window;
-    stream.strict = observer.definition.strict;
-    stream.sampling = observer.definition.sampling;
-    if (observer.definition.declaration.has_interval()) {
-      *stream.declaration.mutable_interval() = observer.definition.declaration.interval();
-    }
-    stream.declaration.set_interval_setting(observer.definition.declaration.interval_setting());
-    stream.declaration.set_window_setting(observer.definition.declaration.window_setting());
-    detail::merge(stream.types, observer.columns_);
-    return *this;
-  }
-  throw std::invalid_argument("Observer Requires a Declared Stream");
+template <class R> void Registrar::add(const Observer<R> &observer) {
+  DynamicObserver erased{.id = observer.stream.id,
+                         .row = R::descriptor(),
+                         .window = observer.window.read,
+                         .interval = observer.interval,
+                         .interval_setting = observer.interval_setting,
+                         .window_setting = observer.window_setting,
+                         .on_start = observer.on_start,
+                         .on_stop = observer.on_stop,
+                         .strict = observer.strict};
+  if (observer.sample)
+    erased.sample = [sample = observer.sample](Context &ctx) -> std::unique_ptr<google::protobuf::Message> {
+      return std::make_unique<R>(sample(ctx));
+    };
+  observe(erased, observer.window.type);
 }
 
 /* === Public Declarations === */

@@ -190,7 +190,7 @@ async fn reserved_and_fresh_identities_survive_their_window_rotation() {
 async fn cache_eviction_preserves_the_window_and_durable_replay() {
     let clock = super::clock::Controlled::new();
     let history = history();
-    let data = Arc::new(Backend::with_execution(ObjectCatalog::new(), history.clone(), clock.source()));
+    let data = Arc::new(Backend::with_execution(ObjectCatalog::default(), history.clone(), clock.source()));
     let recovery = Arc::new(RecoveryBackend::new(history));
     let mut settings = config();
     settings.request.max_mutation_receipts = NonZeroUsize::new(4).unwrap();

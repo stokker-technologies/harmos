@@ -295,20 +295,27 @@ mod feeds {
     /* === Implementations === */
 
     impl harmos_runtime::streams::StreamRow for Narrow {
-        const ENTRY: harmos_runtime::StreamEntry<Self> =
-            harmos_runtime::StreamEntry::new("narrow", 128).label("Narrow").description("A row published into a small ring.");
+        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+            label: "Narrow",
+            description: Some("A row published into a small ring."),
+            ..harmos_runtime::StreamEntry::new("narrow", 128)
+        };
     }
 
     impl harmos_runtime::streams::StreamRow for Wide {
-        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry::new("wide", 65_536)
-            .label("Wide")
-            .description("The same row shape published into a ring five hundred times as large.");
+        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+            label: "Wide",
+            description: Some("The same row shape published into a ring five hundred times as large."),
+            ..harmos_runtime::StreamEntry::new("wide", 65_536)
+        };
     }
 
     impl harmos_runtime::streams::StreamRow for Waveform {
-        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry::new("waveform", 65_536)
-            .label("Waveform")
-            .description("One waveform row whose own source clock is application-declared payload.");
+        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+            label: "Waveform",
+            description: Some("One waveform row whose own source clock is application-declared payload."),
+            ..harmos_runtime::StreamEntry::new("waveform", 65_536)
+        };
     }
 
     /* === Public Functions === */

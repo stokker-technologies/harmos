@@ -28,7 +28,7 @@ pub(crate) use transfer::catalog;
 
 use harmos::OperationPolicy;
 use harmos::plugin::{Context, Plugin};
-use harmos::wasm::Registration;
+use harmos::wasm::{Initialize, Registration};
 
 /* === Constants === */
 
@@ -55,12 +55,17 @@ const POLICY: OperationPolicy = OperationPolicy {
 
 #[unsafe(no_mangle)]
 pub fn harmos_register() -> Registration {
-    let plugin =
-        Plugin::new("schematic", env!("CARGO_PKG_VERSION")).register(|ctx| ctx.register(catalog())).expect("Register Plugin Declarations");
-    Registration::new(plugin).capacity(8).lifecycle_policy(POLICY, POLICY).on_initialize(async |_: &Context, configuration: Vec<u8>| {
-        serde_json::from_slice::<()>(&configuration).map_err(|error| harmos::Error::Invalid(error.to_string()))?;
-        Ok(())
-    })
+    let plugin = Plugin::new("schematic", env!("CARGO_PKG_VERSION"), |ctx| ctx.register(catalog())).expect("Register Plugin Declarations");
+    Registration {
+        capacity: 8,
+        initialization_policy: Some(POLICY),
+        shutdown_policy: Some(POLICY),
+        on_initialize: Some(Initialize::new(async |_: &Context, configuration: Vec<u8>| {
+            serde_json::from_slice::<()>(&configuration).map_err(|error| harmos::Error::Invalid(error.to_string()))?;
+            Ok(())
+        })),
+        ..Registration::new(plugin)
+    }
 }
 
 /* === Private Functions === */

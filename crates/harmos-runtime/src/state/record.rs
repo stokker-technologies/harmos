@@ -11,7 +11,7 @@
 
 /* === Re-Exports === */
 
-pub use harmos_domain::state::{CatalogCodec, PreparationError, Prepared, Record, RecordEntry, RecordRegistry, Records};
+pub use harmos_domain::state::{CatalogCodec, PreparationError, Prepared, Record, RecordEntry, RecordRegistry, Records, RegistryEntry};
 
 /* === Imports === */
 

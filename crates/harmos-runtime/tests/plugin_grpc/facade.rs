@@ -36,10 +36,7 @@ use harmos_runtime::{
         BindRequest, InspectRequest, Inspection, LoadRequest, Placement, SettleRequest, StartSamplesRequest, StopSamplesRequest,
     },
     facade::time::TimeGetRequest,
-    operations::{
-        CallContext, ExecutionContext, HostContext, NativeOperation, OperationFactory, OperationPolicy, Registration, Resource,
-        ServingError,
-    },
+    operations::{CallContext, ExecutionContext, HostContext, NativeOperation, OperationFactory, OperationPolicy, Resource, ServingError},
     plugin::grpc,
 };
 
@@ -137,7 +134,7 @@ async fn plugin_inspection_is_metadata_only_and_detaches() {
     let runtime = support::runtime(None).await;
     let remote = Remote::start().await;
     let factory = OperationFactory::native::<InspectCallback>().unwrap();
-    runtime.register_batch(Registration::new(Default::default()).entry(factory)).await.unwrap();
+    runtime.register_operation(factory, Default::default()).await.unwrap();
     let metadata = runtime
         .operations
         .call_native::<InspectCallback>(InspectRequest {

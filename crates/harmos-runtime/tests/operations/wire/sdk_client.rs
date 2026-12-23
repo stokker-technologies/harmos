@@ -29,8 +29,7 @@ use harmos::{Client, ClientSettings, client::Method};
 use harmos_conformance::product::client::Root;
 use harmos_protocol::model::StorageTransferSettings;
 use harmos_runtime::operations::{
-    ExecutionContext, Grpc, OperationPolicy, ProtobufInput, ProtobufOperation, ProtobufOutput, Registration, RetryPolicy, ServingError,
-    Visibility,
+    ExecutionContext, Grpc, OperationPolicy, ProtobufInput, ProtobufOperation, ProtobufOutput, RetryPolicy, ServingError, Visibility,
 };
 
 /* === Constants === */
@@ -55,7 +54,10 @@ impl ProtobufOperation for Collect {
     type Response = Reply;
     type Endpoints = ProtobufInput<Request>;
     const ID: &'static str = "generated.collect";
-    const GRPC: Option<Grpc> = Some(Grpc::new("generated.host.v1", "Operations", "Collect").managed());
+    const GRPC: Option<Grpc> = Some(Grpc {
+        managed: true,
+        ..Grpc::new("generated.host.v1", "Operations", "Collect")
+    });
     const POLICY: OperationPolicy = POLICY;
     const VISIBILITY: Visibility = Visibility::Public;
     async fn run(_: ExecutionContext, request: Request, input: &Self::Endpoints) -> Result<Reply, ServingError> {
@@ -76,7 +78,10 @@ impl ProtobufOperation for Exchange {
     type Response = Reply;
     type Endpoints = (ProtobufInput<Request>, ProtobufOutput<Reply>);
     const ID: &'static str = "generated.exchange";
-    const GRPC: Option<Grpc> = Some(Grpc::new("generated.host.v1", "Operations", "Exchange").managed());
+    const GRPC: Option<Grpc> = Some(Grpc {
+        managed: true,
+        ..Grpc::new("generated.host.v1", "Operations", "Exchange")
+    });
     const POLICY: OperationPolicy = POLICY;
     const VISIBILITY: Visibility = Visibility::Public;
     async fn run(_: ExecutionContext, request: Request, endpoints: &Self::Endpoints) -> Result<Reply, ServingError> {
@@ -102,7 +107,10 @@ impl ProtobufOperation for Wait {
     type Response = Reply;
     type Endpoints = ProtobufOutput<Reply>;
     const ID: &'static str = "generated.wait";
-    const GRPC: Option<Grpc> = Some(Grpc::new("generated.host.v1", "Operations", "Wait").managed());
+    const GRPC: Option<Grpc> = Some(Grpc {
+        managed: true,
+        ..Grpc::new("generated.host.v1", "Operations", "Wait")
+    });
     const POLICY: OperationPolicy = POLICY;
     const VISIBILITY: Visibility = Visibility::Public;
     async fn run(context: ExecutionContext, request: Request, output: &Self::Endpoints) -> Result<Reply, ServingError> {
@@ -128,20 +136,24 @@ impl ProtobufOperation for Wait {
 async fn generated_sdk_client_invokes_streams_and_settles_cancellation() {
     // Register The Application's Generated Contracts And Start Its Listener.
     let runtime = harmos_runtime::Runtime::<App>::start_with((), (), |_| {}).await.unwrap();
-    let registration = Registration::new(harmos_runtime::operations::Lane::default())
-        .protobuf::<harmos_operations::host::List>()
-        .unwrap()
-        .protobuf::<Echo>()
-        .unwrap()
-        .protobuf::<Watch>()
-        .unwrap()
-        .protobuf::<Collect>()
-        .unwrap()
-        .protobuf::<Exchange>()
-        .unwrap()
-        .protobuf::<Wait>()
+    runtime
+        .operations
+        .register_catalog(
+            harmos_runtime::operations::Catalog {
+                operations: vec![
+                    harmos_runtime::operations::OperationFactory::protobuf::<harmos_operations::host::List>().unwrap(),
+                    harmos_runtime::operations::OperationFactory::protobuf::<Echo>().unwrap(),
+                    harmos_runtime::operations::OperationFactory::protobuf::<Watch>().unwrap(),
+                    harmos_runtime::operations::OperationFactory::protobuf::<Collect>().unwrap(),
+                    harmos_runtime::operations::OperationFactory::protobuf::<Exchange>().unwrap(),
+                    harmos_runtime::operations::OperationFactory::protobuf::<Wait>().unwrap(),
+                ],
+                ..Default::default()
+            },
+            harmos_runtime::operations::Lane::default(),
+        )
+        .await
         .unwrap();
-    runtime.operations.register_batch(registration).await.unwrap();
     runtime.operations.register_catalog(harmos_conformance::product::catalog(), Default::default()).await.unwrap();
     let attached = runtime
         .grpc()

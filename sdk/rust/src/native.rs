@@ -102,7 +102,7 @@ impl Plugin {
     pub async fn start(mut self, address: impl Into<String>) -> Result<Listener> {
         let declarations = self.declarations()?;
         let cleanup = Arc::new(server::Cleanup {
-            hooks: mem::take(&mut self.cleanup),
+            hooks: mem::take(&mut self.on_stop),
             result: OnceLock::new(),
         });
         let address = address.into();

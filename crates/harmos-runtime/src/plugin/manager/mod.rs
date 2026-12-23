@@ -396,28 +396,29 @@ mod tests {
     #[tokio::test]
     async fn initialize_reads_state_after_plugin_and_host_restart() {
         let (observed, mut observations) = mpsc::unbounded_channel();
-        let initialize = Operation::new("example.initialize", async move |ctx: &Context, _: ()| -> harmos::Result<()> {
-            let state = ctx.state();
-            let previous = state.get::<Timestamp>().await?;
-            state.put(&Timestamp { seconds: previous.seconds + 1, nanos: 0 }).await?;
-            observed
-                .send(previous.seconds)
-                .map_err(|_| harmos::Error::Invalid("Initialize Plugin State: retain the observation receiver".into()))?;
-            Ok(())
-        })
-        .visibility(harmos::Visibility::Protected);
-        let mut listener = Plugin::new("example", "1.0.0")
-            .remote()
-            .register(|ctx| {
+        let initialize =
+            Operation::new("example.initialize", harmos::Visibility::Protected, async move |ctx: &Context, _: ()| -> harmos::Result<()> {
+                let state = ctx.state();
+                let previous = state.get::<Timestamp>().await?;
+                state.put(&Timestamp { seconds: previous.seconds + 1, nanos: 0 }).await?;
+                observed
+                    .send(previous.seconds)
+                    .map_err(|_| harmos::Error::Invalid("Initialize Plugin State: retain the observation receiver".into()))?;
+                Ok(())
+            });
+        let mut listener = Plugin {
+            remote: true,
+            ..Plugin::new("example", "1.0.0", |ctx| {
                 ctx.register(HostOperation::PluginsStateGet)?;
                 ctx.register(HostOperation::PluginsStatePut)?;
                 ctx.register(initialize)?;
                 Ok(())
             })
             .unwrap()
-            .start("127.0.0.1:0")
-            .await
-            .unwrap();
+        }
+        .start("127.0.0.1:0")
+        .await
+        .unwrap();
         let (data, recovery) = backends();
         let disk = storage(&data, &recovery);
         let manager = Manager::new(settings()).unwrap();

@@ -39,7 +39,7 @@ struct Pulse;
 /* === Implementations === */
 
 impl harmos::streams::StreamRow for Pulse {
-    const ENTRY: harmos::StreamEntry<Self> = harmos::StreamEntry::new("pulse", 8).label("Pulse");
+    const ENTRY: harmos::StreamEntry<Self> = harmos::StreamEntry { label: "Pulse", ..harmos::StreamEntry::new("pulse", 8) };
 }
 
 /* === Public Functions === */

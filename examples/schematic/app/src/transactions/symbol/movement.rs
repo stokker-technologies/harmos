@@ -37,8 +37,10 @@ pub struct MoveSymbol {
     pub to: Point,
 }
 impl MoveSymbol {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<Schematic, Self> =
-        harmos_runtime::state::TransactionEntry::new("symbol.move").reversible::<Self>();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<Schematic, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::inverse::<Self>(),
+        ..harmos_runtime::state::TransactionEntry::new("symbol.move")
+    };
 }
 
 /* === Enums === */

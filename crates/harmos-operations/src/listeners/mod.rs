@@ -275,15 +275,16 @@ mod tests {
         type Input = NoStream;
         type Output = NoStream;
     }
-    static HEARD_DESCRIPTION: crate::operations::WireDeclaration =
-        crate::operations::WireDeclaration::request::<Heard>("fixture.heard", crate::model::operations::lifecycle::POLICY)
-            .visibility(Visibility::Public);
+    static HEARD_DESCRIPTION: crate::operations::WireDeclaration = crate::operations::WireDeclaration {
+        visibility: Visibility::Public,
+        ..crate::operations::WireDeclaration::request::<Heard>("fixture.heard", crate::model::operations::lifecycle::POLICY)
+    };
 
     const HEARD_OPERATION: crate::operations::OperationSpec<Heard> = crate::operations::OperationSpec::<Heard>::new(&HEARD_DESCRIPTION);
 
     #[test]
     fn values_validate_sources_and_callback_shapes() {
-        let listener = Entry::stream::<()>("fixture.rows", "fixture.samples", HEARD_OPERATION.wire());
+        let listener = Entry::stream::<()>("fixture.rows", "fixture.samples", *HEARD_OPERATION.declaration);
         let definition = listener.definition().unwrap();
         assert_eq!(definition.source().id(), "fixture.samples");
         assert_eq!(definition.callback().operation().id.as_str(), "fixture.heard");
@@ -292,15 +293,15 @@ mod tests {
             Err(crate::inventory::listeners::Error::Callback { id }) if id == "fixture.heard"
         ));
 
-        let listener = Entry::record::<()>("fixture.rows", "", HEARD_OPERATION.wire());
+        let listener = Entry::record::<()>("fixture.rows", "", *HEARD_OPERATION.declaration);
         assert!(matches!(listener.definition(), Err(Error::Source { .. })));
 
-        let mut callback = HEARD_OPERATION.wire();
-        callback.operation.visibility = Visibility::Protected;
+        let mut callback = *HEARD_OPERATION.declaration;
+        callback.visibility = Visibility::Protected;
         let listener = Entry::stream::<()>("fixture.rows", "fixture.samples", callback);
         assert!(matches!(listener.definition(), Err(Error::Callback { .. })));
 
-        let mut callback = HEARD_OPERATION.wire();
+        let mut callback = *HEARD_OPERATION.declaration;
         callback.request = <() as harmos_domain::schema::Described>::DEFINITION;
         let listener = Entry::stream::<()>("fixture.rows", "fixture.samples", callback);
         assert!(listener.definition().is_err());
@@ -309,8 +310,8 @@ mod tests {
     #[test]
     fn duplicate_callbacks_are_refused_when_values_are_composed() {
         const ENTRIES: &[crate::catalog::Node<Entry>] = &[
-            crate::catalog::Node::Leaf(Entry::stream::<()>("fixture.first", "fixture.samples", HEARD_OPERATION.wire())),
-            crate::catalog::Node::Leaf(Entry::record::<()>("fixture.second", "fixture.record", HEARD_OPERATION.wire())),
+            crate::catalog::Node::Leaf(Entry::stream::<()>("fixture.first", "fixture.samples", *HEARD_OPERATION.declaration)),
+            crate::catalog::Node::Leaf(Entry::record::<()>("fixture.second", "fixture.record", *HEARD_OPERATION.declaration)),
         ];
         assert!(matches!(Declarations::from_tree(ENTRIES), Err(Error::Duplicate { id }) if id == "fixture.heard"));
     }

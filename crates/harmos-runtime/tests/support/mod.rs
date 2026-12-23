@@ -591,15 +591,21 @@ mod feeds {
     /* === Implementations === */
 
     impl harmos_runtime::streams::StreamRow for Pulse {
-        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry::new("pulse", 8).label("Pulse").description(
-            "A waveform-shaped sample row: the bank's high-rate feed.\nThe window is deliberately small so eviction is cheap to provoke.",
-        );
+        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+            label: "Pulse",
+            description: Some(
+                "A waveform-shaped sample row: the bank's high-rate feed.\nThe window is deliberately small so eviction is cheap to provoke.",
+            ),
+            ..harmos_runtime::StreamEntry::new("pulse", 8)
+        };
     }
 
     impl harmos_runtime::streams::StreamRow for Reading {
-        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry::new("reading", 4)
-            .label("Reading")
-            .description("A second, slower feed, so per-stream claims have a counterexample.");
+        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+            label: "Reading",
+            description: Some("A second, slower feed, so per-stream claims have a counterexample."),
+            ..harmos_runtime::StreamEntry::new("reading", 4)
+        };
     }
 
     /* === Public Functions === */
@@ -619,12 +625,14 @@ mod feeds {
 /* === Tests === */
 
 pub fn fact_registry() -> harmos_runtime::state::RecordRegistry<Fact> {
-    harmos_runtime::state::RecordRegistry::new().entry(
-        harmos_runtime::state::RecordEntry::<Noted>::new("ledger.noted"),
-        Fact::Noted,
-        |value| {
-            let Fact::Noted(value) = value;
-            Some(value)
-        },
-    )
+    harmos_runtime::state::RecordRegistry {
+        entries: vec![harmos_runtime::state::RegistryEntry::of(
+            harmos_runtime::state::RecordEntry::<Noted>::new("ledger.noted"),
+            Fact::Noted,
+            |value| {
+                let Fact::Noted(value) = value;
+                Some(value)
+            },
+        )],
+    }
 }

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 // Third Party Imports
 
 // Local Imports
-use harmos_runtime::state::{CatalogCodec, DecodeError, Position, SnapshotPolicy, Transaction};
+use harmos_runtime::state::{CatalogCodec, DecodeError, Position, RegistryEntry, SnapshotPolicy, Transaction};
 use harmos_runtime::storage::{ObjectCatalog, ObjectRetention, StorageManager, StoredObject};
 use harmos_runtime::streams::StreamRow;
 use harmos_runtime::{Application, Identified, Lifecycle, Runtime, Setup, Startup};
@@ -39,8 +39,10 @@ struct Add {
     amount: i64,
 }
 impl Add {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<i64, Self> =
-        harmos_runtime::state::TransactionEntry::new("shape.add").barrier();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<i64, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::Barrier,
+        ..harmos_runtime::state::TransactionEntry::new("shape.add")
+    };
 }
 
 #[derive(harmos_runtime::Described, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -114,10 +116,12 @@ impl harmos_runtime::state::CatalogCodec for Changes {
     }
 }
 fn changes_state_catalog() -> harmos_runtime::state::StateCatalog<i64, Changes> {
-    harmos_runtime::state::StateCatalog::new().transaction(Add::ENTRY, Changes::Add, |value| {
-        let Changes::Add(value) = value;
-        Some(value)
-    })
+    harmos_runtime::state::StateCatalog {
+        entries: vec![harmos_runtime::state::StateEntry::of(Add::ENTRY, Changes::Add, |value| {
+            let Changes::Add(value) = value;
+            Some(value)
+        })],
+    }
 }
 
 #[derive(Clone)]
@@ -142,10 +146,16 @@ impl harmos_runtime::state::CatalogCodec for Facts {
     }
 }
 fn facts_registry() -> harmos_runtime::state::RecordRegistry<Facts> {
-    harmos_runtime::state::RecordRegistry::new().entry(<Observed as harmos_runtime::state::Record>::ENTRY, Facts::Observed, |value| {
-        let Facts::Observed(value) = value;
-        Some(value)
-    })
+    harmos_runtime::state::RecordRegistry {
+        entries: vec![harmos_runtime::state::RegistryEntry::of(
+            <Observed as harmos_runtime::state::Record>::ENTRY,
+            Facts::Observed,
+            |value| {
+                let Facts::Observed(value) = value;
+                Some(value)
+            },
+        )],
+    }
 }
 
 #[derive(Clone)]
@@ -170,30 +180,46 @@ impl harmos_runtime::state::CatalogCodec for NewFacts {
     }
 }
 fn new_facts_registry() -> harmos_runtime::state::RecordRegistry<NewFacts> {
-    harmos_runtime::state::RecordRegistry::new().entry(<Changed as harmos_runtime::state::Record>::ENTRY, NewFacts::Changed, |value| {
-        let NewFacts::Changed(value) = value;
-        Some(value)
-    })
+    harmos_runtime::state::RecordRegistry {
+        entries: vec![harmos_runtime::state::RegistryEntry::of(
+            <Changed as harmos_runtime::state::Record>::ENTRY,
+            NewFacts::Changed,
+            |value| {
+                let NewFacts::Changed(value) = value;
+                Some(value)
+            },
+        )],
+    }
 }
 
 fn plugin_objects_catalog() -> harmos_domain::model::storage::ObjectCatalog {
-    harmos_domain::model::storage::ObjectCatalog::new().entry(harmos_domain::model::storage::ObjectDefinition::of::<PluginObject>())
+    harmos_domain::model::storage::ObjectCatalog {
+        entries: vec![harmos_domain::model::storage::ObjectDefinition::of::<PluginObject>()],
+    }
 }
 
 fn new_plugin_objects_catalog() -> harmos_domain::model::storage::ObjectCatalog {
-    harmos_domain::model::storage::ObjectCatalog::new().entry(harmos_domain::model::storage::ObjectDefinition::of::<NewPluginObject>())
+    harmos_domain::model::storage::ObjectCatalog {
+        entries: vec![harmos_domain::model::storage::ObjectDefinition::of::<NewPluginObject>()],
+    }
 }
 
 fn stored_plugin_objects_catalog() -> harmos_domain::model::storage::ObjectCatalog {
-    harmos_domain::model::storage::ObjectCatalog::new()
-        .entry(harmos_domain::model::storage::ObjectDefinition::of::<PluginObject>())
-        .entry(harmos_domain::model::storage::ObjectDefinition::of::<NewPluginObject>())
+    harmos_domain::model::storage::ObjectCatalog {
+        entries: vec![
+            harmos_domain::model::storage::ObjectDefinition::of::<PluginObject>(),
+            harmos_domain::model::storage::ObjectDefinition::of::<NewPluginObject>(),
+        ],
+    }
 }
 
 /* === Implementations === */
 
 impl harmos_runtime::streams::StreamRow for Sample {
-    const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry::new("shape.samples", 4).label("Samples");
+    const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+        label: "Samples",
+        ..harmos_runtime::StreamEntry::new("shape.samples", 4)
+    };
 }
 
 impl harmos_runtime::state::Record for Observed {
@@ -467,7 +493,7 @@ async fn plugin_history_survives_shape_change_and_absence_on_one_root() {
         crate::support::app::stop(&runtime).await.unwrap();
 
         // Reopen Without Any Plugin Object Catalog Or Installed Plugin.
-        let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
+        let disk = plugin_storage(ObjectCatalog::default(), &data, &recovery);
         let runtime = plugin_runtime(&disk, snapshot).await;
         historical_plugin_values(&disk, &schema).await;
         assert_eq!(disk.lookup_schema(&schema).await.unwrap().schema.as_ref(), &graph);
@@ -477,7 +503,7 @@ async fn plugin_history_survives_shape_change_and_absence_on_one_root() {
         crate::support::app::stop(&runtime).await.unwrap();
 
         // The Same Root Still Refuses A Changed Host Record Definition.
-        let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
+        let disk = plugin_storage(ObjectCatalog::default(), &data, &recovery);
         let result = Runtime::<Model<true>>::start_with(0, (), |setup| {
             setup
                 .settings()
@@ -492,7 +518,7 @@ async fn plugin_history_survives_shape_change_and_absence_on_one_root() {
             Err(error) => crate::storage::state::incompatible(error),
         };
         assert!(error.to_string().contains(Observed::ID), "{error}");
-        let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
+        let disk = plugin_storage(ObjectCatalog::default(), &data, &recovery);
         let runtime = plugin_runtime(&disk, snapshot).await;
         historical_plugin_values(&disk, &schema).await;
         crate::support::app::stop(&runtime).await.unwrap();
@@ -504,14 +530,14 @@ async fn unchanged_shapes_restart_on_one_root() {
     for snapshot in [false, true] {
         let data = Arc::new(crate::storage::Backend::with_catalog(stored_plugin_objects_catalog(), crate::storage::history()));
         let recovery = Arc::new(harmos_storage::memory::RecoveryBackend::new(crate::storage::history()));
-        let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
+        let disk = plugin_storage(ObjectCatalog::default(), &data, &recovery);
         let runtime = original(&disk, snapshot).await;
         runtime.state.commit(Add { amount: 7 }).await.unwrap();
         runtime.records.publish(Observed { before: 7 }).await.unwrap();
         let expected = runtime.state.applied();
         crate::support::app::stop(&runtime).await.unwrap();
 
-        let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
+        let disk = plugin_storage(ObjectCatalog::default(), &data, &recovery);
         let runtime = original(&disk, snapshot).await;
         assert_eq!(runtime.state.state().read(|state| *state).await.unwrap().value, 7);
         assert_eq!(runtime.state.applied(), expected);
@@ -527,7 +553,7 @@ async fn changed_record_shape_refuses_root_and_preserves_history() {
     for snapshot in [false, true] {
         let data = Arc::new(crate::storage::Backend::with_catalog(stored_plugin_objects_catalog(), crate::storage::history()));
         let recovery = Arc::new(harmos_storage::memory::RecoveryBackend::new(crate::storage::history()));
-        let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
+        let disk = plugin_storage(ObjectCatalog::default(), &data, &recovery);
         let runtime = original(&disk, snapshot).await;
         runtime.records.publish(Observed { before: 3 }).await.unwrap();
         runtime.state.commit(Add { amount: 7 }).await.unwrap();
@@ -542,7 +568,7 @@ async fn changed_record_shape_refuses_root_and_preserves_history() {
             .unwrap();
         crate::support::app::stop(&runtime).await.unwrap();
 
-        let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
+        let disk = plugin_storage(ObjectCatalog::default(), &data, &recovery);
         let result = Runtime::<Model<true>>::start_with(0, (), |setup| {
             setup
                 .settings()
@@ -568,7 +594,7 @@ async fn changed_record_shape_refuses_root_and_preserves_history() {
             if id.as_str() == Observed::ID && *version == Observed::definition().1));
         assert!(disk.status().closed);
 
-        let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
+        let disk = plugin_storage(ObjectCatalog::default(), &data, &recovery);
         let runtime = original(&disk, snapshot).await;
         assert_eq!(runtime.state.state().read(|state| *state).await.unwrap().value, 7);
         crate::support::app::stop(&runtime).await.unwrap();
@@ -580,15 +606,16 @@ async fn superseded_record_shape_upgrades_on_recovery() {
     for snapshot in [false, true] {
         let data = Arc::new(crate::storage::Backend::with_catalog(stored_plugin_objects_catalog(), crate::storage::history()));
         let recovery = Arc::new(harmos_storage::memory::RecoveryBackend::new(crate::storage::history()));
-        let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
+        let disk = plugin_storage(ObjectCatalog::default(), &data, &recovery);
         let runtime = original(&disk, snapshot).await;
         runtime.records.publish(Observed { before: 3 }).await.unwrap();
         runtime.state.commit(Add { amount: 7 }).await.unwrap();
         crate::support::app::stop(&runtime).await.unwrap();
 
         // The Released Record Shape Is Registered as Superseded, So Its Journal Entries Upgrade.
-        let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
-        let registry = new_facts_registry().superseded(<Observed as harmos_runtime::state::Record>::ENTRY);
+        let disk = plugin_storage(ObjectCatalog::default(), &data, &recovery);
+        let mut registry = new_facts_registry();
+        registry.entries.push(RegistryEntry::superseded(<Observed as harmos_runtime::state::Record>::ENTRY));
         let runtime = Runtime::<Model<true>>::start_with(0, (), |setup| {
             setup.settings().storage(&disk).register(changes_state_catalog()).register(registry).managed_storage(managed(snapshot));
         })
@@ -602,16 +629,19 @@ async fn superseded_record_shape_upgrades_on_recovery() {
 
 #[test]
 fn superseded_records_restore_as_their_successor() {
-    let registry = new_facts_registry().superseded(<Observed as harmos_runtime::state::Record>::ENTRY).build().unwrap();
+    let mut registry = new_facts_registry();
+    registry.entries.push(RegistryEntry::superseded(<Observed as harmos_runtime::state::Record>::ENTRY));
+    registry.validate().unwrap();
     let (id, revision) = Observed { before: 9 }.identify();
     let encoded = serde_json::to_value(Observed { before: 9 }).unwrap();
     let Some(NewFacts::Changed(changed)) = registry.restore(&id, revision, &encoded).unwrap() else { panic!("upgraded record") };
     assert_eq!(changed, Changed { before: "9".into() });
     assert!(
-        harmos_runtime::state::RecordRegistry::<Facts>::new()
-            .superseded(<Observed as harmos_runtime::state::Record>::ENTRY)
-            .build()
-            .is_err()
+        harmos_runtime::state::RecordRegistry::<Facts> {
+            entries: vec![RegistryEntry::superseded(<Observed as harmos_runtime::state::Record>::ENTRY)]
+        }
+        .validate()
+        .is_err()
     );
 }
 
@@ -619,7 +649,7 @@ fn superseded_records_restore_as_their_successor() {
 async fn native_stream_round_trip_uses_shared_revision() {
     let data = Arc::new(crate::storage::Backend::with_catalog(stored_plugin_objects_catalog(), crate::storage::history()));
     let recovery = Arc::new(harmos_storage::memory::RecoveryBackend::new(crate::storage::history()));
-    let disk = plugin_storage(ObjectCatalog::new(), &data, &recovery);
+    let disk = plugin_storage(ObjectCatalog::default(), &data, &recovery);
     let borrowed = Arc::new(Mutex::new(Vec::new()));
     let shared = Arc::new(Mutex::new(Vec::new()));
     let runtime = Runtime::<Model<false>>::start_with(0, (), |setup| {
@@ -663,7 +693,10 @@ fn label_only_change_keeps_revision() {
     }
 
     impl harmos_runtime::streams::StreamRow for Relabelled {
-        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry::new("shape.samples", 4).label("Renamed Samples");
+        const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+            label: "Renamed Samples",
+            ..harmos_runtime::StreamEntry::new("shape.samples", 4)
+        };
     }
 
     #[derive(harmos_runtime::Message, Clone, Debug, Default, serde::Serialize, serde::Deserialize)]

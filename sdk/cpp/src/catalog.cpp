@@ -202,26 +202,16 @@ FileDescriptorSet types(const google::protobuf::Descriptor *descriptor) {
 } // namespace harmos::plugin::detail
 
 namespace harmos::plugin {
-Plugin::Plugin(string id, string version) : id_(std::move(id)), version_(std::move(version)) {}
-
-Plugin &Plugin::on_stop(std::function<void()> cleanup) {
-  cleanup_.push_back(std::move(cleanup));
-  return *this;
-}
-
-Registrar &Registrar::add(model::v1::SettingDeclaration declaration) {
-  *plugin_.settings_.add_values() = std::move(declaration);
-  return *this;
-}
-
-Plugin &Plugin::lane(const Lane &lane) {
-  for (const auto &declared : lanes_) {
-    if (declared.name() == lane.declaration().name()) {
-      throw invalid_argument("Declare Lane `" + declared.name() + "`: Declare Each Name Once");
-    }
+Plugin::Plugin(string id, string version, const std::function<void(Registrar &)> &catalog, PluginOptions options)
+    : id_(std::move(id)), version_(std::move(version)), options_(std::move(options)) {
+  if (catalog) {
+    Registrar registrar(*this);
+    registrar.add(catalog);
   }
-  lanes_.push_back(lane.declaration());
-  return *this;
+}
+
+void Registrar::add(model::v1::SettingDeclaration declaration) {
+  *plugin_.settings_.add_values() = std::move(declaration);
 }
 
 namespace {
@@ -246,9 +236,7 @@ void describe(detail::StreamDefinition &definition, const string &id, const goog
   definition.types = detail::types(row);
   definition.row = row;
 }
-} // namespace
-
-Registrar &Registrar::add(const DynamicObserver &observer) {
+detail::StreamDefinition observed_row(const DynamicObserver &observer) {
   if (!observer.sample == !observer.window)
     throw invalid_argument("Declare " + observer.id + ": Give Either sample or window");
   auto definition = observed(observer);
@@ -256,11 +244,34 @@ Registrar &Registrar::add(const DynamicObserver &observer) {
   detail::validate_row(observer.row);
   definition.sample = observer.sample;
   definition.window = observer.window;
-  plugin_.streams_.push_back(std::move(definition));
-  return *this;
+  return definition;
+}
+} // namespace
+
+void Registrar::add(const DynamicObserver &observer) {
+  plugin_.streams_.push_back(observed_row(observer));
 }
 
-Registrar &Registrar::add(const Collection &collection) {
+void Registrar::observe(const DynamicObserver &observer, const google::protobuf::Descriptor *columns) {
+  auto definition = observed_row(observer);
+  const auto declared = std::find_if(plugin_.streams_.begin(), plugin_.streams_.end(), [&](const auto &stream) {
+    return stream.declaration.id() == observer.id;
+  });
+  if (declared == plugin_.streams_.end())
+    throw invalid_argument("Observe " + observer.id + ": Register Its Stream First");
+  if (declared->observed() || declared->producer)
+    throw invalid_argument("Observe " + observer.id + ": Give the Stream One Producer or Observer");
+  if (declared->declaration.row() != definition.declaration.row() || detail::encode(declared->types) != detail::encode(definition.types))
+    throw invalid_argument("Observe " + observer.id + ": Return the Row Type Its Stream Declares");
+  if (columns) {
+    detail::validate_columns(observer.row, columns);
+    detail::merge(definition.types, detail::types(columns));
+  }
+  definition.declaration.set_description(declared->declaration.description());
+  *declared = std::move(definition);
+}
+
+void Registrar::add(const Collection &collection) {
   if (collection.streams.empty() || !collection.observer)
     throw invalid_argument("Declare Collection: List at Least One Stream and Give an Observer");
   auto definition = observed(collection);
@@ -276,15 +287,15 @@ Registrar &Registrar::add(const Collection &collection) {
     stream.declaration.set_collection(definition.members.begin()->first);
     plugin_.streams_.push_back(std::move(stream));
   }
-  return *this;
 }
 
 model::v1::Declarations Plugin::declarations() const {
   model::v1::Declarations declarations;
   set<string> lanes;
-  for (const auto &lane : lanes_) {
-    lanes.insert(lane.name());
-    *declarations.add_lanes() = lane;
+  for (const auto &lane : options_.lanes) {
+    if (!lanes.insert(lane.declaration().name()).second)
+      throw invalid_argument("Declare Lane `" + lane.declaration().name() + "`: Declare Each Name Once");
+    *declarations.add_lanes() = lane.declaration();
   }
   *declarations.mutable_types() = messages_;
   set<string> operations;

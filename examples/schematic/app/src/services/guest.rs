@@ -23,6 +23,7 @@ use crate::app::{Runtime, SchematicEditor};
 use harmos_runtime::Identifier;
 use harmos_runtime::config::PluginSettings;
 use harmos_runtime::guest::{Host, Loaded};
+use harmos_runtime::operations::{Catalog, OperationFactory};
 
 /* === Constants === */
 
@@ -53,15 +54,23 @@ pub async fn start(runtime: &Runtime, loaded: Loaded<SchematicEditor>) -> harmos
     let resources = runtime.operations.context().resource::<schematic_operations::schematic::upload::AnalysisResources>()?;
     let streams = runtime.streams.clone();
     resources.progress.get_or_init(|| Arc::new(move |row| streams.publish(row)));
-    let registration = harmos_runtime::operations::Registration::new(harmos_runtime::operations::Lane::default())
-        .protobuf::<schematic_operations::AnalyzeSchematic>()?
-        .protobuf::<schematic_operations::AnalyzeUpload>()?
-        .protobuf::<schematic_operations::AnalyzeExchange>()?
-        .protobuf::<schematic_operations::transfer::Upload>()?
-        .protobuf::<schematic_operations::transfer::Download>()?
-        .protobuf::<schematic_operations::transfer::Put>()?
-        .protobuf::<schematic_operations::transfer::Take>()?;
-    runtime.register_batch(registration).await?;
+    runtime
+        .register_catalog(
+            Catalog {
+                operations: vec![
+                    OperationFactory::protobuf::<schematic_operations::AnalyzeSchematic>().expect("AnalyzeSchematic declaration"),
+                    OperationFactory::protobuf::<schematic_operations::AnalyzeUpload>().expect("AnalyzeUpload declaration"),
+                    OperationFactory::protobuf::<schematic_operations::AnalyzeExchange>().expect("AnalyzeExchange declaration"),
+                    OperationFactory::protobuf::<schematic_operations::transfer::Upload>().expect("Upload declaration"),
+                    OperationFactory::protobuf::<schematic_operations::transfer::Download>().expect("Download declaration"),
+                    OperationFactory::protobuf::<schematic_operations::transfer::Put>().expect("Put declaration"),
+                    OperationFactory::protobuf::<schematic_operations::transfer::Take>().expect("Take declaration"),
+                ],
+                ..Default::default()
+            },
+            harmos_runtime::operations::Lane::default(),
+        )
+        .await?;
 
     runtime
         .plugin

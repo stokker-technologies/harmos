@@ -112,7 +112,7 @@ pub const fn aggregate<const N: usize>(
     callees: &[crate::catalog::Node<&'static [WireDeclaration]>],
 ) -> [crate::catalog::Node<Requirement>; N] {
     let mut output = [const { crate::catalog::Node::Nested(&[]) }; N];
-    std::mem::forget(std::mem::replace(&mut output[0], crate::catalog::Node::Nested(explicit)));
+    output[0] = crate::catalog::Node::Nested(explicit);
     let mut cursor = 1;
     append_callees(callees, provided, &mut output, &mut cursor);
     output
@@ -129,9 +129,7 @@ const fn append_requirements<const N: usize>(
         match &declarations[index] {
             crate::catalog::Node::Nested(nested) => append_requirements(nested, required, cursor),
             crate::catalog::Node::Leaf(declaration) => {
-                let previous =
-                    std::mem::replace(&mut required[*cursor], crate::catalog::Node::Leaf(Requirement::new(declaration.copied(), &[])));
-                std::mem::forget(previous);
+                required[*cursor] = crate::catalog::Node::Leaf(Requirement::new(*declaration, &[]));
                 *cursor += 1;
             }
         }
@@ -159,7 +157,7 @@ const fn provided(nodes: &[crate::catalog::Node<WireDeclaration>], id: &str) -> 
     let mut index = 0;
     while index < nodes.len() {
         let found = match &nodes[index] {
-            crate::catalog::Node::Leaf(entry) => same(entry.operation.id, id),
+            crate::catalog::Node::Leaf(entry) => same(entry.id, id),
             crate::catalog::Node::Nested(entries) => provided(entries, id),
         };
         if found {
@@ -174,7 +172,7 @@ const fn required(nodes: &[crate::catalog::Node<Requirement>], id: &str) -> bool
     let mut index = 0;
     while index < nodes.len() {
         let found = match &nodes[index] {
-            crate::catalog::Node::Leaf(entry) => same(entry.declaration.operation.id, id),
+            crate::catalog::Node::Leaf(entry) => same(entry.declaration.id, id),
             crate::catalog::Node::Nested(entries) => required(entries, id),
         };
         if found {
@@ -197,15 +195,9 @@ const fn append_callees(
                 let mut member = 0;
                 while member < entries.len() {
                     let declaration = &entries[member];
-                    let id = declaration.operation.id;
+                    let id = declaration.id;
                     if !provided(providers, id) && !required(output, id) {
-                        std::mem::forget(std::mem::replace(
-                            &mut output[*cursor],
-                            crate::catalog::Node::Leaf(Requirement {
-                                declaration: declaration.copied(),
-                                grants: &[],
-                            }),
-                        ));
+                        output[*cursor] = crate::catalog::Node::Leaf(Requirement::new(*declaration, &[]));
                         *cursor += 1;
                     }
                     member += 1;

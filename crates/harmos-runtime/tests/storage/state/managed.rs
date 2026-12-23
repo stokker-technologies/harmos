@@ -44,8 +44,10 @@ struct Add {
     amount: i64,
 }
 impl Add {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<i64, Self> =
-        harmos_runtime::state::TransactionEntry::new("managed.add").barrier();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<i64, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::Barrier,
+        ..harmos_runtime::state::TransactionEntry::new("managed.add")
+    };
 }
 
 #[derive(harmos_runtime::Described, Clone, serde::Serialize, serde::Deserialize)]
@@ -100,10 +102,12 @@ impl harmos_runtime::state::CatalogCodec for Transactions {
     }
 }
 fn transactions_state_catalog() -> harmos_runtime::state::StateCatalog<i64, Transactions> {
-    harmos_runtime::state::StateCatalog::new().transaction(Add::ENTRY, Transactions::Add, |value| {
-        let Transactions::Add(value) = value;
-        Some(value)
-    })
+    harmos_runtime::state::StateCatalog {
+        entries: vec![harmos_runtime::state::StateEntry::of(Add::ENTRY, Transactions::Add, |value| {
+            let Transactions::Add(value) = value;
+            Some(value)
+        })],
+    }
 }
 
 #[derive(Clone)]
@@ -128,10 +132,12 @@ impl harmos_runtime::state::CatalogCodec for Records {
     }
 }
 fn records_registry() -> harmos_runtime::state::RecordRegistry<Records> {
-    harmos_runtime::state::RecordRegistry::new().entry(<Seen as harmos_runtime::state::Record>::ENTRY, Records::Seen, |value| {
-        let Records::Seen(value) = value;
-        Some(value)
-    })
+    harmos_runtime::state::RecordRegistry {
+        entries: vec![harmos_runtime::state::RegistryEntry::of(<Seen as harmos_runtime::state::Record>::ENTRY, Records::Seen, |value| {
+            let Records::Seen(value) = value;
+            Some(value)
+        })],
+    }
 }
 
 /* === Implementations === */

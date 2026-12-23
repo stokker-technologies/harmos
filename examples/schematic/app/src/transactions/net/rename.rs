@@ -37,8 +37,10 @@ pub struct RenameNet {
     pub to: NetName,
 }
 impl RenameNet {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<Schematic, Self> =
-        harmos_runtime::state::TransactionEntry::new("net.rename").reversible::<Self>();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<Schematic, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::inverse::<Self>(),
+        ..harmos_runtime::state::TransactionEntry::new("net.rename")
+    };
 }
 
 /* === Enums === */

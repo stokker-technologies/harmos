@@ -23,7 +23,7 @@ public sealed class HostSamplesEveryStreamAtOnce
   {
     // Serve a Plugin With More Streams Than One Connection Carries by Default.
     var names = Enumerable.Range(0, Streams).Select(index => $"many.channel_{index:000}").ToArray();
-    var plugin = new Harmos.Plugins.Plugin("many", "1.0.0").Register(ctx =>
+    var plugin = new Harmos.Plugins.Plugin("many", "1.0.0", ctx =>
     {
       foreach (var name in names)
         ctx.Register(name, new Duration { Seconds = 1 }, context => Task.FromResult(new StringValue { Value = name }));

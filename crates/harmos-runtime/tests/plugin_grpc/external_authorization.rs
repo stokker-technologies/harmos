@@ -62,25 +62,26 @@ struct LocalFetchDeclaration {
     value: u32,
 }
 
-static LOCAL_FETCH_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<LocalFetchDeclaration>("gated.local", POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public)
-        .grpc(harmos_runtime::operations::Grpc::new("fixture.gated.host.v1", "Local", "Fetch"));
+static LOCAL_FETCH_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    grpc: Some(harmos_runtime::operations::Grpc::new("fixture.gated.host.v1", "Local", "Fetch")),
+    ..harmos_runtime::operations::WireDeclaration::request::<LocalFetchDeclaration>("gated.local", POLICY)
+};
 
 const LOCAL_FETCH_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<LocalFetchDeclaration> =
-    harmos_runtime::operations::OperationSpec::<LocalFetchDeclaration>::new(&LOCAL_FETCH_DECLARATION_DESCRIPTION)
-        .grant(|request: &LocalFetchDeclaration| scoped("gated.local", request.value));
+    harmos_runtime::operations::OperationSpec::<LocalFetchDeclaration> {
+        grant: |request: &LocalFetchDeclaration| scoped("gated.local", request.value),
+        ..harmos_runtime::operations::OperationSpec::<LocalFetchDeclaration>::new(&LOCAL_FETCH_DECLARATION_DESCRIPTION)
+    };
 
 /* === Enums === */
 
 fn local_operations_catalog() -> harmos_runtime::operations::Catalog {
-    local_operations_catalog_batch().named(concat!(module_path!(), "::LocalOperations"))
-}
-
-fn local_operations_catalog_batch() -> harmos_runtime::__private::Catalog {
-    let mut batch = harmos_runtime::__private::Catalog::new();
-    batch = batch.entry(local_fetch_declaration_operation().expect("representable operation"));
-    batch
+    harmos_runtime::operations::Catalog {
+        name: concat!(module_path!(), "::LocalOperations"),
+        operations: vec![local_fetch_declaration_operation().expect("representable operation")],
+        ..Default::default()
+    }
 }
 
 /* === Implementations === */

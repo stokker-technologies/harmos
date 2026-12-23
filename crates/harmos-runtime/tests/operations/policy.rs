@@ -52,8 +52,9 @@ struct ExponentialDeclaration {
     behavior: Behavior,
 }
 
-static EXPONENTIAL_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<ExponentialDeclaration>(
+static EXPONENTIAL_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    replay: ReplaySafety::Idempotent,
+    ..harmos_runtime::operations::WireDeclaration::request::<ExponentialDeclaration>(
         "policy.exponential",
         OperationPolicy {
             timeout: Duration::from_secs(30),
@@ -69,7 +70,7 @@ static EXPONENTIAL_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDecl
             },
         },
     )
-    .replay(ReplaySafety::Idempotent);
+};
 
 const EXPONENTIAL_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<ExponentialDeclaration> =
     harmos_runtime::operations::OperationSpec::<ExponentialDeclaration>::new(&EXPONENTIAL_DECLARATION_DESCRIPTION);
@@ -82,8 +83,9 @@ struct JitteredDeclaration {
     behavior: Behavior,
 }
 
-static JITTERED_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<JitteredDeclaration>(
+static JITTERED_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    replay: ReplaySafety::Idempotent,
+    ..harmos_runtime::operations::WireDeclaration::request::<JitteredDeclaration>(
         "policy.jittered",
         OperationPolicy {
             retries: RetryPolicy::OnTransient {
@@ -94,10 +96,10 @@ static JITTERED_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclara
                     jitter: Jitter::Deterministic,
                 },
             },
-            ..EXPONENTIAL_DECLARATION_OPERATION.declaration.operation.policy
+            ..EXPONENTIAL_DECLARATION_OPERATION.declaration.policy
         },
     )
-    .replay(ReplaySafety::Idempotent);
+};
 
 const JITTERED_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<JitteredDeclaration> =
     harmos_runtime::operations::OperationSpec::<JitteredDeclaration>::new(&JITTERED_DECLARATION_DESCRIPTION);
@@ -121,7 +123,7 @@ static EMPTY_RETRIES_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDe
                     jitter: Jitter::None,
                 },
             },
-            ..BLOCKER_DECLARATION_OPERATION.declaration.operation.policy
+            ..BLOCKER_DECLARATION_OPERATION.declaration.policy
         },
     );
 
@@ -148,7 +150,7 @@ static INVERTED_BACKOFF_DECLARATION_DESCRIPTION: harmos_runtime::operations::Wir
                     jitter: Jitter::None,
                 },
             },
-            ..BLOCKER_DECLARATION_OPERATION.declaration.operation.policy
+            ..BLOCKER_DECLARATION_OPERATION.declaration.policy
         },
     );
 
@@ -490,12 +492,10 @@ async fn queued_deadline_starts() {
         behavior: Behavior,
     }
 
-    static QUEUED_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-        harmos_runtime::operations::WireDeclaration::request::<Queued>("policy.compute", policy(50, 1000, 0, 1)).replay(if false {
-            ReplaySafety::Idempotent
-        } else {
-            ReplaySafety::Unknown
-        });
+    static QUEUED_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+        replay: if false { ReplaySafety::Idempotent } else { ReplaySafety::Unknown },
+        ..harmos_runtime::operations::WireDeclaration::request::<Queued>("policy.compute", policy(50, 1000, 0, 1))
+    };
 
     const QUEUED_OPERATION: harmos_runtime::operations::OperationSpec<Queued> =
         harmos_runtime::operations::OperationSpec::<Queued>::new(&QUEUED_DESCRIPTION);
@@ -562,7 +562,7 @@ async fn queued_deadline_starts() {
     let queued = runtime.operation(failing::<Queued>(0)).start().await.unwrap();
     tokio::time::advance(Duration::from_millis(100)).await;
     assert!(
-        matches!(queued.await, Err(Error::OperationRefused(Refusal::TimedOut { operation, attempt: 1, timeout, configured_by: "operation policy.timeout" })) if operation == QUEUED_OPERATION.declaration.operation.id && timeout == Duration::from_millis(50))
+        matches!(queued.await, Err(Error::OperationRefused(Refusal::TimedOut { operation, attempt: 1, timeout, configured_by: "operation policy.timeout" })) if operation == QUEUED_OPERATION.declaration.id && timeout == Duration::from_millis(50))
     );
     // An Expired Queued Request Never Starts An Attempt.
     assert_eq!(queued_probe.attempts.load(Ordering::SeqCst), 0);
@@ -581,12 +581,10 @@ async fn attempt_limits_backoff() {
         behavior: Behavior,
     }
 
-    static ATTEMPT_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-        harmos_runtime::operations::WireDeclaration::request::<Attempt>("policy.compute", policy(100, 2000, 0, 1)).replay(if false {
-            ReplaySafety::Idempotent
-        } else {
-            ReplaySafety::Unknown
-        });
+    static ATTEMPT_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+        replay: if false { ReplaySafety::Idempotent } else { ReplaySafety::Unknown },
+        ..harmos_runtime::operations::WireDeclaration::request::<Attempt>("policy.compute", policy(100, 2000, 0, 1))
+    };
 
     const ATTEMPT_OPERATION: harmos_runtime::operations::OperationSpec<Attempt> =
         harmos_runtime::operations::OperationSpec::<Attempt>::new(&ATTEMPT_DESCRIPTION);
@@ -651,9 +649,10 @@ async fn attempt_limits_backoff() {
         behavior: Behavior,
     }
 
-    static RETRYING_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-        harmos_runtime::operations::WireDeclaration::request::<Retrying>("policy.compute", policy(100, 1000, 10, 1000))
-            .replay(ReplaySafety::Idempotent);
+    static RETRYING_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+        replay: ReplaySafety::Idempotent,
+        ..harmos_runtime::operations::WireDeclaration::request::<Retrying>("policy.compute", policy(100, 1000, 10, 1000))
+    };
 
     const RETRYING_OPERATION: harmos_runtime::operations::OperationSpec<Retrying> =
         harmos_runtime::operations::OperationSpec::<Retrying>::new(&RETRYING_DESCRIPTION);
@@ -732,9 +731,10 @@ async fn cancellation_skips_backoff() {
         behavior: Behavior,
     }
 
-    static RETRYING_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-        harmos_runtime::operations::WireDeclaration::request::<Retrying>("policy.compute", policy(10000, 100, 2, 1000))
-            .replay(ReplaySafety::Idempotent);
+    static RETRYING_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+        replay: ReplaySafety::Idempotent,
+        ..harmos_runtime::operations::WireDeclaration::request::<Retrying>("policy.compute", policy(10000, 100, 2, 1000))
+    };
 
     const RETRYING_OPERATION: harmos_runtime::operations::OperationSpec<Retrying> =
         harmos_runtime::operations::OperationSpec::<Retrying>::new(&RETRYING_DESCRIPTION);
@@ -804,12 +804,10 @@ async fn timeouts_require_replay() {
         behavior: Behavior,
     }
 
-    static UNKNOWN_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-        harmos_runtime::operations::WireDeclaration::request::<Unknown>("policy.compute", policy(1000, 5, 1, 1)).replay(if false {
-            ReplaySafety::Idempotent
-        } else {
-            ReplaySafety::Unknown
-        });
+    static UNKNOWN_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+        replay: if false { ReplaySafety::Idempotent } else { ReplaySafety::Unknown },
+        ..harmos_runtime::operations::WireDeclaration::request::<Unknown>("policy.compute", policy(1000, 5, 1, 1))
+    };
 
     const UNKNOWN_OPERATION: harmos_runtime::operations::OperationSpec<Unknown> =
         harmos_runtime::operations::OperationSpec::<Unknown>::new(&UNKNOWN_DESCRIPTION);
@@ -872,10 +870,10 @@ async fn timeouts_require_replay() {
         behavior: Behavior,
     }
 
-    static REPLAYABLE_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration::request::<
-        Replayable,
-    >("policy.compute", policy(1000, 5, 1, 1))
-    .replay(if true { ReplaySafety::Idempotent } else { ReplaySafety::Unknown });
+    static REPLAYABLE_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+        replay: if true { ReplaySafety::Idempotent } else { ReplaySafety::Unknown },
+        ..harmos_runtime::operations::WireDeclaration::request::<Replayable>("policy.compute", policy(1000, 5, 1, 1))
+    };
 
     const REPLAYABLE_OPERATION: harmos_runtime::operations::OperationSpec<Replayable> =
         harmos_runtime::operations::OperationSpec::<Replayable>::new(&REPLAYABLE_DESCRIPTION);
@@ -942,10 +940,10 @@ async fn policy_refuses_binding() {
         behavior: Behavior,
     }
 
-    static INVALID0_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration::request::<
-        Invalid0,
-    >("policy.compute", policy(0, 1, 0, 1))
-    .replay(if false { ReplaySafety::Idempotent } else { ReplaySafety::Unknown });
+    static INVALID0_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+        replay: if false { ReplaySafety::Idempotent } else { ReplaySafety::Unknown },
+        ..harmos_runtime::operations::WireDeclaration::request::<Invalid0>("policy.compute", policy(0, 1, 0, 1))
+    };
 
     const INVALID0_OPERATION: harmos_runtime::operations::OperationSpec<Invalid0> =
         harmos_runtime::operations::OperationSpec::<Invalid0>::new(&INVALID0_DESCRIPTION);
@@ -1004,10 +1002,10 @@ async fn policy_refuses_binding() {
         behavior: Behavior,
     }
 
-    static INVALID1_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration::request::<
-        Invalid1,
-    >("policy.compute", policy(10, 0, 0, 1))
-    .replay(if false { ReplaySafety::Idempotent } else { ReplaySafety::Unknown });
+    static INVALID1_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+        replay: if false { ReplaySafety::Idempotent } else { ReplaySafety::Unknown },
+        ..harmos_runtime::operations::WireDeclaration::request::<Invalid1>("policy.compute", policy(10, 0, 0, 1))
+    };
 
     const INVALID1_OPERATION: harmos_runtime::operations::OperationSpec<Invalid1> =
         harmos_runtime::operations::OperationSpec::<Invalid1>::new(&INVALID1_DESCRIPTION);
@@ -1066,10 +1064,10 @@ async fn policy_refuses_binding() {
         behavior: Behavior,
     }
 
-    static INVALID2_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration::request::<
-        Invalid2,
-    >("policy.compute", policy(10, 5, 1, 0))
-    .replay(if false { ReplaySafety::Idempotent } else { ReplaySafety::Unknown });
+    static INVALID2_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+        replay: if false { ReplaySafety::Idempotent } else { ReplaySafety::Unknown },
+        ..harmos_runtime::operations::WireDeclaration::request::<Invalid2>("policy.compute", policy(10, 5, 1, 0))
+    };
 
     const INVALID2_OPERATION: harmos_runtime::operations::OperationSpec<Invalid2> =
         harmos_runtime::operations::OperationSpec::<Invalid2>::new(&INVALID2_DESCRIPTION);
@@ -1133,12 +1131,10 @@ async fn calls_settle_retry() {
         behavior: Behavior,
     }
 
-    static QUEUED_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-        harmos_runtime::operations::WireDeclaration::request::<Queued>("policy.compute", policy(1000, 1000, 0, 1)).replay(if false {
-            ReplaySafety::Idempotent
-        } else {
-            ReplaySafety::Unknown
-        });
+    static QUEUED_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+        replay: if false { ReplaySafety::Idempotent } else { ReplaySafety::Unknown },
+        ..harmos_runtime::operations::WireDeclaration::request::<Queued>("policy.compute", policy(1000, 1000, 0, 1))
+    };
 
     const QUEUED_OPERATION: harmos_runtime::operations::OperationSpec<Queued> =
         harmos_runtime::operations::OperationSpec::<Queued>::new(&QUEUED_DESCRIPTION);

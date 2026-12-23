@@ -95,23 +95,23 @@ struct Host {
 /* === Enums === */
 
 fn handler_operations_catalog() -> harmos_runtime::operations::Catalog {
-    handler_operations_catalog_batch().named(concat!(module_path!(), "::HandlerOperations"))
-}
-
-fn handler_operations_catalog_batch() -> harmos_runtime::__private::Catalog {
-    let mut batch = harmos_runtime::__private::Catalog::new();
-    batch = batch.entry(hearing_first_operation().expect("representable operation"));
-    batch = batch.entry(hearing_second_operation().expect("representable operation"));
-    batch
+    harmos_runtime::operations::Catalog {
+        name: concat!(module_path!(), "::HandlerOperations"),
+        operations: vec![
+            hearing_first_operation().expect("representable operation"),
+            hearing_second_operation().expect("representable operation"),
+        ],
+        ..Default::default()
+    }
 }
 
 static CALLBACKS_CATALOG_DECLARATIONS: [harmos_operations::catalog::Node<harmos_operations::operations::WireDeclaration>; 2] = [
-    harmos_operations::catalog::Node::Leaf(HEARING_FIRST_OPERATION.wire()),
-    harmos_operations::catalog::Node::Leaf(HEARING_SECOND_OPERATION.wire()),
+    harmos_operations::catalog::Node::Leaf(*HEARING_FIRST_OPERATION.declaration),
+    harmos_operations::catalog::Node::Leaf(*HEARING_SECOND_OPERATION.declaration),
 ];
 static CALLBACKS_CATALOG_CALLEES: [harmos_operations::catalog::Node<&'static [harmos_operations::operations::WireDeclaration]>; 2] = [
-    harmos_operations::catalog::Node::Leaf(HEARING_FIRST_OPERATION.callees()),
-    harmos_operations::catalog::Node::Leaf(HEARING_SECOND_OPERATION.callees()),
+    harmos_operations::catalog::Node::Leaf(HEARING_FIRST_OPERATION.callees),
+    harmos_operations::catalog::Node::Leaf(HEARING_SECOND_OPERATION.callees),
 ];
 
 const CALLBACKS_CATALOG: harmos_runtime::operations::CatalogDescription = harmos_runtime::operations::CatalogDescription::new(
@@ -217,9 +217,10 @@ impl Drop for AttemptGuard {
 #[derive(Clone)]
 struct HearingFirst(Delivery<WireFact>);
 
-static HEARING_FIRST_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<HearingFirst>(Heard::<true>::CALLBACK, Heard::<true>::POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+static HEARING_FIRST_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    ..harmos_runtime::operations::WireDeclaration::request::<HearingFirst>(Heard::<true>::CALLBACK, Heard::<true>::POLICY)
+};
 
 const HEARING_FIRST_OPERATION: harmos_runtime::operations::OperationSpec<HearingFirst> =
     harmos_runtime::operations::OperationSpec::<HearingFirst>::new(&HEARING_FIRST_DESCRIPTION);
@@ -293,9 +294,10 @@ fn hearing_first_operation()
 #[derive(Clone)]
 struct HearingSecond(Delivery<WireFact>);
 
-static HEARING_SECOND_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<HearingSecond>(Heard::<false>::CALLBACK, Heard::<false>::POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+static HEARING_SECOND_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    ..harmos_runtime::operations::WireDeclaration::request::<HearingSecond>(Heard::<false>::CALLBACK, Heard::<false>::POLICY)
+};
 
 const HEARING_SECOND_OPERATION: harmos_runtime::operations::OperationSpec<HearingSecond> =
     harmos_runtime::operations::OperationSpec::<HearingSecond>::new(&HEARING_SECOND_DESCRIPTION);
@@ -492,8 +494,8 @@ fn publication_row(value: u32) -> harmos_runtime::streams::PublicationRow {
 fn candidate(managed: bool) -> PluginDefinitions {
     let mut listeners = Vec::new();
     for (id, callback) in [
-        ("listener.first", HEARING_FIRST_OPERATION.wire().contract().unwrap()),
-        ("listener.second", HEARING_SECOND_OPERATION.wire().contract().unwrap()),
+        ("listener.first", HEARING_FIRST_OPERATION.declaration.contract().unwrap()),
+        ("listener.second", HEARING_SECOND_OPERATION.declaration.contract().unwrap()),
     ] {
         listeners.push(
             harmos_operations::listeners::Definition::new(

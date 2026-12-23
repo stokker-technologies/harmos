@@ -164,11 +164,10 @@ impl<Q: RequestShape, E: EndpointSet> FunctionInvocation<Q, E> {
     }
 
     pub async fn start(self) -> Result<FunctionHandle<Q>, InvocationError> {
-        let operation = self.specification.declaration.operation.id;
+        let operation = self.specification.declaration.id;
         let target = super::super::Target::request(self.specification).map_err(|error| InvocationError::failed(operation, error))?;
         let declared = self.callees.iter().any(|callee| {
-            callee.operation.id == operation
-                && (callee.operation.fingerprint)(operation).is_ok_and(|fingerprint| fingerprint == target.definition.fingerprint)
+            callee.id == operation && (callee.fingerprint)(operation).is_ok_and(|fingerprint| fingerprint == target.definition.fingerprint)
         });
         if !declared {
             return Err(InvocationError::Undeclared { caller: self.caller, operation });
@@ -223,18 +222,18 @@ impl OperationFactory {
         let native_handler = Arc::clone(&handler);
         let definition = specification.declared().map_err(ServingError::Declaration)?;
         let declared = definition.clone();
-        let named = specification.declaration.clone();
-        let contract = specification.declaration.clone();
+        let named = *specification.declaration;
+        let contract = *specification.declaration;
         let callees = specification.callees;
-        let id = specification.declaration.operation.id;
+        let id = specification.declaration.id;
         let grant = specification.grant;
         Ok(Self {
             definition,
             declared: Arc::new(move || declared.clone()),
             named: Arc::new(move |id| {
-                let mut definition = named.operation.definition().map_err(ServingError::Declaration)?;
+                let mut definition = named.definition().map_err(ServingError::Declaration)?;
                 definition.id = crate::execution::Identifier::new(id).map_err(crate::operations::Error::from)?;
-                definition.fingerprint = (named.operation.fingerprint)(id).map_err(ServingError::Declaration)?;
+                definition.fingerprint = (named.fingerprint)(id).map_err(ServingError::Declaration)?;
                 definition.validate().map_err(ServingError::Declaration)?;
                 Ok(definition)
             }),
@@ -245,8 +244,8 @@ impl OperationFactory {
                     .iter()
                     .map(|callee| {
                         Ok(super::super::OperationDependency {
-                            id: callee.operation.id.to_owned(),
-                            fingerprint: (callee.operation.fingerprint)(callee.operation.id).map_err(ServingError::Declaration)?,
+                            id: callee.id.to_owned(),
+                            fingerprint: (callee.fingerprint)(callee.id).map_err(ServingError::Declaration)?,
                         })
                     })
                     .collect()

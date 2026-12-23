@@ -53,31 +53,32 @@ use schematic_protocol::plugin::{
 /* === Public Functions === */
 
 pub fn plugin(directory: PathBuf) -> Plugin {
-    Plugin::new("schematic", env!("CARGO_PKG_VERSION"))
-        .register(|ctx| ctx.register(catalog(directory)))
-        .expect("Register Plugin Declarations")
+    Plugin::new("schematic", env!("CARGO_PKG_VERSION"), |ctx| ctx.register(catalog(directory))).expect("Register Plugin Declarations")
 }
 
 pub fn catalog(directory: PathBuf) -> impl Registration {
-    let validate = Operation::new(SchematicValidateRequest::ID, validate).visibility(Visibility::Public);
-    let route = Operation::new(SchematicProposeRouteRequest::ID, route).visibility(Visibility::Public);
-    let directories = Operation::new(SchematicListDirectoriesRequest::ID, async move |_: &Context, _: SchematicListDirectoriesRequest| {
-        let entries = std::fs::read_dir(&directory)?;
-        let mut directories = Vec::new();
-        for entry in entries {
-            let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                let name = entry
-                    .file_name()
-                    .into_string()
-                    .map_err(|_| Error::Invalid("List SchematicListDirectoriesResponse: Name Is Not UTF-8".into()))?;
-                directories.push(name);
+    let validate = Operation::new(SchematicValidateRequest::ID, Visibility::Public, validate);
+    let route = Operation::new(SchematicProposeRouteRequest::ID, Visibility::Public, route);
+    let directories = Operation::new(
+        SchematicListDirectoriesRequest::ID,
+        Visibility::Public,
+        async move |_: &Context, _: SchematicListDirectoriesRequest| {
+            let entries = std::fs::read_dir(&directory)?;
+            let mut directories = Vec::new();
+            for entry in entries {
+                let entry = entry?;
+                if entry.file_type()?.is_dir() {
+                    let name = entry
+                        .file_name()
+                        .into_string()
+                        .map_err(|_| Error::Invalid("List SchematicListDirectoriesResponse: Name Is Not UTF-8".into()))?;
+                    directories.push(name);
+                }
             }
-        }
-        directories.sort();
-        Ok(SchematicListDirectoriesResponse { directories })
-    })
-    .visibility(Visibility::Public);
+            directories.sort();
+            Ok(SchematicListDirectoriesResponse { directories })
+        },
+    );
     move |ctx: &mut Registrar<'_>| {
         ctx.register(schematic_protocol::settings_declarations())?;
         ctx.register(HostOperation::PluginsSettingsList)?;

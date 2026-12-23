@@ -43,7 +43,13 @@ pub struct NetVoltage {
 /* === Implementations === */
 
 impl harmos_runtime::streams::StreamRow for NetVoltage {
-    const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry::new("net_voltage", 4).label("Net Voltage").description("One low-rate voltage sample from the editor's simulator.\nThe runtime witnesses the journal position at publish. The time belongs in the payload because it is part of what this irregular feed declares.");
+    const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+        label: "Net Voltage",
+        description: Some(
+            "One low-rate voltage sample from the editor's simulator.\nThe runtime witnesses the journal position at publish. The time belongs in the payload because it is part of what this irregular feed declares.",
+        ),
+        ..harmos_runtime::StreamEntry::new("net_voltage", 4)
+    };
 }
 
 impl NetVoltage {

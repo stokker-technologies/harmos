@@ -43,15 +43,19 @@ type Reverse<S, C> = dyn Fn(&C, &S) -> Option<Erased> + Send + Sync;
 /* === Structs === */
 
 pub struct TransactionEntry<S, T> {
-    record: RecordEntry<T>,
-    disposition: Disposition<S, T>,
+    pub id: &'static str,
+    pub undo: Undo<S, T>,
 }
 
+/// The Transactions an Application Declares; Registration Validates Them Together.
 pub struct StateCatalog<S, C> {
-    entries: Vec<Arc<Entry<S, C>>>,
+    pub entries: Vec<StateEntry<S, C>>,
 }
 
-struct Entry<S, C> {
+/// One Transaction of a Catalog, Current or Superseded.
+pub struct StateEntry<S, C>(Arc<Declaration<S, C>>);
+
+struct Declaration<S, C> {
     id: DefinitionId,
     version: u32,
     type_id: TypeId,
@@ -70,6 +74,12 @@ struct Inverse<S, C> {
     callback: Arc<Reverse<S, C>>,
 }
 
+pub struct UndoInverse<S, T> {
+    type_id: fn() -> TypeId,
+    name: fn() -> &'static str,
+    inverse: fn(&T, &S) -> Erased,
+}
+
 struct EntryValue<'a, S, T> {
     entry: TransactionEntry<S, T>,
     value: &'a T,
@@ -77,18 +87,25 @@ struct EntryValue<'a, S, T> {
 
 /* === Enums === */
 
-enum Disposition<S, T> {
+/// How History Reverses a Transaction; a Catalog Refuses One Left `Undeclared`.
+pub enum Undo<S, T> {
     Undeclared,
     Barrier,
-    Reversible { type_id: fn() -> TypeId, name: fn() -> &'static str, inverse: fn(&T, &S) -> Erased },
+    Inverse(UndoInverse<S, T>),
 }
 
 /* === Traits === */
 
 /* === Implementations === */
 
-impl<S, T> Copy for Disposition<S, T> {}
-impl<S, T> Clone for Disposition<S, T> {
+impl<S, T> Copy for UndoInverse<S, T> {}
+impl<S, T> Clone for UndoInverse<S, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<S, T> Copy for Undo<S, T> {}
+impl<S, T> Clone for Undo<S, T> {
     fn clone(&self) -> Self {
         *self
     }
@@ -100,40 +117,30 @@ impl<S, T> Clone for TransactionEntry<S, T> {
     }
 }
 
-impl<S, T> TransactionEntry<S, T> {
-    pub const fn new(id: &'static str) -> Self {
-        Self {
-            record: RecordEntry::new(id),
-            disposition: Disposition::Undeclared,
-        }
-    }
-
-    pub const fn id(self) -> &'static str {
-        self.record.id()
-    }
-
-    pub const fn barrier(mut self) -> Self {
-        self.disposition = Disposition::Barrier;
-        self
-    }
-
-    pub const fn reversible<I>(mut self) -> Self
+impl<S, T> Undo<S, T> {
+    /// Reverse the Transaction With `I`, Whose Own Entry Names This One Back.
+    pub const fn inverse<I>() -> Self
     where
         T: Invertible<S, Inverse = I>,
         I: Transaction<S> + Send + Sync + 'static,
     {
-        self.disposition = Disposition::Reversible {
+        Self::Inverse(UndoInverse {
             type_id: TypeId::of::<I>,
             name: std::any::type_name::<I>,
             inverse: reverse::<S, T>,
-        };
-        self
+        })
+    }
+}
+
+impl<S, T> TransactionEntry<S, T> {
+    pub const fn new(id: &'static str) -> Self {
+        Self { id, undo: Undo::Undeclared }
     }
 }
 
 impl<S, T: crate::schema::Described> TransactionEntry<S, T> {
     pub fn definition(self) -> (DefinitionId, u32) {
-        self.record.definition()
+        RecordEntry::<T>::new(self.id).definition()
     }
 
     pub fn prepare(self, value: &T) -> Result<Prepared, PreparationError>
@@ -147,7 +154,7 @@ impl<S, T: crate::schema::Described> TransactionEntry<S, T> {
     where
         T: serde::Deserialize<'de>,
     {
-        self.record.restore(revision, payload)
+        RecordEntry::<T>::new(self.id).restore(revision, payload)
     }
 }
 
@@ -165,28 +172,26 @@ impl<S, C> Clone for StateCatalog<S, C> {
         Self { entries: self.entries.clone() }
     }
 }
+impl<S, C> Clone for StateEntry<S, C> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
 impl<S, C> Default for StateCatalog<S, C> {
     fn default() -> Self {
         Self { entries: Vec::new() }
     }
 }
 
-impl<S: 'static, C: 'static> StateCatalog<S, C> {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    pub fn transaction<T>(mut self, entry: TransactionEntry<S, T>, wrap: fn(T) -> C, project: for<'a> fn(&'a C) -> Option<&'a T>) -> Self
+impl<S: 'static, C: 'static> StateEntry<S, C> {
+    /// `wrap` and `project` Convert Between the Transaction and the Application's Union.
+    pub fn of<T>(entry: TransactionEntry<S, T>, wrap: fn(T) -> C, project: for<'a> fn(&'a C) -> Option<&'a T>) -> Self
     where
         T: Transaction<S> + crate::schema::Described + Serialize + DeserializeOwned + Send + Sync + 'static,
     {
         let (id, version) = entry.definition();
-        let inverse = match entry.disposition {
-            Disposition::Reversible { type_id, name, inverse } => {
+        let inverse = match entry.undo {
+            Undo::Inverse(UndoInverse { type_id, name, inverse }) => {
                 let callback: Arc<Reverse<S, C>> = Arc::new(move |change, before| project(change).map(|change| inverse(change, before)));
                 Some(Inverse {
                     type_id: type_id(),
@@ -196,30 +201,29 @@ impl<S: 'static, C: 'static> StateCatalog<S, C> {
             }
             _ => None,
         };
-        self.entries.push(Arc::new(Entry {
+        Self(Arc::new(Declaration {
             id,
             version,
             type_id: TypeId::of::<T>(),
-            declared: !matches!(entry.disposition, Disposition::Undeclared),
+            declared: !matches!(entry.undo, Undo::Undeclared),
             next: None,
             inverse,
             prepare: Arc::new(move |value| project(value).map(|value| entry.prepare(value)).transpose()),
             restore: Arc::new(move |value| serde::Deserialize::deserialize(value).map(wrap).map(Restored::Value)),
             wrap: Arc::new(move |value| value.downcast::<T>().ok().map(|value| wrap(*value))),
-        }));
-        self
+        }))
     }
 
-    /// Register a Released Shape of a Transaction So Its Journal Entries Upgrade on Replay.
+    /// A Released Shape of a Transaction, So Its Journal Entries Upgrade on Replay.
     /// It Shares Its Identity With the Current Transaction and Is Never Written.
-    pub fn superseded<T>(mut self, entry: TransactionEntry<S, T>) -> Self
+    pub fn superseded<T>(entry: TransactionEntry<S, T>) -> Self
     where
         T: crate::Superseded + crate::schema::Described + DeserializeOwned + Send + Sync + 'static,
         T::Next: crate::schema::Described + Serialize,
     {
         let (id, version) = entry.definition();
-        let next = RecordEntry::<T::Next>::new(entry.id()).definition().1;
-        self.entries.push(Arc::new(Entry {
+        let next = RecordEntry::<T::Next>::new(entry.id).definition().1;
+        Self(Arc::new(Declaration {
             id,
             version,
             type_id: TypeId::of::<T>(),
@@ -229,19 +233,23 @@ impl<S: 'static, C: 'static> StateCatalog<S, C> {
             prepare: Arc::new(|_| Ok(None)),
             restore: Arc::new(move |value| super::upgrade_payload::<T>(value).map(|payload| Restored::Upgraded { version: next, payload })),
             wrap: Arc::new(|_| None),
-        }));
-        self
+        }))
+    }
+}
+
+impl<S: 'static, C: 'static> StateCatalog<S, C> {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 
-    pub fn extend(mut self, catalog: Self) -> Self {
-        self.entries.extend(catalog.entries);
-        self
+    fn declarations(&self) -> impl Iterator<Item = &Declaration<S, C>> {
+        self.entries.iter().map(|entry| entry.0.as_ref())
     }
 
     pub fn validate(&self) -> crate::Result<()> {
         let mut identities = std::collections::BTreeSet::new();
         let mut types = std::collections::HashSet::new();
-        for entry in &self.entries {
+        for entry in self.declarations() {
             if !identities.insert((entry.id.clone(), entry.version)) || !types.insert(entry.type_id) {
                 return Err(crate::MessageError::new(format!("transaction `{}` is registered twice", entry.id)).into());
             }
@@ -251,7 +259,7 @@ impl<S: 'static, C: 'static> StateCatalog<S, C> {
                 );
             }
             if let Some(inverse) = &entry.inverse {
-                let partner = self.entries.iter().find(|partner| partner.type_id == inverse.type_id).ok_or_else(|| {
+                let partner = self.declarations().find(|partner| partner.type_id == inverse.type_id).ok_or_else(|| {
                     crate::MessageError::new(format!("transaction `{}` inverse `{}` is not registered", entry.id, inverse.name))
                 })?;
                 if partner.inverse.as_ref().map(|inverse| inverse.type_id) != Some(entry.type_id) {
@@ -268,30 +276,25 @@ impl<S: 'static, C: 'static> StateCatalog<S, C> {
     }
 
     /// A Superseded Transaction's Successors Reach a Current Revision of Its Identity.
-    fn validate_upgrades(&self, entry: &Entry<S, C>) -> crate::Result<()> {
+    fn validate_upgrades(&self, entry: &Declaration<S, C>) -> crate::Result<()> {
         let mut cursor = entry;
         for _ in 0..=self.entries.len() {
             let Some(next) = cursor.next else { return Ok(()) };
-            cursor =
-                self.entries.iter().find(|candidate| candidate.id == entry.id && candidate.version == next).ok_or_else(|| {
-                    crate::MessageError::new(format!("transaction `{}` upgrades to unregistered revision {next}", entry.id))
-                })?;
+            cursor = self
+                .declarations()
+                .find(|candidate| candidate.id == entry.id && candidate.version == next)
+                .ok_or_else(|| crate::MessageError::new(format!("transaction `{}` upgrades to unregistered revision {next}", entry.id)))?;
         }
         Err(crate::MessageError::new(format!("transaction `{}` upgrades form a cycle", entry.id)).into())
     }
 
-    pub fn build(self) -> crate::Result<Self> {
-        self.validate()?;
-        Ok(self)
-    }
-
     pub fn definitions(&self) -> Vec<(Kind, DefinitionId, u32)> {
-        self.entries.iter().map(|entry| (Kind::Transaction, entry.id.clone(), entry.version)).collect()
+        self.declarations().map(|entry| (Kind::Transaction, entry.id.clone(), entry.version)).collect()
     }
 
     pub fn prepare(&self, value: &C) -> Result<Option<Prepared>, PreparationError> {
         let mut prepared = None;
-        for entry in &self.entries {
+        for entry in self.declarations() {
             if let Some(value) = (entry.prepare)(value)? {
                 if prepared.is_some() {
                     return Err(PreparationError::Membership);
@@ -306,7 +309,7 @@ impl<S: 'static, C: 'static> StateCatalog<S, C> {
         let mut value = <serde_json::Value as serde::Deserialize>::deserialize(payload)?;
         let mut version = version;
         for _ in 0..=self.entries.len() {
-            let Some(entry) = self.entries.iter().find(|entry| &entry.id == id && entry.version == version) else { return Ok(None) };
+            let Some(entry) = self.declarations().find(|entry| &entry.id == id && entry.version == version) else { return Ok(None) };
             match (entry.restore)(&value).map_err(serde::de::Error::custom)? {
                 Restored::Value(change) => return Ok(Some(change)),
                 Restored::Upgraded { version: next, payload } => (version, value) = (next, payload),
@@ -322,10 +325,10 @@ impl<S: 'static, C: 'static> StateCatalog<S, C> {
     }
 
     pub fn inverse(&self, change: &C, before: &S) -> Option<C> {
-        for entry in &self.entries {
+        for entry in self.declarations() {
             let Some(inverse) = &entry.inverse else { continue };
             if let Some(value) = (inverse.callback)(change, before) {
-                return self.entries.iter().find(|entry| entry.type_id == inverse.type_id).and_then(|entry| (entry.wrap)(value));
+                return self.declarations().find(|entry| entry.type_id == inverse.type_id).and_then(|entry| (entry.wrap)(value));
             }
         }
         None
@@ -400,10 +403,14 @@ mod tests {
 
     #[test]
     fn superseded_transactions_replay_as_their_successor() {
-        let current = TransactionEntry::<i64, Replace>::new("sheet.replace").reversible::<Replace>();
+        let current = TransactionEntry::<i64, Replace> {
+            undo: Undo::inverse::<Replace>(),
+            ..TransactionEntry::<i64, Replace>::new("sheet.replace")
+        };
         let released = TransactionEntry::<i64, ReplaceV1>::new("sheet.replace");
-        let catalog =
-            StateCatalog::new().transaction(current, std::convert::identity, |value| Some(value)).superseded(released).build().unwrap();
+        let catalog = StateCatalog {
+            entries: vec![StateEntry::of(current, std::convert::identity, |value| Some(value)), StateEntry::superseded(released)],
+        };
         assert_ne!(released.definition().1, current.definition().1);
         assert_eq!(catalog.definitions().len(), 2, "both revisions are declared for recovery");
 
@@ -428,13 +435,24 @@ mod tests {
     #[test]
     fn superseded_transactions_need_a_registered_successor() {
         let released = TransactionEntry::<i64, ReplaceV1>::new("sheet.replace");
-        assert!(StateCatalog::<i64, Replace>::new().superseded(released).build().is_err());
+        assert!(
+            StateCatalog::<i64, Replace> {
+                entries: vec![StateEntry::superseded(released)]
+            }
+            .validate()
+            .is_err()
+        );
     }
 
     #[test]
     fn accepted_payload_replays_and_inverse_restores() {
-        let entry = TransactionEntry::<i64, Replace>::new("sheet.replace").reversible::<Replace>();
-        let catalog = StateCatalog::new().transaction(entry, std::convert::identity, |value| Some(value)).build().unwrap();
+        let entry = TransactionEntry::<i64, Replace> {
+            undo: Undo::inverse::<Replace>(),
+            ..TransactionEntry::<i64, Replace>::new("sheet.replace")
+        };
+        let mut catalog = StateCatalog {
+            entries: vec![StateEntry::of(entry, std::convert::identity, |value| Some(value))],
+        };
         let mut change = Replace { value: 7 };
         let prepared = catalog.prepare(&change).unwrap().unwrap();
         let stored = serde_json::to_vec(&prepared).unwrap();
@@ -449,14 +467,24 @@ mod tests {
         let inverse = catalog.inverse(&original, &2).unwrap();
         inverse.apply(&mut state);
         assert_eq!(state, 2);
-        assert!(catalog.clone().extend(catalog).build().is_err());
+        catalog.entries.extend(catalog.entries.clone());
+        assert!(catalog.validate().is_err());
     }
 
     #[test]
     fn barrier_must_be_explicit() {
         let entry = TransactionEntry::<i64, Replace>::new("sheet.replace");
-        assert!(StateCatalog::new().transaction(entry, std::convert::identity, |value| Some(value)).build().is_err());
-        let catalog = StateCatalog::new().transaction(entry.barrier(), std::convert::identity, |value| Some(value)).build().unwrap();
+        assert!(
+            StateCatalog {
+                entries: vec![StateEntry::of(entry, std::convert::identity, |value| Some(value))]
+            }
+            .validate()
+            .is_err()
+        );
+        let entry = TransactionEntry { undo: Undo::Barrier, ..entry };
+        let catalog = StateCatalog {
+            entries: vec![StateEntry::of(entry, std::convert::identity, |value| Some(value))],
+        };
         let change = Replace { value: 8 };
         assert!(catalog.inverse(&change, &2).is_none());
         let prepared = catalog.prepare(&change).unwrap().unwrap();
@@ -511,35 +539,25 @@ mod tests {
     }
     #[test]
     fn inverse_membership_and_mutual_pairing_are_checked() {
-        let forward = TransactionEntry::<i64, Forward>::new("sheet.forward").reversible::<Backward>();
+        let forward = TransactionEntry::<i64, Forward> {
+            undo: Undo::inverse::<Backward>(),
+            ..TransactionEntry::<i64, Forward>::new("sheet.forward")
+        };
         let backward = TransactionEntry::<i64, Backward>::new("sheet.backward");
-        let catalog = StateCatalog::new().transaction(forward, Change::Forward, |value| match value {
-            Change::Forward(value) => Some(value),
-            _ => None,
-        });
-        assert!(catalog.clone().build().is_err());
-        assert!(
-            catalog
-                .clone()
-                .transaction(backward.barrier(), Change::Backward, |value| {
-                    match value {
-                        Change::Backward(value) => Some(value),
-                        _ => None,
-                    }
-                })
-                .build()
-                .is_err()
-        );
-        assert!(
-            catalog
-                .transaction(backward.reversible::<Forward>(), Change::Backward, |value| {
-                    match value {
-                        Change::Backward(value) => Some(value),
-                        _ => None,
-                    }
-                })
-                .build()
-                .is_ok()
-        );
+        let catalog = StateCatalog {
+            entries: vec![StateEntry::of(forward, Change::Forward, |value| match value {
+                Change::Forward(value) => Some(value),
+                _ => None,
+            })],
+        };
+        assert!(catalog.validate().is_err());
+        for (undo, accepted) in [(Undo::Barrier, false), (Undo::inverse::<Forward>(), true)] {
+            let mut catalog = catalog.clone();
+            catalog.entries.push(StateEntry::of(TransactionEntry { undo, ..backward }, Change::Backward, |value| match value {
+                Change::Backward(value) => Some(value),
+                _ => None,
+            }));
+            assert_eq!(catalog.validate().is_ok(), accepted);
+        }
     }
 }

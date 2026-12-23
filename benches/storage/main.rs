@@ -120,13 +120,15 @@ fn main() {
     if selected("workload") {
         // Two Million Rows Through Ingest, Reads, Projections, Indexes, Objects And Restart.
         let workload = workload::Workload::new(workload::ROWS);
-        let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<workload::Sample>());
+        let catalog = ObjectCatalog {
+            entries: vec![ObjectDefinition::of::<workload::Sample>()],
+        };
         let owner = Arc::new(memory::Backend::with_catalog(catalog, workload.history.clone()));
         bench_support::run_with_reopen(&runtime, &workload, || owner.clone());
     }
     if selected("append") {
         runtime.block_on(async {
-            let storage = start(StorageBackends::in_memory(ObjectCatalog::new(), execution::Execution::default()).unwrap()).await;
+            let storage = start(StorageBackends::in_memory(ObjectCatalog::default(), execution::Execution::default()).unwrap()).await;
             append::run(&storage).await;
             storage.close().await.unwrap();
         });

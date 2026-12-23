@@ -26,7 +26,7 @@ use crate::operations::OperationManager;
 use crate::{Application, Error, Result, Runtime};
 use harmos_protocol::plugin::{FilesListRequest, FilesListResponse, FilesReadRequest, FilesReadResponse};
 use harmos_protocol::source::{FILES_LIST, FILES_READ};
-use harmos_storage::sources::{Credentials, PluginFiles, SourceFile, Sources};
+use harmos_storage::sources::{Credentials, PluginFiles, SourceFile, Sources, Trust};
 use harmos_storage::{BackendFailure, StorageFuture};
 
 /* === Constants === */
@@ -48,9 +48,9 @@ struct Plugins(OperationManager);
 
 impl<A: Application> Runtime<A> {
     /// Sources Reading Through This Runtime's Storage and Plugins; Products Build It Once After Storage Starts.
-    pub fn sources(&self, credentials: Arc<dyn Credentials>) -> Result<Sources> {
+    pub fn sources(&self, credentials: Arc<dyn Credentials>, trust: Trust) -> Result<Sources> {
         let storage = self.storage().ok_or(Error::NotReady { domain: "runtime storage" })?;
-        Ok(Sources::new((**storage).clone(), credentials, Arc::new(Plugins(self.operations.clone()))))
+        Ok(Sources::new((**storage).clone(), credentials, Arc::new(Plugins(self.operations.clone())), trust))
     }
 }
 

@@ -24,12 +24,12 @@ mod specification;
 /* === Re-Exports === */
 
 pub use crate::observers;
-pub use catalog::{Callees, Declarations, Entry};
+pub use catalog::{Callees, Declarations};
 pub use context::{CallContext, CallValue, ConnectionId, ContextError, ContextValue, PORTABLE_BYTES, PORTABLE_VALUES, Scope};
 pub use contract::{Codec, Contract, ContractError, Contracts, WireDeclaration};
 pub use direction::{Direction, NoStream, Stream, item_types};
 pub use error::{Error, Result};
-pub use grpc::Grpc;
+pub use grpc::{Grpc, GrpcRoute};
 pub use harmos_protocol::model::Protobuf;
 pub use harmos_protocol::policy::{Backoff, FailureKind, Jitter, OperationPolicy, PolicyError, ReplaySafety, RetryPolicy};
 pub use harmos_protocol::service::{RestartPolicy, ServicePolicy};
@@ -145,16 +145,17 @@ mod tests {
         type Input = NoStream;
         type Output = NoStream;
     }
-    static PUBLISHED_DESCRIPTION: crate::operations::WireDeclaration =
-        crate::operations::WireDeclaration::request::<Published>("visibility.public", crate::model::operations::lifecycle::POLICY)
-            .visibility(Visibility::Public);
+    static PUBLISHED_DESCRIPTION: crate::operations::WireDeclaration = crate::operations::WireDeclaration {
+        visibility: Visibility::Public,
+        ..crate::operations::WireDeclaration::request::<Published>("visibility.public", crate::model::operations::lifecycle::POLICY)
+    };
 
     const PUBLISHED_OPERATION: crate::operations::OperationSpec<Published> =
         crate::operations::OperationSpec::<Published>::new(&PUBLISHED_DESCRIPTION);
 
     #[test]
     fn public_metadata_roundtrip() {
-        let contract = PUBLISHED_OPERATION.wire().contract().unwrap();
+        let contract = PUBLISHED_OPERATION.declaration.contract().unwrap();
         let encoded = serde_json::to_value(&contract).unwrap();
         assert_eq!(encoded["operation"]["visibility"], "public");
         assert_eq!(serde_json::from_value::<Contract>(encoded.clone()).unwrap(), contract);
@@ -169,12 +170,12 @@ mod tests {
 
     #[test]
     fn grpc_visibility_contracts() {
-        assert!(Grpc::new("example.host.v1", "Steps.Nested", "Execute").validate().is_err());
+        assert!(GrpcRoute::from(Grpc::new("example.host.v1", "Steps.Nested", "Execute")).validate().is_err());
         let binding = Grpc::new("visibility.host.v1", "Operations", "Call");
         for visibility in [Visibility::Private, Visibility::Protected, Visibility::Public] {
-            let mut declaration = PUBLISHED_OPERATION.wire();
-            declaration.operation.visibility = visibility;
-            declaration.grpc = Some(binding.clone());
+            let mut declaration = *PUBLISHED_OPERATION.declaration;
+            declaration.visibility = visibility;
+            declaration.grpc = Some(binding);
             let result = declaration.contract();
             if visibility != Visibility::Public {
                 assert!(matches!(result, Err(ContractError::RestrictedGrpc { .. })));
