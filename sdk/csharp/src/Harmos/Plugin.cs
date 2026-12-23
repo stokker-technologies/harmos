@@ -290,7 +290,10 @@ public sealed class Plugin(string id, string version, Registration? catalog = nu
   /// <summary>Hooks run once, in order, when the host stops the plugin or its listener closes.</summary>
   public IReadOnlyList<Func<Task>> OnStop { get; init; } = [];
   /// <summary>Translate an author's exception into an operation failure; null keeps the default translation.</summary>
-  public Func<Exception, OperationException?>? FailureMapper { get; init; }
+  public Func<Exception, OperationException?>? FailureMapper
+  {
+    get; init;
+  }
 
   public Declarations Declarations()
   {
