@@ -175,7 +175,8 @@ impl Epochs {
             while let Some(epochs) = ticking.upgrade() {
                 epochs.engine.increment_epoch();
                 drop(epochs);
-                executor.block_on(activity.wait(clock.sleep(TICK)));
+                // The Real Clock's Timer Can Only Be Created Inside the Executor
+                executor.block_on(async { activity.wait(clock.sleep(TICK)).await });
             }
         });
 
@@ -578,6 +579,28 @@ mod tests {
         }
     }
 
+    /// Reports Every Real Timer Once It Exists.
+    struct ObservedClock {
+        clock: Clock,
+        waits: mpsc::UnboundedSender<()>,
+    }
+
+    impl Source for ObservedClock {
+        fn read(&self) -> Reading {
+            Reading {
+                instant: self.clock.now(),
+                date: self.clock.date(),
+            }
+        }
+
+        fn sleep_until(&self, deadline: Instant) -> Sleep {
+            let sleep = self.clock.sleep_until(deadline);
+            // The Test Stops Listening Before the Thread Ends
+            let _ = self.waits.send(());
+            sleep
+        }
+    }
+
     #[tokio::test]
     async fn epoch_thread_waits_on_the_host_clock_and_releases_its_owner() {
         // Start Epoch Interruption With A Controlled Host Source
@@ -594,6 +617,17 @@ mod tests {
         drop(epochs);
         wake.send(()).unwrap();
         assert!(observed.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn epoch_thread_keeps_ticking_on_the_real_clock() {
+        // Observe Several Real Timers, Since a Panicking Thread Drops Its Source and Closes the Channel
+        let (waits, mut observed) = mpsc::unbounded_channel();
+        let clock = Clock::with_clock(ObservedClock { clock: Clock::default(), waits });
+        let _epochs = Epochs::start(&WasmEngine::default(), clock);
+        for tick in 0..3 {
+            assert!(observed.recv().await.is_some(), "The Epoch Thread Ended Before Tick {tick}");
+        }
     }
 
     #[tokio::test]
