@@ -148,7 +148,12 @@ asyncio.run(main())
         launches = await bootstrap.start(refusal="Launch Credential Is Invalid")
         self.addAsyncCleanup(launches.stop)
         plugin = Plugin(id="plain", version="1.0.0", register=lambda ctx: ctx.register(Catalog(object())))
-        with patch.dict(os.environ, launches.environment({})), self.assertRaisesRegex(RuntimeError, "Launch Credential Is Invalid"):
+        with (
+            patch.dict(os.environ, launches.environment({})),
+            # The Real Timer Would End the Test Run Itself With Exit Code 0.
+            patch("harmos._authoring._end_after_stop"),
+            self.assertRaisesRegex(RuntimeError, "Launch Credential Is Invalid"),
+        ):
             await plugin.run()
 
     async def test_one_launch_variable_is_a_start_error_naming_the_other(self) -> None:
