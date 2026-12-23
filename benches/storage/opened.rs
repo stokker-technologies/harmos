@@ -55,7 +55,7 @@ const RANGE_BYTES: u64 = 100_000;
 /// Time Two Concurrent 100 kB Range Reads Of A 256 kB File, Written Before The Measured Reads.
 pub fn run(runtime: &tokio::runtime::Runtime) {
     runtime.block_on(async {
-        let storage = super::start(StorageBackends::in_memory(ObjectCatalog::new(), execution::Execution::default()).unwrap()).await;
+        let storage = super::start(StorageBackends::in_memory(ObjectCatalog::default(), execution::Execution::default()).unwrap()).await;
         let owner = tempfile::tempdir().unwrap();
         let mut source = OpenOptions::new().read(true).write(true).create_new(true).open(owner.path().join("source")).unwrap();
         let bytes = (0..SOURCE_BYTES).map(|index| (index % 251) as u8).collect::<Vec<_>>();

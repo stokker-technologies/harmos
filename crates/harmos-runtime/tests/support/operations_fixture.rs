@@ -81,8 +81,9 @@ pub(crate) struct Compute {
     pub(crate) gate: Option<(Arc<Notify>, Arc<Notify>)>,
 }
 
-pub(crate) static COMPUTE_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<Compute>(
+pub(crate) static COMPUTE_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    replay: harmos_runtime::operations::ReplaySafety::Idempotent,
+    ..harmos_runtime::operations::WireDeclaration::request::<Compute>(
         "test.compute",
         OperationPolicy {
             timeout: Duration::from_secs(2),
@@ -97,7 +98,7 @@ pub(crate) static COMPUTE_DESCRIPTION: harmos_runtime::operations::WireDeclarati
             },
         },
     )
-    .replay(harmos_runtime::operations::ReplaySafety::Idempotent);
+};
 
 pub(crate) const COMPUTE_OPERATION: harmos_runtime::operations::OperationSpec<Compute> =
     harmos_runtime::operations::OperationSpec::<Compute>::new(&COMPUTE_DESCRIPTION);
@@ -128,14 +129,17 @@ pub(crate) const SLOW_OPERATION: harmos_runtime::operations::OperationSpec<Slow>
 #[derive(Clone)]
 pub(crate) struct Parent(pub(crate) Compute);
 
-pub(crate) static PARENT_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<Parent>("test.parent", COMPUTE_OPERATION.entry().policy)
-        .replay(harmos_runtime::operations::ReplaySafety::Idempotent)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+pub(crate) static PARENT_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    replay: harmos_runtime::operations::ReplaySafety::Idempotent,
+    visibility: harmos_runtime::operations::Visibility::Public,
+    ..harmos_runtime::operations::WireDeclaration::request::<Parent>("test.parent", COMPUTE_OPERATION.declaration.policy)
+};
 
-static PARENT_CALLEES: [harmos_runtime::operations::WireDeclaration; 1] = [COMPUTE_DESCRIPTION.copied()];
-pub(crate) const PARENT_OPERATION: harmos_runtime::operations::OperationSpec<Parent> =
-    harmos_runtime::operations::OperationSpec::<Parent>::new(&PARENT_DESCRIPTION).calls(&PARENT_CALLEES);
+static PARENT_CALLEES: [harmos_runtime::operations::WireDeclaration; 1] = [COMPUTE_DESCRIPTION];
+pub(crate) const PARENT_OPERATION: harmos_runtime::operations::OperationSpec<Parent> = harmos_runtime::operations::OperationSpec::<Parent> {
+    callees: &PARENT_CALLEES,
+    ..harmos_runtime::operations::OperationSpec::<Parent>::new(&PARENT_DESCRIPTION)
+};
 
 #[derive(Debug)]
 pub(crate) struct Response {
@@ -160,14 +164,11 @@ pub(crate) struct ParentOwner;
 /* === Enums === */
 
 pub(crate) fn operations_catalog() -> harmos_runtime::operations::Catalog {
-    operations_catalog_batch().named(concat!(module_path!(), "::Operations"))
-}
-
-fn operations_catalog_batch() -> harmos_runtime::__private::Catalog {
-    let mut batch = harmos_runtime::__private::Catalog::new();
-    batch = batch.entry(compute_operation().expect("representable operation"));
-    batch = batch.entry(slow_operation().expect("representable operation"));
-    batch
+    harmos_runtime::operations::Catalog {
+        name: concat!(module_path!(), "::Operations"),
+        operations: vec![compute_operation().expect("representable operation"), slow_operation().expect("representable operation")],
+        ..Default::default()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -102,7 +102,9 @@ fn nz(value: usize) -> NonZeroUsize {
 #[tokio::test]
 async fn text_prefix_pages_match_filter_after_read_at_saved_object_revisions() {
     let history = backend::history();
-    let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<TextObject>());
+    let catalog = ObjectCatalog {
+        entries: vec![ObjectDefinition::of::<TextObject>()],
+    };
     let primary = backend::Backend::with_catalog(catalog, history.clone());
     primary.create_session().await.unwrap();
     let key = object_schema::<TextObject>().unwrap();

@@ -49,8 +49,13 @@ pub(crate) struct Finish {
     pub(crate) mode: u32,
 }
 
-pub(crate) static FINISH_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<Finish>(
+pub(crate) static FINISH_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    grpc: Some(harmos_runtime::operations::Grpc {
+        managed: true,
+        ..harmos_runtime::operations::Grpc::new("fixture.cancellation.host.v1", "Operations", "Finish")
+    }),
+    ..harmos_runtime::operations::WireDeclaration::request::<Finish>(
         "cancel.finish",
         OperationPolicy {
             timeout: Duration::from_secs(5),
@@ -59,8 +64,7 @@ pub(crate) static FINISH_DESCRIPTION: harmos_runtime::operations::WireDeclaratio
             retries: RetryPolicy::Never,
         },
     )
-    .visibility(harmos_runtime::operations::Visibility::Public)
-    .grpc(harmos_runtime::operations::Grpc::new("fixture.cancellation.host.v1", "Operations", "Finish").managed());
+};
 
 pub(crate) const FINISH_OPERATION: harmos_runtime::operations::OperationSpec<Finish> =
     harmos_runtime::operations::OperationSpec::<Finish>::new(&FINISH_DESCRIPTION);
@@ -72,10 +76,14 @@ pub(crate) const FINISH_OPERATION: harmos_runtime::operations::OperationSpec<Fin
 #[derive(Clone)]
 pub(crate) struct Exchange {}
 
-pub(crate) static EXCHANGE_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<Exchange>("cancel.exchange", FINISH_OPERATION.entry().policy)
-        .visibility(harmos_runtime::operations::Visibility::Public)
-        .grpc(harmos_runtime::operations::Grpc::new("fixture.cancellation.host.v1", "Operations", "Exchange").managed());
+pub(crate) static EXCHANGE_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    grpc: Some(harmos_runtime::operations::Grpc {
+        managed: true,
+        ..harmos_runtime::operations::Grpc::new("fixture.cancellation.host.v1", "Operations", "Exchange")
+    }),
+    ..harmos_runtime::operations::WireDeclaration::request::<Exchange>("cancel.exchange", FINISH_OPERATION.declaration.policy)
+};
 
 pub(crate) const EXCHANGE_OPERATION: harmos_runtime::operations::OperationSpec<Exchange> =
     harmos_runtime::operations::OperationSpec::<Exchange>::new(&EXCHANGE_DESCRIPTION);

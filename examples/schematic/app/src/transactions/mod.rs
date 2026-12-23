@@ -119,27 +119,30 @@ impl harmos_runtime::state::CatalogCodec for Transactions {
     }
 }
 pub fn transactions_state_catalog() -> harmos_runtime::state::StateCatalog<Schematic, Transactions> {
-    harmos_runtime::state::StateCatalog::new()
-        .transaction(symbol::PlaceSymbol::ENTRY, Transactions::PlaceSymbol, |value| match value {
-            Transactions::PlaceSymbol(value) => Some(value),
-            _ => None,
-        })
-        .transaction(symbol::MoveSymbol::ENTRY, Transactions::MoveSymbol, |value| match value {
-            Transactions::MoveSymbol(value) => Some(value),
-            _ => None,
-        })
-        .transaction(net::ConnectPins::ENTRY, Transactions::ConnectPins, |value| match value {
-            Transactions::ConnectPins(value) => Some(value),
-            _ => None,
-        })
-        .transaction(net::RenameNet::ENTRY, Transactions::RenameNet, |value| match value {
-            Transactions::RenameNet(value) => Some(value),
-            _ => None,
-        })
-        .transaction(net::ApplyRoute::ENTRY, Transactions::ApplyRoute, |value| match value {
-            Transactions::ApplyRoute(value) => Some(value),
-            _ => None,
-        })
+    harmos_runtime::state::StateCatalog {
+        entries: vec![
+            harmos_runtime::state::StateEntry::of(symbol::PlaceSymbol::ENTRY, Transactions::PlaceSymbol, |value| match value {
+                Transactions::PlaceSymbol(value) => Some(value),
+                _ => None,
+            }),
+            harmos_runtime::state::StateEntry::of(symbol::MoveSymbol::ENTRY, Transactions::MoveSymbol, |value| match value {
+                Transactions::MoveSymbol(value) => Some(value),
+                _ => None,
+            }),
+            harmos_runtime::state::StateEntry::of(net::ConnectPins::ENTRY, Transactions::ConnectPins, |value| match value {
+                Transactions::ConnectPins(value) => Some(value),
+                _ => None,
+            }),
+            harmos_runtime::state::StateEntry::of(net::RenameNet::ENTRY, Transactions::RenameNet, |value| match value {
+                Transactions::RenameNet(value) => Some(value),
+                _ => None,
+            }),
+            harmos_runtime::state::StateEntry::of(net::ApplyRoute::ENTRY, Transactions::ApplyRoute, |value| match value {
+                Transactions::ApplyRoute(value) => Some(value),
+                _ => None,
+            }),
+        ],
+    }
 }
 
 /* === Traits === */

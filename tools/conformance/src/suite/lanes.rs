@@ -82,7 +82,13 @@ impl Lifecycle for App {
 
     async fn prepare(_: (), setup: &mut Setup<Self>) -> result::Result<Self, io::Error> {
         let factory = OperationFactory::protobuf::<Pending>().expect("lane barrier contract");
-        setup.catalog(Catalog::new().entry(factory), Lane::default());
+        setup.catalog(
+            Catalog {
+                operations: vec![factory],
+                ..Default::default()
+            },
+            Lane::default(),
+        );
         Ok(Self)
     }
 }

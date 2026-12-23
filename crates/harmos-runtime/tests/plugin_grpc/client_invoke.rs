@@ -57,7 +57,7 @@ async fn client_invokes_public_plugin_through_the_host_and_protected_is_refused(
     host.runtime.operations.register_catalog(harmos_conformance::product::catalog(), Default::default()).await.unwrap();
     let control = harmos_operations::execution::operations::OperationFactory::protobuf::<super::protected_builtin::Control>().unwrap();
     let control_contract = control.contract().unwrap();
-    host.runtime.register_batch(harmos_runtime::operations::Registration::new(Default::default()).entry(control)).await.unwrap();
+    host.runtime.register_operation(control, Default::default()).await.unwrap();
     let plugin = host.sdk("provider").await;
     let plugin = host.runtime.attach_grpc(Placement::Remote(plugin.address.clone()), support::settings()).await.unwrap();
     let listener = host

@@ -101,7 +101,7 @@ pub mod __private {
     /* === Re-Exports === */
 
     pub use crate::__private::*;
-    pub use crate::execution::operations::registration::{Catalog, PreparedNative, ServiceFuture};
+    pub use crate::execution::operations::registration::{PreparedNative, ServiceFuture};
     pub use crate::execution::operations::resources::ResourceSet;
     pub use crate::execution::operations::response::ErasedResponse;
 

@@ -158,28 +158,26 @@ impl crate::guest::host::plugin::PluginScope {
     pub async fn register_operation(
         &self, operation: crate::operations::OperationFactory, lane: crate::operations::Lane,
     ) -> ::core::result::Result<(), crate::Error> {
-        self.register_batch(crate::operations::Registration::new(lane).entry(operation)).await
+        let catalog = crate::operations::Catalog {
+            operations: vec![operation],
+            ..Default::default()
+        };
+        self.register_catalog(catalog, lane).await
     }
 
-    pub async fn register_catalog(&self, catalog: crate::operations::Catalog, lane: crate::operations::Lane) -> Result<()> {
-        self.register_batch(super::Registration::catalog(catalog, lane)?).await
-    }
-
-    pub async fn register_batch(&self, mut registration: super::Registration) -> Result<()> {
+    pub async fn register_catalog(&self, mut catalog: crate::operations::Catalog, lane: crate::operations::Lane) -> Result<()> {
         if !self.is_ready() {
             return Err(Error::Closing { domain: "plugin scope" });
         }
         let operations = self.operation_manager()?;
-        let services = std::mem::take(&mut registration.batch.services);
+        let services = std::mem::take(&mut catalog.services);
         if services.is_empty() {
-            let entries = operations.native_entries(registration, self.owner(), Some(self))?;
+            let entries = operations.native_entries(catalog, lane, self.owner(), Some(self))?;
             return operations.reserve(&entries);
         }
-        let mut batch = harmos_operations::execution::__private::Catalog::new();
-        batch.services = services;
         let manager = crate::ServiceManager::scoped(operations.clone(), self.clone());
-        let (staged, ids) = manager.stage(batch)?;
-        operations.register_scoped_services(registration, staged, self.owner(), Some(self))?;
+        let (staged, ids) = manager.stage(services)?;
+        operations.register_scoped_services(catalog, lane, staged, self.owner(), Some(self))?;
         manager.activate(&ids).await
     }
 
@@ -204,23 +202,21 @@ impl<A: crate::Application> crate::Runtime<A> {
     pub async fn register_operation(
         &self, operation: crate::operations::OperationFactory, lane: crate::operations::Lane,
     ) -> ::core::result::Result<(), crate::Error> {
-        self.register_batch(crate::operations::Registration::new(lane).entry(operation)).await
+        let catalog = crate::operations::Catalog {
+            operations: vec![operation],
+            ..Default::default()
+        };
+        self.register_catalog(catalog, lane).await
     }
 
-    pub async fn register_catalog(&self, catalog: crate::operations::Catalog, lane: crate::operations::Lane) -> Result<()> {
-        self.register_batch(super::Registration::catalog(catalog, lane)?).await
-    }
-
-    pub async fn register_batch(&self, mut registration: super::Registration) -> Result<()> {
-        let services = std::mem::take(&mut registration.batch.services);
+    pub async fn register_catalog(&self, mut catalog: crate::operations::Catalog, lane: crate::operations::Lane) -> Result<()> {
+        let services = std::mem::take(&mut catalog.services);
         if services.is_empty() {
-            return self.operations.register_batch(registration).await;
+            return self.operations.register_catalog(catalog, lane).await;
         }
-        let mut batch = harmos_operations::execution::__private::Catalog::new();
-        batch.services = services;
         let manager = self.services();
-        let (staged, ids) = manager.stage(batch)?;
-        self.operations.execution().register_with_services(registration, staged)?;
+        let (staged, ids) = manager.stage(services)?;
+        self.operations.execution().register_with_services(catalog, lane, staged)?;
         manager.activate(&ids).await
     }
 
@@ -249,23 +245,21 @@ impl<A: crate::Application> crate::runtime::Handle<A> {
     pub async fn register_operation(
         &self, operation: crate::operations::OperationFactory, lane: crate::operations::Lane,
     ) -> ::core::result::Result<(), crate::Error> {
-        self.register_batch(crate::operations::Registration::new(lane).entry(operation)).await
+        let catalog = crate::operations::Catalog {
+            operations: vec![operation],
+            ..Default::default()
+        };
+        self.register_catalog(catalog, lane).await
     }
 
-    pub async fn register_catalog(&self, catalog: crate::operations::Catalog, lane: crate::operations::Lane) -> Result<()> {
-        self.register_batch(super::Registration::catalog(catalog, lane)?).await
-    }
-
-    pub async fn register_batch(&self, mut registration: super::Registration) -> Result<()> {
-        let services = std::mem::take(&mut registration.batch.services);
+    pub async fn register_catalog(&self, mut catalog: crate::operations::Catalog, lane: crate::operations::Lane) -> Result<()> {
+        let services = std::mem::take(&mut catalog.services);
         if services.is_empty() {
-            return self.operations.register_batch(registration).await;
+            return self.operations.register_catalog(catalog, lane).await;
         }
-        let mut batch = harmos_operations::execution::__private::Catalog::new();
-        batch.services = services;
         let manager = self.services();
-        let (staged, ids) = manager.stage(batch)?;
-        self.operations.execution().register_with_services(registration, staged)?;
+        let (staged, ids) = manager.stage(services)?;
+        self.operations.execution().register_with_services(catalog, lane, staged)?;
         manager.activate(&ids).await
     }
 
@@ -446,7 +440,6 @@ impl harmos_operations::execution::operations::ProtobufHost for RuntimeOperation
 mod tests {
     use super::*;
     use crate::Application;
-    use crate::operations::RegistrationExt;
     use crate::operations::Response;
     use std::sync::{
         Arc,
@@ -479,16 +472,18 @@ mod tests {
         value: u64,
     }
 
-    static PROBE_DESCRIPTION: crate::operations::WireDeclaration = crate::operations::WireDeclaration::request::<Probe>(
-        "test.probe",
-        crate::OperationPolicy {
-            timeout: std::time::Duration::from_secs(1),
-            attempt_timeout: std::time::Duration::from_secs(1),
-            cancellation_timeout: std::time::Duration::ZERO,
-            retries: RetryPolicy::Never,
-        },
-    )
-    .replay(super::super::ReplaySafety::Idempotent);
+    static PROBE_DESCRIPTION: crate::operations::WireDeclaration = crate::operations::WireDeclaration {
+        replay: super::super::ReplaySafety::Idempotent,
+        ..crate::operations::WireDeclaration::request::<Probe>(
+            "test.probe",
+            crate::OperationPolicy {
+                timeout: std::time::Duration::from_secs(1),
+                attempt_timeout: std::time::Duration::from_secs(1),
+                cancellation_timeout: std::time::Duration::ZERO,
+                retries: RetryPolicy::Never,
+            },
+        )
+    };
 
     const PROBE_OPERATION: crate::operations::OperationSpec<Probe> = crate::operations::OperationSpec::<Probe>::new(&PROBE_DESCRIPTION);
 
@@ -536,27 +531,33 @@ mod tests {
         })
         .await
         .unwrap();
-        let batch = harmos_operations::execution::__private::Catalog::new()
-            .entry(probe_operation().expect("representable operation"))
-            .service::<Idle>(
+        let batch = harmos_operations::execution::operations::Catalog {
+            operations: vec![probe_operation().expect("representable operation")],
+            services: vec![harmos_operations::execution::operations::ServiceFactory::of::<Idle>(
                 "idle",
                 crate::ServicePolicy {
                     stop_timeout: std::time::Duration::from_secs(1),
                     restart: crate::RestartPolicy::Never,
                 },
-            );
+            )],
+            ..Default::default()
+        };
         assert!(
             runtime
-                .register_batch(
-                    batch.clone().entry(probe_operation().expect("representable operation")).lane(crate::operations::Lane::default())
+                .register_catalog(
+                    harmos_operations::execution::operations::Catalog {
+                        operations: [batch.operations.clone(), batch.operations.clone()].concat(),
+                        ..batch.clone()
+                    },
+                    crate::operations::Lane::default()
                 )
                 .await
                 .is_err()
         );
-        assert!(runtime.operations.definition(PROBE_OPERATION.entry().id).is_err());
+        assert!(runtime.operations.definition(PROBE_OPERATION.declaration.id).is_err());
         assert!(runtime.operations.resident.definition("host.idle").is_none());
-        runtime.register_batch(batch.lane(crate::operations::Lane::default())).await.unwrap();
-        assert!(runtime.operations.definition(PROBE_OPERATION.entry().id).is_ok());
+        runtime.register_catalog(batch, crate::operations::Lane::default()).await.unwrap();
+        assert!(runtime.operations.definition(PROBE_OPERATION.declaration.id).is_ok());
         assert!(runtime.operations.resident.definition("host.idle").is_some());
         runtime.unregister(&crate::QualifiedId::parse("host.idle").unwrap()).await.unwrap();
         runtime.unregister(&crate::QualifiedId::parse("host.test.probe").unwrap()).await.unwrap();
@@ -570,25 +571,34 @@ mod tests {
         })
         .await
         .unwrap();
-        let operation = harmos_operations::execution::__private::Catalog::new().entry(probe_operation().expect("representable operation"));
+        let operation = harmos_operations::execution::operations::Catalog {
+            operations: vec![probe_operation().expect("representable operation")],
+            ..Default::default()
+        };
         let policy = crate::ServicePolicy {
             stop_timeout: std::time::Duration::from_secs(1),
             restart: crate::RestartPolicy::Never,
         };
-        let service = harmos_operations::execution::__private::Catalog::new().service::<Idle>("test.probe", policy);
+        let service = vec![harmos_operations::execution::operations::ServiceFactory::of::<Idle>("test.probe", policy)];
         assert!(
             runtime
-                .register_batch(operation.clone().service::<Idle>("test.probe", policy).lane(crate::operations::Lane::default()))
+                .register_catalog(
+                    harmos_operations::execution::operations::Catalog {
+                        services: service.clone(),
+                        ..operation.clone()
+                    },
+                    crate::operations::Lane::default()
+                )
                 .await
                 .is_err()
         );
-        assert!(runtime.operations.definition(PROBE_OPERATION.entry().id).is_err());
+        assert!(runtime.operations.definition(PROBE_OPERATION.declaration.id).is_err());
         assert!(!runtime.operations.resident.contains("host.test.probe"));
-        runtime.operations.register_batch(operation.clone().lane(crate::operations::Lane::default())).await.unwrap();
+        runtime.operations.register_catalog(operation.clone(), crate::operations::Lane::default()).await.unwrap();
         assert!(runtime.services().register_batch(service.clone()).await.is_err());
         runtime.unregister(&crate::QualifiedId::parse("host.test.probe").unwrap()).await.unwrap();
         runtime.services().register_batch(service).await.unwrap();
-        assert!(runtime.operations.register_batch(operation.lane(crate::operations::Lane::default())).await.is_err());
+        assert!(runtime.operations.register_catalog(operation, crate::operations::Lane::default()).await.is_err());
         runtime.unregister(&crate::QualifiedId::parse("host.test.probe").unwrap()).await.unwrap();
         runtime.stop().await.unwrap();
     }
@@ -601,21 +611,28 @@ mod tests {
         })
         .await
         .unwrap();
-        let batch = harmos_operations::execution::__private::Catalog::new().entry(probe_operation().expect("representable operation"));
+        let batch = harmos_operations::execution::operations::Catalog {
+            operations: vec![probe_operation().expect("representable operation")],
+            ..Default::default()
+        };
         assert!(
             runtime
-                .register_batch(
-                    batch.clone().entry(probe_operation().expect("representable operation")).lane(crate::operations::Lane::default())
+                .register_catalog(
+                    harmos_operations::execution::operations::Catalog {
+                        operations: [batch.operations.clone(), batch.operations.clone()].concat(),
+                        ..batch.clone()
+                    },
+                    crate::operations::Lane::default()
                 )
                 .await
                 .is_err()
         );
-        assert!(runtime.operations.definition(PROBE_OPERATION.entry().id).is_err());
+        assert!(runtime.operations.definition(PROBE_OPERATION.declaration.id).is_err());
         let mut mismatched = batch.clone();
         mismatched.operations[0].definition.id = crate::Identifier::new("different").unwrap();
-        assert!(runtime.register_batch(mismatched.lane(crate::operations::Lane::default())).await.is_err());
+        assert!(runtime.register_catalog(mismatched, crate::operations::Lane::default()).await.is_err());
         assert!(runtime.operations.definition("different").is_err());
-        runtime.operations.register_batch(batch.lane(crate::operations::Lane::default())).await.unwrap();
+        runtime.operations.register_catalog(batch, crate::operations::Lane::default()).await.unwrap();
         assert!(matches!(
             runtime.operations.call_encoded("host.test.probe", Vec::new()).await,
             Err(Error::InvalidInput { field: "operation preparation bytes", .. })
@@ -636,7 +653,7 @@ mod tests {
         assert_eq!(initialized.load(Ordering::SeqCst), 2);
         assert!(runtime.operation(Probe { value: 1 }).await.is_err());
         assert_eq!(initialized.load(Ordering::SeqCst), 3);
-        assert_eq!(runtime.operations.definition(PROBE_OPERATION.entry().id).unwrap().policy.retries, RetryPolicy::Never);
+        assert_eq!(runtime.operations.definition(PROBE_OPERATION.declaration.id).unwrap().policy.retries, RetryPolicy::Never);
         runtime.operations.unregister(&crate::QualifiedId::parse("host.test.probe").unwrap()).await.unwrap();
         assert!(runtime.operation(Probe { value: 0 }).start().await.is_err());
         runtime.stop().await.unwrap();

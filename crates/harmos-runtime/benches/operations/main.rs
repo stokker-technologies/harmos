@@ -53,13 +53,11 @@ struct DispatchGuard(Arc<Signals>);
 /* === Enums === */
 
 fn dispatch_operations_catalog() -> harmos_runtime::operations::Catalog {
-    dispatch_operations_catalog_batch().named(concat!(module_path!(), "::DispatchOperations"))
-}
-
-fn dispatch_operations_catalog_batch() -> harmos_runtime::__private::Catalog {
-    let mut batch = harmos_runtime::__private::Catalog::new();
-    batch = batch.entry(dispatch_operation().expect("representable operation"));
-    batch
+    harmos_runtime::operations::Catalog {
+        name: concat!(module_path!(), "::DispatchOperations"),
+        operations: vec![dispatch_operation().expect("representable operation")],
+        ..Default::default()
+    }
 }
 
 #[derive(harmos_runtime::Message, Debug, Default)]

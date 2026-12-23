@@ -150,16 +150,16 @@ const TIMING_ITS_OWN_WAIT_DECLARATION_OPERATION: harmos_runtime::operations::Ope
 /* === Enums === */
 
 fn sim_operations_catalog() -> harmos_runtime::operations::Catalog {
-    sim_operations_catalog_batch().named(concat!(module_path!(), "::SimOperations"))
-}
-
-fn sim_operations_catalog_batch() -> harmos_runtime::__private::Catalog {
-    let mut batch = harmos_runtime::__private::Catalog::new();
-    batch = batch.entry(pending_declaration_operation().expect("representable operation"));
-    batch = batch.entry(answering_declaration_operation().expect("representable operation"));
-    batch = batch.entry(drawing_declaration_operation().expect("representable operation"));
-    batch = batch.entry(timing_its_own_wait_declaration_operation().expect("representable operation"));
-    batch
+    harmos_runtime::operations::Catalog {
+        name: concat!(module_path!(), "::SimOperations"),
+        operations: vec![
+            pending_declaration_operation().expect("representable operation"),
+            answering_declaration_operation().expect("representable operation"),
+            drawing_declaration_operation().expect("representable operation"),
+            timing_its_own_wait_declaration_operation().expect("representable operation"),
+        ],
+        ..Default::default()
+    }
 }
 
 /* === Implementations === */
@@ -429,8 +429,10 @@ mod atomic_records {
     #[derive(harmos_runtime::Described, Clone, Debug, Serialize, Deserialize)]
     struct Add(i64);
     impl Add {
-        pub const ENTRY: harmos_runtime::state::TransactionEntry<State, Self> =
-            harmos_runtime::state::TransactionEntry::new("sim.add").reversible::<Self>();
+        pub const ENTRY: harmos_runtime::state::TransactionEntry<State, Self> = harmos_runtime::state::TransactionEntry {
+            undo: harmos_runtime::state::Undo::inverse::<Self>(),
+            ..harmos_runtime::state::TransactionEntry::new("sim.add")
+        };
     }
 
     struct Model;
@@ -477,10 +479,12 @@ mod atomic_records {
         }
     }
     fn changes_state_catalog() -> harmos_runtime::state::StateCatalog<State, Changes> {
-        harmos_runtime::state::StateCatalog::new().transaction(Add::ENTRY, Changes::Add, |value| {
-            let Changes::Add(value) = value;
-            Some(value)
-        })
+        harmos_runtime::state::StateCatalog {
+            entries: vec![harmos_runtime::state::StateEntry::of(Add::ENTRY, Changes::Add, |value| {
+                let Changes::Add(value) = value;
+                Some(value)
+            })],
+        }
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -505,10 +509,16 @@ mod atomic_records {
         }
     }
     fn facts_registry() -> harmos_runtime::state::RecordRegistry<Facts> {
-        harmos_runtime::state::RecordRegistry::new().entry(<Observed as harmos_runtime::state::Record>::ENTRY, Facts::Observed, |value| {
-            let Facts::Observed(value) = value;
-            Some(value)
-        })
+        harmos_runtime::state::RecordRegistry {
+            entries: vec![harmos_runtime::state::RegistryEntry::of(
+                <Observed as harmos_runtime::state::Record>::ENTRY,
+                Facts::Observed,
+                |value| {
+                    let Facts::Observed(value) = value;
+                    Some(value)
+                },
+            )],
+        }
     }
 
     /* === Traits === */

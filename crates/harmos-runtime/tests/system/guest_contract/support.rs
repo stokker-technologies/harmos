@@ -296,7 +296,7 @@ pub async fn runtime(owner: Arc<ProviderOwner>, lane: Lane, clock: Clock) -> Arc
 pub fn entries() -> (StorageManager, Manager, TempDir) {
     use std::time::Duration;
     let root = tempfile::tempdir().unwrap();
-    let catalog = harmos_runtime::storage::ObjectCatalog::new();
+    let catalog = harmos_runtime::storage::ObjectCatalog::default();
     let storage = StorageManager::with_catalog(
         catalog.clone(),
         StorageBackends {

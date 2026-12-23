@@ -102,7 +102,7 @@ fn cancel_final_response_contracts() {
         };
         let service = proto::descriptor(&grpc.package, &grpc.service, &[(&grpc.method, contract)]).unwrap();
         assert_eq!(service.methods().count(), 1);
-        let method = service.methods().find(|method| method.name() == grpc.method.as_ref()).unwrap();
+        let method = service.methods().find(|method| method.name() == grpc.method).unwrap();
         if grpc.managed {
             assert!(method.is_client_streaming() && method.is_server_streaming());
             assert_eq!(method.input().get_field_by_name("request").unwrap().number(), 1);

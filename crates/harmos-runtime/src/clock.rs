@@ -105,7 +105,6 @@ pub(crate) mod tests {
     use super::*;
     use std::time::{Duration, SystemTime};
 
-    use crate::operations::RegistrationExt;
     use crate::operations::middleware::{AttemptObservation, Enter, Invocation, Middleware};
     use std::sync::{Arc, Mutex};
 
@@ -247,8 +246,11 @@ pub(crate) mod tests {
         })
         .await
         .unwrap();
-        let batch = harmos_operations::execution::__private::Catalog::new().entry(wait_operation().expect("representable operation"));
-        runtime.register_batch(batch.lane(crate::operations::Lane::default())).await.unwrap();
+        let batch = harmos_operations::execution::operations::Catalog {
+            operations: vec![wait_operation().expect("representable operation")],
+            ..Default::default()
+        };
+        runtime.register_catalog(batch, crate::operations::Lane::default()).await.unwrap();
 
         // Record Evidence Before And After A Host Wait
         let fact = crate::state::SystemFact::new(crate::state::FactSource::Work("clock_test".to_owned()), "before".to_owned(), vec![]);
@@ -297,8 +299,11 @@ pub(crate) mod tests {
     async fn scoped_time_stands_still_until_an_answer_wakes_its_caller() {
         // Bind a Virtual Unit Whose Waits Are Already Released, So the Call Answers at Once.
         let runtime = crate::Runtime::<Model>::start_with((), (), |_| {}).await.unwrap();
-        let batch = harmos_operations::execution::__private::Catalog::new().entry(wait_operation().unwrap());
-        runtime.register_batch(batch.lane(crate::operations::Lane::default())).await.unwrap();
+        let batch = harmos_operations::execution::operations::Catalog {
+            operations: vec![wait_operation().unwrap()],
+            ..Default::default()
+        };
+        runtime.register_catalog(batch, crate::operations::Lane::default()).await.unwrap();
         let (clock, controller) = Clock::virtual_at(SystemTime::UNIX_EPOCH);
         let unit = Arc::new(crate::operations::clock::Unit::new(clock.clone()));
         unit.wind_down.request();
@@ -333,8 +338,11 @@ pub(crate) mod tests {
         })
         .await
         .unwrap();
-        let batch = harmos_operations::execution::__private::Catalog::new().entry(wait_operation().unwrap());
-        runtime.register_batch(batch.lane(crate::operations::Lane::default())).await.unwrap();
+        let batch = harmos_operations::execution::operations::Catalog {
+            operations: vec![wait_operation().unwrap()],
+            ..Default::default()
+        };
+        runtime.register_catalog(batch, crate::operations::Lane::default()).await.unwrap();
         let started = Arc::new(tokio::sync::Notify::new());
         let wind_down = WindDown::default();
         let mut context = crate::operations::CallContext::default();

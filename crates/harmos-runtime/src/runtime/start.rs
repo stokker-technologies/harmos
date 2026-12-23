@@ -182,7 +182,13 @@ impl<A: Application> harmos_operations::execution::lifecycle::ApplicationConfigu
     }
 
     fn operation(&mut self, operation: crate::operations::OperationFactory, lane: crate::operations::Lane) {
-        self.with_registration(crate::operations::Registration::new(lane).entry(operation));
+        self.catalog(
+            crate::operations::Catalog {
+                operations: vec![operation],
+                ..Default::default()
+            },
+            lane,
+        );
     }
 }
 

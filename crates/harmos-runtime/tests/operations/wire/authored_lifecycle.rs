@@ -24,22 +24,24 @@ struct Request {
     events: Arc<Mutex<Vec<&'static str>>>,
 }
 
-static REQUEST_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration::request::<Request>(
-    "borrowed.request",
-    OperationPolicy {
-        timeout: Duration::from_secs(2),
-        attempt_timeout: Duration::from_secs(1),
-        cancellation_timeout: std::time::Duration::ZERO,
-        retries: RetryPolicy::OnTransient {
-            total_attempts: 2,
-            backoff: Backoff::Fixed {
-                delay: Duration::from_millis(1),
-                jitter: Jitter::None,
+static REQUEST_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    replay: ReplaySafety::Idempotent,
+    ..harmos_runtime::operations::WireDeclaration::request::<Request>(
+        "borrowed.request",
+        OperationPolicy {
+            timeout: Duration::from_secs(2),
+            attempt_timeout: Duration::from_secs(1),
+            cancellation_timeout: std::time::Duration::ZERO,
+            retries: RetryPolicy::OnTransient {
+                total_attempts: 2,
+                backoff: Backoff::Fixed {
+                    delay: Duration::from_millis(1),
+                    jitter: Jitter::None,
+                },
             },
         },
-    },
-)
-.replay(ReplaySafety::Idempotent);
+    )
+};
 
 const REQUEST_OPERATION: harmos_runtime::operations::OperationSpec<Request> =
     harmos_runtime::operations::OperationSpec::<Request>::new(&REQUEST_DESCRIPTION);
@@ -150,9 +152,10 @@ struct Streaming {
     mode: u32,
 }
 
-static STREAMING_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<Streaming>("borrowed.streaming", REQUEST_OPERATION.entry().policy)
-        .replay(ReplaySafety::Idempotent);
+static STREAMING_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    replay: ReplaySafety::Idempotent,
+    ..harmos_runtime::operations::WireDeclaration::request::<Streaming>("borrowed.streaming", REQUEST_OPERATION.declaration.policy)
+};
 
 const STREAMING_OPERATION: harmos_runtime::operations::OperationSpec<Streaming> =
     harmos_runtime::operations::OperationSpec::<Streaming>::new(&STREAMING_DESCRIPTION);

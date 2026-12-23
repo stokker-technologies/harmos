@@ -68,9 +68,10 @@ impl ProtobufOperation for Control {
 async fn protected_host_operation_refuses_a_plugin_with_a_matching_requirement() {
     // Register the Host Control and Prove Host Access.
     let host = HostFixture::new().await;
-    let registration = harmos_runtime::operations::Registration::new(harmos_runtime::operations::Lane::default())
-        .entry(OperationFactory::protobuf::<Control>().unwrap());
-    host.runtime.register_batch(registration).await.unwrap();
+    host.runtime
+        .register_operation(OperationFactory::protobuf::<Control>().unwrap(), harmos_runtime::operations::Lane::default())
+        .await
+        .unwrap();
     let response = host.runtime.operations.call_protobuf::<Control>(Default::default()).await.unwrap();
     assert_eq!(response.now.unwrap().seconds, 17);
 

@@ -86,8 +86,15 @@ async fn product_invocation_wrappers_keep_caller_ownership() {
         .unwrap();
     runtime
         .operations
-        .register_batch(
-            harmos_runtime::operations::Registration::new(Default::default()).protobuf::<Get>().unwrap().protobuf::<Cancel>().unwrap(),
+        .register_catalog(
+            harmos_runtime::operations::Catalog {
+                operations: vec![
+                    harmos_runtime::operations::OperationFactory::protobuf::<Get>().unwrap(),
+                    harmos_runtime::operations::OperationFactory::protobuf::<Cancel>().unwrap(),
+                ],
+                ..Default::default()
+            },
+            Default::default(),
         )
         .await
         .unwrap();
@@ -687,10 +694,11 @@ async fn runtime_stops_listener() {
 #[derive(Clone)]
 struct NativeDownload {}
 
-static NATIVE_DOWNLOAD_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<NativeDownload>("grpc.download", WHO_POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public)
-        .grpc(harmos_runtime::operations::Grpc::new("fixture.host.v1", "Identity", "Download"));
+static NATIVE_DOWNLOAD_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    grpc: Some(harmos_runtime::operations::Grpc::new("fixture.host.v1", "Identity", "Download")),
+    ..harmos_runtime::operations::WireDeclaration::request::<NativeDownload>("grpc.download", WHO_POLICY)
+};
 
 const NATIVE_DOWNLOAD_OPERATION: harmos_runtime::operations::OperationSpec<NativeDownload> =
     harmos_runtime::operations::OperationSpec::<NativeDownload>::new(&NATIVE_DOWNLOAD_DESCRIPTION);
@@ -728,10 +736,11 @@ fn native_download_operation()
 #[derive(Clone)]
 struct NativeUpload {}
 
-static NATIVE_UPLOAD_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<NativeUpload>("grpc.upload", WHO_POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public)
-        .grpc(harmos_runtime::operations::Grpc::new("fixture.host.v1", "Identity", "Upload"));
+static NATIVE_UPLOAD_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    grpc: Some(harmos_runtime::operations::Grpc::new("fixture.host.v1", "Identity", "Upload")),
+    ..harmos_runtime::operations::WireDeclaration::request::<NativeUpload>("grpc.upload", WHO_POLICY)
+};
 
 const NATIVE_UPLOAD_OPERATION: harmos_runtime::operations::OperationSpec<NativeUpload> =
     harmos_runtime::operations::OperationSpec::<NativeUpload>::new(&NATIVE_UPLOAD_DESCRIPTION);
@@ -773,10 +782,11 @@ fn native_upload_operation()
 #[derive(Clone)]
 struct NativeExchange {}
 
-static NATIVE_EXCHANGE_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<NativeExchange>("grpc.exchange", WHO_POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public)
-        .grpc(harmos_runtime::operations::Grpc::new("fixture.host.v1", "Identity", "Exchange"));
+static NATIVE_EXCHANGE_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    grpc: Some(harmos_runtime::operations::Grpc::new("fixture.host.v1", "Identity", "Exchange")),
+    ..harmos_runtime::operations::WireDeclaration::request::<NativeExchange>("grpc.exchange", WHO_POLICY)
+};
 
 const NATIVE_EXCHANGE_OPERATION: harmos_runtime::operations::OperationSpec<NativeExchange> =
     harmos_runtime::operations::OperationSpec::<NativeExchange>::new(&NATIVE_EXCHANGE_DESCRIPTION);
@@ -994,10 +1004,11 @@ async fn observes_cancel_deadline() {
         #[derive(Clone)]
         struct NativeHold {}
 
-        static NATIVE_HOLD_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-            harmos_runtime::operations::WireDeclaration::request::<NativeHold>("grpc.hold", WHO_POLICY)
-                .visibility(harmos_runtime::operations::Visibility::Public)
-                .grpc(harmos_runtime::operations::Grpc::new("fixture.host.v1", "Identity", "Hold"));
+        static NATIVE_HOLD_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+            visibility: harmos_runtime::operations::Visibility::Public,
+            grpc: Some(harmos_runtime::operations::Grpc::new("fixture.host.v1", "Identity", "Hold")),
+            ..harmos_runtime::operations::WireDeclaration::request::<NativeHold>("grpc.hold", WHO_POLICY)
+        };
 
         const NATIVE_HOLD_OPERATION: harmos_runtime::operations::OperationSpec<NativeHold> =
             harmos_runtime::operations::OperationSpec::<NativeHold>::new(&NATIVE_HOLD_DESCRIPTION);
@@ -1285,10 +1296,11 @@ async fn native_stream_progress_outlives_listener_and_operation_totals() {
     #[derive(Clone)]
     struct Progress {}
 
-    static PROGRESS_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-        harmos_runtime::operations::WireDeclaration::request::<Progress>("grpc.progress", WHO_POLICY)
-            .visibility(harmos_runtime::operations::Visibility::Public)
-            .grpc(harmos_runtime::operations::Grpc::new("fixture.host.v1", "Deadlines", "Progress"));
+    static PROGRESS_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+        visibility: harmos_runtime::operations::Visibility::Public,
+        grpc: Some(harmos_runtime::operations::Grpc::new("fixture.host.v1", "Deadlines", "Progress")),
+        ..harmos_runtime::operations::WireDeclaration::request::<Progress>("grpc.progress", WHO_POLICY)
+    };
 
     const PROGRESS_OPERATION: harmos_runtime::operations::OperationSpec<Progress> =
         harmos_runtime::operations::OperationSpec::<Progress>::new(&PROGRESS_DESCRIPTION);
@@ -1365,10 +1377,11 @@ async fn settled_stream_drain_keeps_idle_deadline() {
     #[derive(Clone)]
     struct Buffered {}
 
-    static BUFFERED_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-        harmos_runtime::operations::WireDeclaration::request::<Buffered>("grpc.buffered", WHO_POLICY)
-            .visibility(harmos_runtime::operations::Visibility::Public)
-            .grpc(harmos_runtime::operations::Grpc::new("fixture.host.v1", "Deadlines", "Buffered"));
+    static BUFFERED_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+        visibility: harmos_runtime::operations::Visibility::Public,
+        grpc: Some(harmos_runtime::operations::Grpc::new("fixture.host.v1", "Deadlines", "Buffered")),
+        ..harmos_runtime::operations::WireDeclaration::request::<Buffered>("grpc.buffered", WHO_POLICY)
+    };
 
     const BUFFERED_OPERATION: harmos_runtime::operations::OperationSpec<Buffered> =
         harmos_runtime::operations::OperationSpec::<Buffered>::new(&BUFFERED_DESCRIPTION);
@@ -1394,7 +1407,7 @@ async fn settled_stream_drain_keeps_idle_deadline() {
     let finished = Arc::new(tokio::sync::Notify::new());
     let mut storage_settings = crate::storage::fixture::config();
     storage_settings.transfer.chunk_bytes = Some(1024);
-    let storage = StorageManager::in_memory(ObjectCatalog::new(), storage_settings).unwrap();
+    let storage = StorageManager::in_memory(ObjectCatalog::default(), storage_settings).unwrap();
     let runtime = crate::support::app::start::<App>((), (), |setup| {
         setup.settings().storage(&storage);
         setup

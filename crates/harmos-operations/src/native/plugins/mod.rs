@@ -113,7 +113,7 @@ impl Error {
 
 pub fn catalog() -> crate::execution::operations::Catalog {
     use crate::execution::operations::OperationFactory;
-    crate::execution::__private::Catalog {
+    crate::execution::operations::Catalog {
         name: "harmos.plugins",
         operations: vec![
             OperationFactory::protobuf::<state::Get>()

@@ -287,7 +287,7 @@ fn bindings(pool: &DescriptorPool, contracts: &[Contract], module: &str) -> Resu
             .ok_or_else(|| Error::Unsupported("missing service descriptor".into()))?;
         let method = service
             .methods()
-            .find(|method| method.name() == grpc.method.as_ref())
+            .find(|method| method.name() == grpc.method)
             .ok_or_else(|| Error::Unsupported("missing method descriptor".into()))?;
         if method.is_client_streaming() != (grpc.managed || contract.input().is_some())
             || method.is_server_streaming() != (grpc.managed || contract.output().is_some())

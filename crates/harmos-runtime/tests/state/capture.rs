@@ -34,8 +34,10 @@ struct Observed(String);
 #[derive(harmos_runtime::Described, Clone, Debug, Serialize, Deserialize)]
 struct Add(i64);
 impl Add {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<i64, Self> =
-        harmos_runtime::state::TransactionEntry::new("capture.add").reversible::<Self>();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<i64, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::inverse::<Self>(),
+        ..harmos_runtime::state::TransactionEntry::new("capture.add")
+    };
 }
 
 struct Model;
@@ -90,10 +92,12 @@ impl harmos_runtime::state::CatalogCodec for Changes {
     }
 }
 fn changes_state_catalog() -> harmos_runtime::state::StateCatalog<i64, Changes> {
-    harmos_runtime::state::StateCatalog::new().transaction(Add::ENTRY, Changes::Add, |value| {
-        let Changes::Add(value) = value;
-        Some(value)
-    })
+    harmos_runtime::state::StateCatalog {
+        entries: vec![harmos_runtime::state::StateEntry::of(Add::ENTRY, Changes::Add, |value| {
+            let Changes::Add(value) = value;
+            Some(value)
+        })],
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -118,10 +122,16 @@ impl harmos_runtime::state::CatalogCodec for Facts {
     }
 }
 fn facts_registry() -> harmos_runtime::state::RecordRegistry<Facts> {
-    harmos_runtime::state::RecordRegistry::new().entry(<Observed as harmos_runtime::state::Record>::ENTRY, Facts::Observed, |value| {
-        let Facts::Observed(value) = value;
-        Some(value)
-    })
+    harmos_runtime::state::RecordRegistry {
+        entries: vec![harmos_runtime::state::RegistryEntry::of(
+            <Observed as harmos_runtime::state::Record>::ENTRY,
+            Facts::Observed,
+            |value| {
+                let Facts::Observed(value) = value;
+                Some(value)
+            },
+        )],
+    }
 }
 
 /* === Implementations === */

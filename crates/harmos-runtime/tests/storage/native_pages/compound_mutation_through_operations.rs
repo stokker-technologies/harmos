@@ -77,7 +77,9 @@ impl StoredObject for Counter {
 async fn compound_mutation_through_operations() {
     // Start with the Object Catalog and Register Native Operations.
     let clock = Controlled::new();
-    let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<Counter>());
+    let catalog = ObjectCatalog {
+        entries: vec![ObjectDefinition::of::<Counter>()],
+    };
     let mut settings = crate::storage::config();
     settings.response.batch_bytes = NonZeroUsize::new(1536).unwrap();
     let storage = StorageManager::in_memory(catalog, settings).unwrap();

@@ -47,8 +47,10 @@ pub struct Deposit {
     pub amount: i64,
 }
 impl Deposit {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<Ledger, Self> =
-        harmos_runtime::state::TransactionEntry::new("ledger.deposit").reversible::<Withdraw>();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<Ledger, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::inverse::<Withdraw>(),
+        ..harmos_runtime::state::TransactionEntry::new("ledger.deposit")
+    };
 }
 
 #[derive(harmos_runtime::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -56,8 +58,10 @@ pub struct Withdraw {
     pub amount: i64,
 }
 impl Withdraw {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<Ledger, Self> =
-        harmos_runtime::state::TransactionEntry::new("ledger.withdraw").reversible::<Deposit>();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<Ledger, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::inverse::<Deposit>(),
+        ..harmos_runtime::state::TransactionEntry::new("ledger.withdraw")
+    };
 }
 
 #[derive(harmos_runtime::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -66,8 +70,10 @@ pub struct Pay {
     pub amount: i64,
 }
 impl Pay {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<Ledger, Self> =
-        harmos_runtime::state::TransactionEntry::new("ledger.pay").barrier();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<Ledger, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::Barrier,
+        ..harmos_runtime::state::TransactionEntry::new("ledger.pay")
+    };
 }
 
 #[derive(harmos_runtime::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -75,15 +81,19 @@ pub struct Bonus {
     pub amount: i64,
 }
 impl Bonus {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<Ledger, Self> =
-        harmos_runtime::state::TransactionEntry::new("ledger.bonus").barrier();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<Ledger, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::Barrier,
+        ..harmos_runtime::state::TransactionEntry::new("ledger.bonus")
+    };
 }
 
 #[derive(harmos_runtime::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Explode;
 impl Explode {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<Ledger, Self> =
-        harmos_runtime::state::TransactionEntry::new("ledger.explode").barrier();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<Ledger, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::Barrier,
+        ..harmos_runtime::state::TransactionEntry::new("ledger.explode")
+    };
 }
 
 #[derive(harmos_runtime::Described, Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -193,27 +203,30 @@ impl harmos_runtime::state::CatalogCodec for Change {
     }
 }
 pub fn change_state_catalog() -> harmos_runtime::state::StateCatalog<Ledger, Change> {
-    harmos_runtime::state::StateCatalog::new()
-        .transaction(Deposit::ENTRY, Change::Deposit, |value| match value {
-            Change::Deposit(value) => Some(value),
-            _ => None,
-        })
-        .transaction(Withdraw::ENTRY, Change::Withdraw, |value| match value {
-            Change::Withdraw(value) => Some(value),
-            _ => None,
-        })
-        .transaction(Pay::ENTRY, Change::Pay, |value| match value {
-            Change::Pay(value) => Some(value),
-            _ => None,
-        })
-        .transaction(Bonus::ENTRY, Change::Bonus, |value| match value {
-            Change::Bonus(value) => Some(value),
-            _ => None,
-        })
-        .transaction(Explode::ENTRY, Change::Explode, |value| match value {
-            Change::Explode(value) => Some(value),
-            _ => None,
-        })
+    harmos_runtime::state::StateCatalog {
+        entries: vec![
+            harmos_runtime::state::StateEntry::of(Deposit::ENTRY, Change::Deposit, |value| match value {
+                Change::Deposit(value) => Some(value),
+                _ => None,
+            }),
+            harmos_runtime::state::StateEntry::of(Withdraw::ENTRY, Change::Withdraw, |value| match value {
+                Change::Withdraw(value) => Some(value),
+                _ => None,
+            }),
+            harmos_runtime::state::StateEntry::of(Pay::ENTRY, Change::Pay, |value| match value {
+                Change::Pay(value) => Some(value),
+                _ => None,
+            }),
+            harmos_runtime::state::StateEntry::of(Bonus::ENTRY, Change::Bonus, |value| match value {
+                Change::Bonus(value) => Some(value),
+                _ => None,
+            }),
+            harmos_runtime::state::StateEntry::of(Explode::ENTRY, Change::Explode, |value| match value {
+                Change::Explode(value) => Some(value),
+                _ => None,
+            }),
+        ],
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -238,10 +251,12 @@ impl harmos_runtime::state::CatalogCodec for Fact {
     }
 }
 pub fn fact_registry() -> harmos_runtime::state::RecordRegistry<Fact> {
-    harmos_runtime::state::RecordRegistry::new().entry(<Noted as harmos_runtime::state::Record>::ENTRY, Fact::Noted, |value| {
-        let Fact::Noted(value) = value;
-        Some(value)
-    })
+    harmos_runtime::state::RecordRegistry {
+        entries: vec![harmos_runtime::state::RegistryEntry::of(<Noted as harmos_runtime::state::Record>::ENTRY, Fact::Noted, |value| {
+            let Fact::Noted(value) = value;
+            Some(value)
+        })],
+    }
 }
 
 /* === Implementations === */

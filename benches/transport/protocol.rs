@@ -35,8 +35,10 @@ pub struct EchoDeclaration {
     pub bytes: Vec<u8>,
 }
 
-pub static ECHO_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<EchoDeclaration>(
+pub static ECHO_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    grpc: Some(harmos_runtime::operations::Grpc::new("benchmark.host.v1", "Commands", "Echo")),
+    ..harmos_runtime::operations::WireDeclaration::request::<EchoDeclaration>(
         "benchmark.echo",
         harmos_runtime::OperationPolicy {
             timeout: Duration::from_secs(30),
@@ -45,8 +47,7 @@ pub static ECHO_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclara
             retries: RetryPolicy::Never,
         },
     )
-    .visibility(harmos_runtime::operations::Visibility::Public)
-    .grpc(harmos_runtime::operations::Grpc::new("benchmark.host.v1", "Commands", "Echo"));
+};
 
 pub const ECHO_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<EchoDeclaration> =
     harmos_runtime::operations::OperationSpec::<EchoDeclaration>::new(&ECHO_DECLARATION_DESCRIPTION);
@@ -59,13 +60,11 @@ pub struct Payload {
 /* === Enums === */
 
 pub fn operations_catalog() -> harmos_runtime::operations::Catalog {
-    operations_catalog_batch().named(concat!(module_path!(), "::Operations"))
-}
-
-fn operations_catalog_batch() -> harmos_runtime::__private::Catalog {
-    let mut batch = harmos_runtime::__private::Catalog::new();
-    batch = batch.entry(echo_declaration_operation().expect("representable operation"));
-    batch
+    harmos_runtime::operations::Catalog {
+        name: concat!(module_path!(), "::Operations"),
+        operations: vec![echo_declaration_operation().expect("representable operation")],
+        ..Default::default()
+    }
 }
 
 /* === Implementations === */

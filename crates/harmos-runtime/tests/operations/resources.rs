@@ -53,12 +53,13 @@ static READ_CONTRACT_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDe
         },
     );
 
-static READ_CONTRACT_DECLARATION_CALLEES: [harmos_runtime::operations::WireDeclaration; 1] =
-    [READ_CONTRACT_DECLARATION_DESCRIPTION.copied()];
+static READ_CONTRACT_DECLARATION_CALLEES: [harmos_runtime::operations::WireDeclaration; 1] = [READ_CONTRACT_DECLARATION_DESCRIPTION];
 const READ_CONTRACT_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<ReadContractDeclaration> =
-    harmos_runtime::operations::OperationSpec::<ReadContractDeclaration>::new(&READ_CONTRACT_DECLARATION_DESCRIPTION)
-        .grant(|_: &ReadContractDeclaration| Some(harmos_operations::plugin::Grant::of("resources.read", "device")))
-        .calls(&READ_CONTRACT_DECLARATION_CALLEES);
+    harmos_runtime::operations::OperationSpec::<ReadContractDeclaration> {
+        grant: |_: &ReadContractDeclaration| Some(harmos_operations::plugin::Grant::of("resources.read", "device")),
+        callees: &READ_CONTRACT_DECLARATION_CALLEES,
+        ..harmos_runtime::operations::OperationSpec::<ReadContractDeclaration>::new(&READ_CONTRACT_DECLARATION_DESCRIPTION)
+    };
 
 // The Device A Read Saw And How Many Reads Preceded It.
 #[derive(harmos_runtime::Message, Clone, Debug, Default)]
@@ -68,13 +69,11 @@ struct Reading {
 }
 
 fn operations_catalog() -> harmos_runtime::operations::Catalog {
-    operations_catalog_batch().named(concat!(module_path!(), "::Operations"))
-}
-
-fn operations_catalog_batch() -> harmos_runtime::__private::Catalog {
-    let mut batch = harmos_runtime::__private::Catalog::new();
-    batch = batch.entry(read_contract_declaration_operation().expect("representable operation"));
-    batch
+    harmos_runtime::operations::Catalog {
+        name: concat!(module_path!(), "::Operations"),
+        operations: vec![read_contract_declaration_operation().expect("representable operation")],
+        ..Default::default()
+    }
 }
 
 /* === Implementations === */
@@ -106,8 +105,6 @@ fn read_contract_declaration_operation()
 
 #[tokio::test]
 async fn runtime_selected_ids() {
-    use harmos_runtime::operations::Registration;
-
     #[derive(harmos_runtime::Message, Debug, Default)]
     #[harmos_path(harmos_runtime)]
     #[derive(harmos_runtime::Request)]
@@ -132,14 +129,12 @@ async fn runtime_selected_ids() {
     .await
     .unwrap();
     let id = format!("devices.rig_{}.read", 7);
-    let registration = Registration::new(harmos_runtime::operations::Lane::default())
-        .operation(read_contract_declaration_operation().expect("representable operation"), &id)
-        .unwrap();
-    runtime.register_batch(registration.clone()).await.unwrap();
+    let registration = read_contract_declaration_operation().expect("representable operation").with_id(&id).unwrap();
+    runtime.register_operation(registration.clone(), harmos_runtime::operations::Lane::default()).await.unwrap();
 
     let definition = runtime.operations.definition(&id).unwrap();
     assert_eq!(definition, READ_CONTRACT_DECLARATION_OPERATION.named(&id).unwrap());
-    assert_eq!(definition.policy, READ_CONTRACT_DECLARATION_OPERATION.entry().policy);
+    assert_eq!(definition.policy, READ_CONTRACT_DECLARATION_OPERATION.declaration.policy);
     assert_ne!(definition.fingerprint, READ_CONTRACT_DECLARATION_OPERATION.definition().expect("valid operation").fingerprint);
     assert!(runtime.operations.definitions().contains(&definition));
     assert!(matches!(
@@ -157,17 +152,37 @@ async fn runtime_selected_ids() {
         harmos_operations::execution::grpc::decode(harmos_operations::execution::grpc::DecodeInput::new(&bytes)).unwrap();
     assert_eq!((encoded.device.as_str(), encoded.seen), ("configured", 1));
 
-    assert!(matches!(runtime.register_batch(registration).await, Err(harmos_runtime::Error::AlreadyRegistered { .. })));
-    let collision = Registration::new(harmos_runtime::operations::Lane::default())
-        .operation(read_contract_declaration_operation().expect("representable operation"), READ_CONTRACT_DECLARATION_OPERATION.entry().id)
-        .unwrap();
-    assert!(matches!(runtime.register_batch(collision).await, Err(harmos_runtime::Error::AlreadyRegistered { .. })));
-    let duplicate = Registration::new(harmos_runtime::operations::Lane::default())
-        .operation(read_contract_declaration_operation().expect("representable operation"), "devices.duplicate")
-        .unwrap()
-        .operation(read_contract_declaration_operation().expect("representable operation"), "devices.duplicate")
-        .unwrap();
-    assert!(matches!(runtime.register_batch(duplicate).await, Err(harmos_runtime::Error::AlreadyRegistered { .. })));
+    assert!(matches!(
+        runtime.register_operation(registration, harmos_runtime::operations::Lane::default()).await,
+        Err(harmos_runtime::Error::AlreadyRegistered { .. })
+    ));
+    assert!(matches!(
+        runtime
+            .register_operation(
+                read_contract_declaration_operation()
+                    .expect("representable operation")
+                    .with_id(READ_CONTRACT_DECLARATION_OPERATION.declaration.id)
+                    .unwrap(),
+                harmos_runtime::operations::Lane::default()
+            )
+            .await,
+        Err(harmos_runtime::Error::AlreadyRegistered { .. })
+    ));
+    assert!(matches!(
+        runtime
+            .register_catalog(
+                harmos_runtime::operations::Catalog {
+                    operations: vec![
+                        read_contract_declaration_operation().expect("representable operation").with_id("devices.duplicate").unwrap(),
+                        read_contract_declaration_operation().expect("representable operation").with_id("devices.duplicate").unwrap(),
+                    ],
+                    ..Default::default()
+                },
+                harmos_runtime::operations::Lane::default()
+            )
+            .await,
+        Err(harmos_runtime::Error::AlreadyRegistered { .. })
+    ));
     assert!(runtime.operations.definition("devices.duplicate").is_err());
     assert_eq!(resources.reads.load(Ordering::SeqCst), 2);
     crate::support::app::stop(&runtime).await.unwrap();
@@ -196,7 +211,7 @@ async fn nested_resources_shared() {
 
 #[tokio::test]
 async fn private_grpc_refused() {
-    use harmos_runtime::operations::{Grpc, NoStream, Registration};
+    use harmos_runtime::operations::{Grpc, NoStream};
 
     #[derive(harmos_runtime::Message, Debug, Default, Clone)]
     struct Private;
@@ -207,12 +222,13 @@ async fn private_grpc_refused() {
         type Input = NoStream;
         type Output = NoStream;
     }
-    static PRIVATE_DESCRIPTION: harmos_operations::operations::WireDeclaration =
-        harmos_operations::operations::WireDeclaration::request::<Private>(
+    static PRIVATE_DESCRIPTION: harmos_operations::operations::WireDeclaration = harmos_operations::operations::WireDeclaration {
+        grpc: Some(Grpc::new("resources.host.v1", "Private", "Call")),
+        ..harmos_operations::operations::WireDeclaration::request::<Private>(
             "resources.private_grpc",
-            READ_CONTRACT_DECLARATION_OPERATION.entry().policy,
+            READ_CONTRACT_DECLARATION_OPERATION.declaration.policy,
         )
-        .grpc(Grpc::new("resources.host.v1", "Private", "Call"));
+    };
 
     const PRIVATE_OPERATION: harmos_operations::operations::OperationSpec<Private> =
         harmos_operations::operations::OperationSpec::<Private>::new(&PRIVATE_DESCRIPTION);
@@ -230,17 +246,20 @@ async fn private_grpc_refused() {
         })
     }
 
-    assert!(matches!(PRIVATE_OPERATION.wire().contract(), Err(harmos_runtime::operations::ContractError::RestrictedGrpc { .. })));
+    assert!(matches!(PRIVATE_OPERATION.declaration.contract(), Err(harmos_runtime::operations::ContractError::RestrictedGrpc { .. })));
     let runtime = Runtime::<App>::start((), ()).await.unwrap();
-    let registration = Registration::new(harmos_runtime::operations::Lane::default())
-        .operation(private_operation().expect("representable operation"), PRIVATE_OPERATION.entry().id)
-        .unwrap();
-    let error = runtime.register_batch(registration).await.unwrap_err();
+    let error = runtime
+        .register_operation(
+            private_operation().expect("representable operation").with_id(PRIVATE_OPERATION.declaration.id).unwrap(),
+            harmos_runtime::operations::Lane::default(),
+        )
+        .await
+        .unwrap_err();
     let harmos_runtime::Error::OperationFailed { source, .. } = error else { panic!("unexpected error: {error:?}") };
     assert!(matches!(
         source.downcast_ref::<harmos_runtime::operations::ContractError>(),
         Some(harmos_runtime::operations::ContractError::RestrictedGrpc { .. })
     ));
-    assert!(runtime.operations.definition(PRIVATE_OPERATION.entry().id).is_err());
+    assert!(runtime.operations.definition(PRIVATE_OPERATION.declaration.id).is_err());
     crate::support::app::stop(&runtime).await.unwrap();
 }

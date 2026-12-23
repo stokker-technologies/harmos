@@ -143,11 +143,11 @@ async fn unregister_reserves_owner() {
     assert!(
         runtime
             .operations
-            .unregister(&harmos_runtime::QualifiedId::qualify("host", COMPUTE_OPERATION.entry().id).unwrap())
+            .unregister(&harmos_runtime::QualifiedId::qualify("host", COMPUTE_OPERATION.declaration.id).unwrap())
             .now_or_never()
             .is_none()
     );
-    assert!(runtime.operations.definition(COMPUTE_OPERATION.entry().id).is_err());
+    assert!(runtime.operations.definition(COMPUTE_OPERATION.declaration.id).is_err());
     assert!(matches!(
         runtime
             .operations
@@ -165,7 +165,7 @@ async fn unregister_reserves_owner() {
             .await,
         Err(Error::AlreadyRegistered { .. })
     ));
-    runtime.operations.unregister(&harmos_runtime::QualifiedId::qualify("host", COMPUTE_OPERATION.entry().id).unwrap()).await.unwrap();
+    runtime.operations.unregister(&harmos_runtime::QualifiedId::qualify("host", COMPUTE_OPERATION.declaration.id).unwrap()).await.unwrap();
     runtime
         .operations
         .register_operation(compute_operation().expect("representable operation"), harmos_runtime::operations::Lane::default())
@@ -186,7 +186,7 @@ async fn operations_use_structured() {
         .unwrap();
     runtime.operations.register_operation(parent_operation().expect("representable operation"), crate::support::SERIAL).await.unwrap();
     assert_eq!(runtime.operation(Parent(request())).await.unwrap().value, 7);
-    runtime.operations.unregister(&harmos_runtime::QualifiedId::qualify("host", COMPUTE_OPERATION.entry().id).unwrap()).await.unwrap();
+    runtime.operations.unregister(&harmos_runtime::QualifiedId::qualify("host", COMPUTE_OPERATION.declaration.id).unwrap()).await.unwrap();
     runtime.operations.register_operation(compute_operation().expect("representable operation"), crate::support::SERIAL).await.unwrap();
     assert!(
         matches!(runtime.operation(Parent(request())).await, Err(Error::OperationFailed { source, .. }) if matches!(source.downcast_ref::<Failed>(), Some(Failed::Invocation(harmos_runtime::operations::InvocationError::Failed { source, .. })) if matches!(source.downcast_ref::<Error>(), Some(Error::OperationLaneCycle { .. }))))
@@ -245,7 +245,7 @@ async fn handler_panic_settles() {
         .await
         .unwrap();
     assert!(matches!(runtime.operation(Request { value: usize::MAX, ..request() }).await, Err(Error::OperationPanicked { .. })));
-    runtime.operations.unregister(&harmos_runtime::QualifiedId::qualify("host", COMPUTE_OPERATION.entry().id).unwrap()).await.unwrap();
+    runtime.operations.unregister(&harmos_runtime::QualifiedId::qualify("host", COMPUTE_OPERATION.declaration.id).unwrap()).await.unwrap();
     crate::support::app::stop(&runtime).await.unwrap();
 }
 
@@ -257,20 +257,20 @@ async fn operation_catalog_binding() {
     })
     .await;
     let definitions = operations_catalog().definitions().unwrap();
-    assert_eq!(definitions[0].id.as_str(), COMPUTE_OPERATION.entry().id);
-    assert_eq!(definitions[1].id.as_str(), SLOW_OPERATION.entry().id);
+    assert_eq!(definitions[0].id.as_str(), COMPUTE_OPERATION.declaration.id);
+    assert_eq!(definitions[1].id.as_str(), SLOW_OPERATION.declaration.id);
     crate::support::app::register(&runtime, operations_catalog(), harmos_runtime::operations::Lane::default()).await.unwrap();
     assert_eq!(owner.prepared.load(Ordering::SeqCst), 0);
     assert_eq!(owner.runs.load(Ordering::SeqCst), 0);
     assert_eq!(runtime.operation(request()).await.unwrap().value, 7);
 
-    runtime.operations.unregister(&harmos_runtime::QualifiedId::qualify("host", COMPUTE_OPERATION.entry().id).unwrap()).await.unwrap();
+    runtime.operations.unregister(&harmos_runtime::QualifiedId::qualify("host", COMPUTE_OPERATION.declaration.id).unwrap()).await.unwrap();
     assert!(matches!(
         crate::support::app::register(&runtime, operations_catalog(), harmos_runtime::operations::Lane::default()).await,
         Err(Error::AlreadyRegistered { .. })
     ));
-    assert!(runtime.operations.definition(COMPUTE_OPERATION.entry().id).is_err());
-    assert!(runtime.operations.definition(SLOW_OPERATION.entry().id).is_ok());
+    assert!(runtime.operations.definition(COMPUTE_OPERATION.declaration.id).is_err());
+    assert!(runtime.operations.definition(SLOW_OPERATION.declaration.id).is_ok());
     assert_eq!(owner.prepared.load(Ordering::SeqCst), 1);
     crate::support::app::stop(&runtime).await.unwrap();
 }
@@ -337,19 +337,19 @@ async fn providers_route_explicitly() {
     assert_eq!(owner.prepared.load(Ordering::SeqCst), 0);
     assert!(matches!(runtime.operation(request()).start().await, Err(Error::InvalidInput { field: "operation provider", .. })));
     assert!(matches!(
-        runtime.operations.unregister(&harmos_runtime::QualifiedId::qualify("host", COMPUTE_OPERATION.entry().id).unwrap()).await,
+        runtime.operations.unregister(&harmos_runtime::QualifiedId::qualify("host", COMPUTE_OPERATION.declaration.id).unwrap()).await,
         Err(Error::NotRegistered { .. })
     ));
     assert_eq!(
-        runtime.operations.definition_from("first", COMPUTE_OPERATION.entry().id).unwrap().id.as_str(),
-        COMPUTE_OPERATION.entry().id
+        runtime.operations.definition_from("first", COMPUTE_OPERATION.declaration.id).unwrap().id.as_str(),
+        COMPUTE_OPERATION.declaration.id
     );
     let first_result = runtime.operations.submit_from::<Compute>("first", request()).unwrap().await.unwrap();
     let second_result = runtime.operations.submit_from::<Compute>("second", request()).unwrap().await.unwrap();
     assert_eq!(first_result.value, 17);
     assert_eq!(second_result.value, 17);
     assert!(!first_result.ptr_eq(&second_result));
-    runtime.operations.unregister(&harmos_runtime::QualifiedId::qualify("first", COMPUTE_OPERATION.entry().id).unwrap()).await.unwrap();
+    runtime.operations.unregister(&harmos_runtime::QualifiedId::qualify("first", COMPUTE_OPERATION.declaration.id).unwrap()).await.unwrap();
     assert!(matches!(runtime.operations.submit_from::<Compute>("first", request()), Err(Error::NotRegistered { .. })));
     let surviving = runtime.operation(request()).await.unwrap();
     assert_eq!(surviving.value, 17);

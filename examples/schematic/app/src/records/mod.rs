@@ -56,14 +56,16 @@ impl harmos_runtime::state::CatalogCodec for Records {
     }
 }
 pub fn records_registry() -> harmos_runtime::state::RecordRegistry<Records> {
-    harmos_runtime::state::RecordRegistry::new().entry(
-        <ExportCompleted as harmos_runtime::state::Record>::ENTRY,
-        Records::ExportCompleted,
-        |value| {
-            let Records::ExportCompleted(value) = value;
-            Some(value)
-        },
-    )
+    harmos_runtime::state::RecordRegistry {
+        entries: vec![harmos_runtime::state::RegistryEntry::of(
+            <ExportCompleted as harmos_runtime::state::Record>::ENTRY,
+            Records::ExportCompleted,
+            |value| {
+                let Records::ExportCompleted(value) = value;
+                Some(value)
+            },
+        )],
+    }
 }
 
 /* === Traits === */

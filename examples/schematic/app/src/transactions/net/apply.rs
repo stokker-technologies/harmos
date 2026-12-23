@@ -37,8 +37,10 @@ pub struct ApplyRoute {
     pub points: Vec<Point>,
 }
 impl ApplyRoute {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<Schematic, Self> =
-        harmos_runtime::state::TransactionEntry::new("net.route").reversible::<Self>();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<Schematic, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::inverse::<Self>(),
+        ..harmos_runtime::state::TransactionEntry::new("net.route")
+    };
 }
 
 /* === Enums === */

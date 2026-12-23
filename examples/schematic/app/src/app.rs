@@ -73,7 +73,7 @@ impl Lifecycle for SchematicEditor {
         {
             std::fs::create_dir_all(config.settings.recordings())?;
             let root = std::fs::canonicalize(config.settings.recordings())?;
-            crate::services::queries::attach(setup, harmos_runtime::storage::ObjectCatalog::new(), config.settings.storage())
+            crate::services::queries::attach(setup, harmos_runtime::storage::ObjectCatalog::default(), config.settings.storage())
                 .map_err(io::Error::other)?;
             let settings = config.settings.plugins(root.join("plugins"));
             let manager = Manager::new(settings).map_err(io::Error::other)?;

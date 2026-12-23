@@ -28,7 +28,7 @@ async fn schema_exchange_records_original_outcomes_and_revisions_across_restart(
     let settings = backend::storage_settings();
     let (clock, driver) = execution::Execution::virtual_at(std::time::SystemTime::UNIX_EPOCH);
     let story = async {
-        let primary = Arc::new(memory::Backend::with_execution(ObjectCatalog::new(), history.clone(), clock.clone()));
+        let primary = Arc::new(memory::Backend::with_execution(ObjectCatalog::default(), history.clone(), clock.clone()));
         let graph = schema::graph::Schema::from_declaration(
             <Value as schema::Described>::DEFINITION,
             &harmos_domain::config::SchemaSettings::default(),

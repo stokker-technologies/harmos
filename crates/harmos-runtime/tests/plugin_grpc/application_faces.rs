@@ -103,11 +103,16 @@ async fn harmos_host_operations_are_unreachable_on_the_wire() {
     host.runtime.operations.register_catalog(harmos_operations::host_catalog(), Default::default()).await.unwrap();
     host.runtime.operations.register_catalog(harmos_operations::lifecycle_catalog(), Default::default()).await.unwrap();
     host.runtime
-        .register_batch(
-            harmos_runtime::operations::Registration::new(Default::default())
-                .entry(OperationFactory::protobuf::<DiscoveryList>().unwrap())
-                .entry(OperationFactory::protobuf::<DiscoveryGet>().unwrap())
-                .entry(OperationFactory::native::<NativeCaller>().unwrap()),
+        .register_catalog(
+            harmos_runtime::operations::Catalog {
+                operations: vec![
+                    OperationFactory::protobuf::<DiscoveryList>().unwrap(),
+                    OperationFactory::protobuf::<DiscoveryGet>().unwrap(),
+                    OperationFactory::native::<NativeCaller>().unwrap(),
+                ],
+                ..Default::default()
+            },
+            Default::default(),
         )
         .await
         .unwrap();
@@ -285,10 +290,12 @@ async fn untyped_children_use_the_served_contract_and_typed_invocation() {
     let (clock, controller) = Clock::virtual_at(SystemTime::UNIX_EPOCH);
     let host = HostFixture::configured(Some(clock), NonZeroUsize::new(1024 * 1024).unwrap(), None).await;
     host.runtime
-        .register_batch(
-            harmos_runtime::operations::Registration::new(Default::default())
-                .entry(OperationFactory::protobuf::<JsonEcho>().unwrap())
-                .entry(OperationFactory::protobuf::<JsonScalar>().unwrap()),
+        .register_catalog(
+            harmos_runtime::operations::Catalog {
+                operations: vec![OperationFactory::protobuf::<JsonEcho>().unwrap(), OperationFactory::protobuf::<JsonScalar>().unwrap()],
+                ..Default::default()
+            },
+            Default::default(),
         )
         .await
         .unwrap();

@@ -43,13 +43,11 @@ pub use publish::Publish;
 /* === Public Functions === */
 
 pub fn streams_catalog() -> crate::execution::operations::Catalog {
-    streams_catalog_batch().named("harmos.streams")
-}
-
-pub fn streams_catalog_batch() -> crate::execution::__private::Catalog {
-    let mut batch = crate::execution::__private::Catalog::new();
-    batch.operations.push(crate::execution::operations::OperationFactory::native::<Publish>().expect("Append declaration"));
-    batch
+    crate::execution::operations::Catalog {
+        name: "harmos.streams",
+        operations: vec![crate::execution::operations::OperationFactory::native::<Publish>().expect("Append declaration")],
+        services: vec![],
+    }
 }
 
 // Append Through the Native Declaration With the Caller's Authority.

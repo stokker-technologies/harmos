@@ -41,17 +41,10 @@ type BindCatalog = dyn Fn(&Manager) -> Result<()> + Send + Sync;
 /* === Structs === */
 
 #[derive(Clone)]
-pub struct Registration {
-    pub(crate) batch: harmos_operations::execution::__private::Catalog,
-    pub(crate) lane: Option<Lane>,
-    pub(crate) defaults: std::collections::BTreeMap<&'static str, Lane>,
-}
-
-#[derive(Clone)]
 pub(crate) struct CatalogBinding {
     bind: Arc<BindCatalog>,
     pub(crate) factories: Vec<harmos_operations::execution::operations::OperationFactory>,
-    lanes: Vec<&'static str>,
+    lane: &'static str,
 }
 
 #[cfg(feature = "plugin-guest")]
@@ -77,80 +70,15 @@ pub struct PluginRegistration {
 
 /* === Traits === */
 
-pub(crate) trait RegistrationExt {
-    fn lane(self, lane: Lane) -> Registration;
-}
-
 /* === Implementations === */
 
-impl Registration {
-    pub fn entry(mut self, operation: harmos_operations::execution::operations::OperationFactory) -> Self {
-        self.batch.operations.push(operation);
-        self
-    }
-    pub fn catalog(catalog: crate::operations::Catalog, lane: Lane) -> Result<Self> {
-        let name = catalog.name;
-        catalog.build().map(|batch| batch.lane(lane)).map_err(|source| crate::Error::OperationFailed {
-            operation: name.into(),
-            source: Arc::new(source),
-        })
-    }
-
-    pub fn new(lane: Lane) -> Self {
-        harmos_operations::execution::__private::Catalog::new().lane(lane)
-    }
-
-    #[cfg(feature = "grpc")]
-    pub fn protobuf<O: harmos_operations::execution::operations::ProtobufOperation>(mut self) -> Result<Self> {
-        let factory = harmos_operations::execution::operations::OperationFactory::protobuf::<O>().map_err(|source| {
-            crate::Error::OperationFailed {
-                operation: O::ID.into(),
-                source: Arc::new(source),
-            }
-        })?;
-        self.batch.operations.push(factory);
-        Ok(self)
-    }
-
-    pub fn operation(mut self, operation: harmos_operations::execution::operations::OperationFactory, id: impl AsRef<str>) -> Result<Self> {
-        let operation = operation.with_id(id.as_ref()).map_err(|source| crate::Error::OperationFailed {
-            operation: id.as_ref().to_owned(),
-            source: Arc::new(source),
-        })?;
-        self.batch.operations.push(operation);
-        Ok(self)
-    }
-}
-
-impl RegistrationExt for harmos_operations::execution::__private::Catalog {
-    fn lane(self, lane: Lane) -> Registration {
-        Registration {
-            batch: self,
-            lane: Some(lane),
-            defaults: std::collections::BTreeMap::new(),
-        }
-    }
-}
-
 impl CatalogBinding {
-    pub(crate) fn new(registration: Registration) -> Self {
-        let factories = registration.batch.operations.clone();
-        let lanes = factories
-            .iter()
-            .map(|factory| {
-                registration
-                    .defaults
-                    .get(factory.definition.id.as_str())
-                    .copied()
-                    .or(registration.lane)
-                    .unwrap_or_else(Lane::default)
-                    .name()
-            })
-            .collect();
+    pub(crate) fn new(catalog: crate::operations::Catalog, lane: Lane) -> Self {
+        let factories = catalog.operations.clone();
         Self {
-            bind: Arc::new(move |operations| operations.register_native(registration.clone())),
+            bind: Arc::new(move |operations| operations.register_native(catalog.clone(), lane)),
             factories,
-            lanes,
+            lane: lane.name(),
         }
     }
 
@@ -162,10 +90,8 @@ impl CatalogBinding {
         for factory in &self.factories {
             errors.extend(factory.missing_resources(resources, &provided));
         }
-        for lane in &self.lanes {
-            if !lanes.contains(lane) {
-                errors.push(harmos_operations::execution::StartupError::UnknownLane { lane });
-            }
+        if !self.factories.is_empty() && !lanes.contains(self.lane) {
+            errors.push(harmos_operations::execution::StartupError::UnknownLane { lane: self.lane });
         }
         errors
     }
@@ -220,11 +146,7 @@ impl Manager {
 #[cfg(feature = "plugin-guest")]
 impl Bindings<'_> {
     pub fn catalog(&mut self, catalog: crate::operations::Catalog, lane: Lane) -> Result<()> {
-        self.register(Registration::catalog(catalog, lane)?)
-    }
-
-    pub fn register(&mut self, registration: Registration) -> Result<()> {
-        let entries = self.operations.native_entries(registration, self.owner, self.scope)?;
+        let entries = self.operations.native_entries(catalog, lane, self.owner, self.scope)?;
         self.entries.extend(entries);
         Ok(())
     }

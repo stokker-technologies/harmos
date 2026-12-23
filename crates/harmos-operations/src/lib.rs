@@ -33,8 +33,8 @@ pub mod streams;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "grpc", feature = "streaming"))]
 pub use native::{
-    Error, Result, access, builtins_catalog, builtins_catalog_batch, clock, facilities, host_catalog, lifecycle, lifecycle_catalog,
-    plugins, status, storage_catalog, streams_catalog,
+    Error, Result, access, builtins_catalog, clock, facilities, host_catalog, lifecycle, lifecycle_catalog, plugins, status,
+    storage_catalog, streams_catalog,
 };
 
 pub use config::{ConfigError, decode_config, encode_config, validate_config};
@@ -96,9 +96,6 @@ pub mod __private {
     pub use crate::{Registrar as PluginRegistrar, RegistrationError as PluginRegistrationError};
     pub use harmos_domain::__private::*;
     pub use harmos_domain::config::SchemaSettings;
-
-    #[cfg(feature = "lifecycle")]
-    pub use crate::execution::__private::Catalog;
 
     /* === Imports === */
 

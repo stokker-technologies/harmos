@@ -91,38 +91,25 @@ pub trait Status: Send + Sync {
 
 /* === Public Functions === */
 
-pub fn catalog() -> Result<crate::execution::__private::Catalog, ServingError> {
+pub fn catalog() -> Result<crate::execution::operations::Catalog, ServingError> {
     use crate::execution::operations::OperationFactory;
-    let catalog = crate::execution::__private::Catalog::new();
-    let catalog = catalog.entry(
-        OperationFactory::protobuf::<Get>()
-            .and_then(crate::execution::operations::OperationFactory::with_native::<crate::host::declarations::status::Get>)?,
-    );
-    let catalog = catalog.entry(
-        OperationFactory::protobuf::<Watch>()
-            .and_then(crate::execution::operations::OperationFactory::with_native::<crate::host::declarations::status::Watch>)?,
-    );
-    let catalog = catalog.entry(
-        OperationFactory::protobuf::<LogsList>()
-            .and_then(crate::execution::operations::OperationFactory::with_native::<crate::host::declarations::status::LogsList>)?,
-    );
-    let catalog = catalog.entry(
-        OperationFactory::protobuf::<LogsWatch>()
-            .and_then(crate::execution::operations::OperationFactory::with_native::<crate::host::declarations::status::LogsWatch>)?,
-    );
-    let catalog = catalog.entry(
-        OperationFactory::protobuf::<TraceEventsList>()
-            .and_then(crate::execution::operations::OperationFactory::with_native::<crate::host::declarations::status::TraceEventsList>)?,
-    );
-    let catalog = catalog
-        .entry(OperationFactory::protobuf::<TraceEventsWatch>().and_then(
-            crate::execution::operations::OperationFactory::with_native::<crate::host::declarations::status::TraceEventsWatch>,
-        )?);
-    let catalog = catalog.entry(
-        OperationFactory::protobuf::<DiagnosticsGet>()
-            .and_then(crate::execution::operations::OperationFactory::with_native::<crate::host::declarations::status::DiagnosticsGet>)?,
-    );
-    Ok(catalog)
+    Ok(crate::execution::operations::Catalog {
+        operations: vec![
+            OperationFactory::protobuf::<Get>().and_then(OperationFactory::with_native::<crate::host::declarations::status::Get>)?,
+            OperationFactory::protobuf::<Watch>().and_then(OperationFactory::with_native::<crate::host::declarations::status::Watch>)?,
+            OperationFactory::protobuf::<LogsList>()
+                .and_then(OperationFactory::with_native::<crate::host::declarations::status::LogsList>)?,
+            OperationFactory::protobuf::<LogsWatch>()
+                .and_then(OperationFactory::with_native::<crate::host::declarations::status::LogsWatch>)?,
+            OperationFactory::protobuf::<TraceEventsList>()
+                .and_then(OperationFactory::with_native::<crate::host::declarations::status::TraceEventsList>)?,
+            OperationFactory::protobuf::<TraceEventsWatch>()
+                .and_then(OperationFactory::with_native::<crate::host::declarations::status::TraceEventsWatch>)?,
+            OperationFactory::protobuf::<DiagnosticsGet>()
+                .and_then(OperationFactory::with_native::<crate::host::declarations::status::DiagnosticsGet>)?,
+        ],
+        ..Default::default()
+    })
 }
 
 /* === Private Functions === */

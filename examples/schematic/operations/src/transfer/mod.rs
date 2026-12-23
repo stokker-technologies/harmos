@@ -57,27 +57,35 @@ use harmos_operations::execution::operations::{Catalog, OperationFactory};
 /* === Public Functions === */
 
 pub fn transfers_catalog() -> Catalog {
-    Catalog::new()
-        .named("schematic.transfers")
-        .entry(OperationFactory::protobuf::<Upload>().expect("Upload declaration"))
-        .entry(OperationFactory::protobuf::<Download>().expect("Download declaration"))
-        .entry(OperationFactory::protobuf::<Put>().expect("Put declaration"))
-        .entry(OperationFactory::protobuf::<Take>().expect("Take declaration"))
-        .entry(OperationFactory::protobuf::<FilesHash>().expect("FilesHash declaration"))
-        .entry(OperationFactory::protobuf::<Hash>().expect("Hash declaration"))
+    Catalog {
+        name: "schematic.transfers",
+        operations: vec![
+            OperationFactory::protobuf::<Upload>().expect("Upload declaration"),
+            OperationFactory::protobuf::<Download>().expect("Download declaration"),
+            OperationFactory::protobuf::<Put>().expect("Put declaration"),
+            OperationFactory::protobuf::<Take>().expect("Take declaration"),
+            OperationFactory::protobuf::<FilesHash>().expect("FilesHash declaration"),
+            OperationFactory::protobuf::<Hash>().expect("Hash declaration"),
+        ],
+        ..Default::default()
+    }
 }
 
 pub fn files_catalog() -> Catalog {
-    Catalog::new()
-        .named("schematic.files")
-        .entry(OperationFactory::protobuf::<FilesHash>().expect("FilesHash declaration"))
-        .entry(OperationFactory::protobuf::<FilesRead>().expect("FilesRead declaration"))
-        .entry(OperationFactory::protobuf::<UploadsCreate>().expect("UploadsCreate declaration"))
-        .entry(OperationFactory::protobuf::<UploadsGet>().expect("UploadsGet declaration"))
-        .entry(OperationFactory::protobuf::<UploadsResume>().expect("UploadsResume declaration"))
-        .entry(OperationFactory::protobuf::<UploadsAppend>().expect("UploadsAppend declaration"))
-        .entry(OperationFactory::protobuf::<UploadsPublish>().expect("UploadsPublish declaration"))
-        .entry(OperationFactory::protobuf::<UploadsDelete>().expect("UploadsDelete declaration"))
+    Catalog {
+        name: "schematic.files",
+        operations: vec![
+            OperationFactory::protobuf::<FilesHash>().expect("FilesHash declaration"),
+            OperationFactory::protobuf::<FilesRead>().expect("FilesRead declaration"),
+            OperationFactory::protobuf::<UploadsCreate>().expect("UploadsCreate declaration"),
+            OperationFactory::protobuf::<UploadsGet>().expect("UploadsGet declaration"),
+            OperationFactory::protobuf::<UploadsResume>().expect("UploadsResume declaration"),
+            OperationFactory::protobuf::<UploadsAppend>().expect("UploadsAppend declaration"),
+            OperationFactory::protobuf::<UploadsPublish>().expect("UploadsPublish declaration"),
+            OperationFactory::protobuf::<UploadsDelete>().expect("UploadsDelete declaration"),
+        ],
+        ..Default::default()
+    }
 }
 
 /* === Private Functions === */

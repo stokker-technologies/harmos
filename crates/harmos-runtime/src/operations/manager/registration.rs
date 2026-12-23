@@ -52,10 +52,11 @@ impl Manager {
     }
 
     pub(in crate::operations) fn register_with_services(
-        &self, registration: crate::operations::Registration, staged: crate::operations::resident::Staged,
+        &self, catalog: crate::operations::Catalog, lane: crate::operations::Lane, staged: crate::operations::resident::Staged,
     ) -> Result<()> {
         self.register_scoped_services(
-            registration,
+            catalog,
+            lane,
             staged,
             "host",
             #[cfg(feature = "plugin-guest")]
@@ -64,11 +65,12 @@ impl Manager {
     }
 
     pub(in crate::operations) fn register_scoped_services(
-        &self, registration: crate::operations::Registration, staged: crate::operations::resident::Staged, owner: &str,
-        #[cfg(feature = "plugin-guest")] scope: Option<&PluginScope>,
+        &self, catalog: crate::operations::Catalog, lane: crate::operations::Lane, staged: crate::operations::resident::Staged,
+        owner: &str, #[cfg(feature = "plugin-guest")] scope: Option<&PluginScope>,
     ) -> Result<()> {
         let mut entries = self.native_entries(
-            registration,
+            catalog,
+            lane,
             owner,
             #[cfg(feature = "plugin-guest")]
             scope,
@@ -90,9 +92,10 @@ impl Manager {
         Ok(())
     }
 
-    pub(crate) fn register_native(&self, registration: crate::operations::Registration) -> Result<()> {
+    pub(crate) fn register_native(&self, catalog: crate::operations::Catalog, lane: crate::operations::Lane) -> Result<()> {
         let entries = self.native_entries(
-            registration,
+            catalog,
+            lane,
             "host",
             #[cfg(feature = "plugin-guest")]
             None,
@@ -101,17 +104,17 @@ impl Manager {
     }
 
     pub(in crate::operations) fn native_entries(
-        &self, registration: crate::operations::Registration, owner: &str, #[cfg(feature = "plugin-guest")] scope: Option<&PluginScope>,
+        &self, catalog: crate::operations::Catalog, lane: crate::operations::Lane, owner: &str,
+        #[cfg(feature = "plugin-guest")] scope: Option<&PluginScope>,
     ) -> Result<Vec<Arc<Entry>>> {
-        let crate::operations::Registration { batch, lane, defaults } = registration;
-        if !batch.services.is_empty() {
+        if !catalog.services.is_empty() {
             return Err(Error::InvalidInput {
                 field: "operation registration",
                 reason: "services belong to the service manager",
             });
         }
-        let mut entries = Vec::with_capacity(batch.operations.len());
-        for factory in batch.operations {
+        let mut entries = Vec::with_capacity(catalog.operations.len());
+        for factory in catalog.operations {
             let provided = Self::provided_resources();
             factory.verify_resources(self.resources(), &provided).map_err(|source| Error::OperationFailed {
                 operation: factory.definition.id.to_string(),
@@ -138,7 +141,6 @@ impl Manager {
                     });
                 }
             };
-            let selected = defaults.get(factory.definition.id.as_str()).copied().or(lane).unwrap_or_else(Lane::default);
             let definition = factory.definition.clone();
             let wire: Option<crate::operations::wire::Dispatch> =
                 if contract.as_ref().is_some_and(|contract| contract.input().is_none() && contract.output().is_none()) {
@@ -148,9 +150,9 @@ impl Manager {
                 };
             let mut entry = self.binding_erased(
                 owner,
-                self.instances.lane(selected.name()).ok_or_else(|| Error::NotRegistered {
+                self.instances.lane(lane.name()).ok_or_else(|| Error::NotRegistered {
                     domain: "operation lane",
-                    name: selected.name().to_owned(),
+                    name: lane.name().to_owned(),
                 })?,
                 Arc::new(factory),
                 definition,

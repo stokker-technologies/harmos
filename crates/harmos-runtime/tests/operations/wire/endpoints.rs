@@ -121,9 +121,13 @@ struct Gate(Notify);
 #[derive(Clone)]
 struct SlowDeclaration {}
 
-static SLOW_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<SlowDeclaration>("endpoints.slow", FORWARD_DECLARATION_OPERATION.entry().policy)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+static SLOW_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    ..harmos_runtime::operations::WireDeclaration::request::<SlowDeclaration>(
+        "endpoints.slow",
+        FORWARD_DECLARATION_OPERATION.declaration.policy,
+    )
+};
 
 const SLOW_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<SlowDeclaration> =
     harmos_runtime::operations::OperationSpec::<SlowDeclaration>::new(&SLOW_DECLARATION_DESCRIPTION);
@@ -140,12 +144,15 @@ struct ParentDeclaration {
 static PARENT_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
     harmos_runtime::operations::WireDeclaration::request::<ParentDeclaration>(
         "endpoints.parent",
-        FORWARD_DECLARATION_OPERATION.entry().policy,
+        FORWARD_DECLARATION_OPERATION.declaration.policy,
     );
 
-static PARENT_DECLARATION_CALLEES: [harmos_runtime::operations::WireDeclaration; 1] = [FORWARD_DECLARATION_DESCRIPTION.copied()];
+static PARENT_DECLARATION_CALLEES: [harmos_runtime::operations::WireDeclaration; 1] = [FORWARD_DECLARATION_DESCRIPTION];
 const PARENT_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<ParentDeclaration> =
-    harmos_runtime::operations::OperationSpec::<ParentDeclaration>::new(&PARENT_DECLARATION_DESCRIPTION).calls(&PARENT_DECLARATION_CALLEES);
+    harmos_runtime::operations::OperationSpec::<ParentDeclaration> {
+        callees: &PARENT_DECLARATION_CALLEES,
+        ..harmos_runtime::operations::OperationSpec::<ParentDeclaration>::new(&PARENT_DECLARATION_DESCRIPTION)
+    };
 
 /* === Implementations === */
 
@@ -766,7 +773,7 @@ async fn stream_final_response_wait_is_idle_bounded() {
     struct Final;
 
     static FINAL_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-        harmos_runtime::operations::WireDeclaration::request::<Final>("deadlines.final", FORWARD_DECLARATION_OPERATION.entry().policy);
+        harmos_runtime::operations::WireDeclaration::request::<Final>("deadlines.final", FORWARD_DECLARATION_OPERATION.declaration.policy);
 
     const FINAL_OPERATION: harmos_runtime::operations::OperationSpec<Final> =
         harmos_runtime::operations::OperationSpec::<Final>::new(&FINAL_DESCRIPTION);
@@ -847,6 +854,6 @@ async fn grpc_stall_names_operation() {
     .await;
     let status = tonic::Status::from_header_map(response.headers()).expect("deadline status");
     assert_eq!(status.code(), tonic::Code::DeadlineExceeded);
-    assert!(status.message().contains(SLOW_DECLARATION_OPERATION.entry().id), "{status}");
+    assert!(status.message().contains(SLOW_DECLARATION_OPERATION.declaration.id), "{status}");
     crate::support::app::stop(&runtime).await.unwrap();
 }

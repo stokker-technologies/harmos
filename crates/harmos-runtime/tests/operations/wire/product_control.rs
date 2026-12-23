@@ -137,7 +137,13 @@ async fn client_preserves_queued_cancel_refusal_and_stop_waits_for_the_product_b
     let stop_contract = stop.contract().unwrap();
     runtime
         .operations
-        .register_batch(harmos_runtime::operations::Registration::new(Default::default()).entry(cancel).entry(stop))
+        .register_catalog(
+            harmos_runtime::operations::Catalog {
+                operations: vec![cancel, stop],
+                ..Default::default()
+            },
+            Default::default(),
+        )
         .await
         .unwrap();
     let listener = runtime

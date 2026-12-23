@@ -14,7 +14,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::borrow::Cow;
 
 // Third Party Imports
 use serde::{Deserialize, Serialize};
@@ -29,12 +28,23 @@ use serde::{Deserialize, Serialize};
 
 /* === Structs === */
 
+/// The gRPC Method an Author Declares for an Operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grpc {
+    pub package: &'static str,
+    pub service: &'static str,
+    pub method: &'static str,
+    /// Promise a Cooperative Final Result on the Method's Control Stream.
+    pub managed: bool,
+}
+
+/// The gRPC Method an Operation Contract Carries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Grpc {
-    pub package: Cow<'static, str>,
-    pub service: Cow<'static, str>,
-    pub method: Cow<'static, str>,
+pub struct GrpcRoute {
+    pub package: String,
+    pub service: String,
+    pub method: String,
     pub managed: bool,
 }
 
@@ -46,14 +56,22 @@ pub struct Grpc {
 
 impl Grpc {
     pub const fn new(package: &'static str, service: &'static str, method: &'static str) -> Self {
+        Self { package, service, method, managed: false }
+    }
+}
+
+impl From<Grpc> for GrpcRoute {
+    fn from(grpc: Grpc) -> Self {
         Self {
-            package: Cow::Borrowed(package),
-            service: Cow::Borrowed(service),
-            method: Cow::Borrowed(method),
-            managed: false,
+            package: grpc.package.to_owned(),
+            service: grpc.service.to_owned(),
+            method: grpc.method.to_owned(),
+            managed: grpc.managed,
         }
     }
+}
 
+impl GrpcRoute {
     pub fn validate(&self) -> Result<(), super::ContractError> {
         let id = format!("{}.{}/{}", self.package, self.service, self.method);
         use harmos_protocol::schema::{Executor, operation_identity};
@@ -70,12 +88,6 @@ impl Grpc {
             return Err(super::ContractError::Grpc);
         }
         Ok(())
-    }
-
-    /// Promise A Cooperative Final Result On This Method's Control Stream.
-    pub const fn managed(mut self) -> Self {
-        self.managed = true;
-        self
     }
 
     pub fn path(&self) -> String {

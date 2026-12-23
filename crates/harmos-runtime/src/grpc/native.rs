@@ -460,9 +460,7 @@ mod tests {
     use super::*;
     use crate::grpc::{self, Encode, Wire};
     use crate::operations;
-    use crate::operations::{
-        ExecutionContext, OperationPolicy, ProtobufInput, ProtobufOperation, Registration, RetryPolicy, ServingError, Visibility,
-    };
+    use crate::operations::{ExecutionContext, OperationPolicy, ProtobufInput, ProtobufOperation, RetryPolicy, ServingError, Visibility};
     use crate::state::Never;
     use crate::{Application, Lifecycle, Runtime, Setup, Startup};
     use harmos_protocol::host::OperationsListRequest;
@@ -512,8 +510,11 @@ mod tests {
     async fn malformed_native_stream_input_is_invalid_argument() {
         // Register the Native Protobuf Operation
         let runtime = Runtime::<Model>::start((), ()).await.unwrap();
-        let registration = Registration::new(Default::default()).protobuf::<Collect>().unwrap();
-        runtime.operations.register_batch(registration).await.unwrap();
+        runtime
+            .operations
+            .register_operation(crate::operations::OperationFactory::protobuf::<Collect>().unwrap(), Default::default())
+            .await
+            .unwrap();
 
         // Connect to Its Native gRPC Adapter
         let attached = runtime

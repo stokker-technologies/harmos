@@ -31,7 +31,7 @@ use std::sync::Arc;
 // Local Imports
 use super::manager::fixture::{Fixture, config};
 use harmos_storage::StorageFuture;
-use harmos_storage::sources::{Credential, Credentials, FilesListRequest, PluginFiles, Source, SourceFile, Sources};
+use harmos_storage::sources::{Credential, Credentials, FilesListRequest, PluginFiles, Source, SourceFile, Sources, Trust};
 use story::story;
 
 /* === Constants === */
@@ -77,9 +77,9 @@ impl PluginFiles for NoPlugins {
 
 /* === Private Functions === */
 
-async fn sources() -> (Fixture, Sources) {
+async fn sources(trust: Trust) -> (Fixture, Sources) {
     let fixture = Fixture::new(config()).await;
-    let sources = Sources::new(fixture.storage.clone(), Arc::new(Secrets), Arc::new(NoPlugins));
+    let sources = Sources::new(fixture.storage.clone(), Arc::new(Secrets), Arc::new(NoPlugins), trust);
     (fixture, sources)
 }
 
@@ -88,7 +88,7 @@ async fn sources() -> (Fixture, Sources) {
 #[tokio::test]
 async fn host_sources_select_read_and_follow_local_files() {
     let directory = tempfile::tempdir().unwrap();
-    let (_fixture, sources) = sources().await;
+    let (_fixture, sources) = sources(Trust::default()).await;
     story(&sources, PLUGIN, Source::host(directory.path().to_str().unwrap()), directory.path()).await;
 }
 
@@ -99,7 +99,7 @@ async fn ftp_sources_select_read_and_follow_served_files() {
     let logs = directory.path().join("logs");
     fs::create_dir(&logs).unwrap();
     let (address, connections) = ftp_server::start_counted(directory.path()).await;
-    let (_fixture, sources) = sources().await;
+    let (_fixture, sources) = sources(Trust::default()).await;
     story(
         &sources,
         PLUGIN,
@@ -121,7 +121,7 @@ async fn ftp_sources_list_servers_without_mlsd() {
     let logs = directory.path().join("logs");
     fs::create_dir(&logs).unwrap();
     let address = ftp_server::start_without_machine_listings(directory.path()).await;
-    let (_fixture, sources) = sources().await;
+    let (_fixture, sources) = sources(Trust::default()).await;
     story(
         &sources,
         PLUGIN,
@@ -141,8 +141,11 @@ async fn ssh_sources_select_read_and_follow_served_files() {
     let logs = directory.path().join("logs");
     fs::create_dir(&logs).unwrap();
     let server = ssh_server::start(directory.path()).await;
-    let (_fixture, sources) = sources().await;
-    let sources = sources.known_hosts(&server.known_hosts);
+    let (_fixture, sources) = sources(Trust {
+        known_hosts: Some(server.known_hosts.clone()),
+        ..Trust::default()
+    })
+    .await;
     story(
         &sources,
         PLUGIN,
@@ -155,8 +158,11 @@ async fn ssh_sources_select_read_and_follow_served_files() {
     .await;
 
     // An Unrecorded Host Key Is Refused With the Action That Trusts It
-    let (_fixture, untrusted) = self::sources().await;
-    let untrusted = untrusted.known_hosts(directory.path().join("absent_known_hosts"));
+    let (_fixture, untrusted) = self::sources(Trust {
+        known_hosts: Some(directory.path().join("absent_known_hosts")),
+        ..Trust::default()
+    })
+    .await;
     let error = untrusted
         .list(
             PLUGIN,
@@ -173,7 +179,7 @@ async fn ssh_sources_select_read_and_follow_served_files() {
 #[cfg(not(feature = "ssh"))]
 #[tokio::test]
 async fn ssh_sources_need_a_host_built_with_ssh() {
-    let (_fixture, sources) = sources().await;
+    let (_fixture, sources) = sources(Trust::default()).await;
     let error = sources
         .list(
             PLUGIN,

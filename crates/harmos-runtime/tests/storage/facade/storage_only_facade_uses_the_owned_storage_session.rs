@@ -24,7 +24,7 @@ use super::support::Model;
 use harmos_runtime::Builder;
 use harmos_runtime::catalog;
 use harmos_runtime::facade::storage::InfoRequest;
-use harmos_runtime::operations::{CallContext, Lane, Registration};
+use harmos_runtime::operations::{CallContext, Lane};
 
 /* === Constants === */
 
@@ -50,7 +50,7 @@ use harmos_runtime::operations::{CallContext, Lane, Registration};
 async fn storage_only_facade_uses_the_owned_storage_session() {
     // Read Storage Before Full Startup
     let mut builder = Builder::<Model>::new(());
-    builder.with_registration(Registration::catalog(catalog::storage_catalog(), Lane::default()).unwrap());
+    builder.catalog(catalog::storage_catalog(), Lane::default());
     let storage = builder.storage_only().await.unwrap();
     let call = storage.for_call(&CallContext::default());
     let info = call.storage().info(InfoRequest {}).await.unwrap();

@@ -61,28 +61,32 @@ use harmos_runtime::{Call, Error, Identifier, Message, Refusal, Resource, Result
 
 /* === Constants === */
 
-static PROBE: WireDeclaration = WireDeclaration::request::<Probe>(
-    "connection.probe",
-    OperationPolicy {
-        timeout: Duration::from_secs(5),
-        attempt_timeout: Duration::from_secs(5),
-        cancellation_timeout: Duration::ZERO,
-        retries: RetryPolicy::Never,
-    },
-)
-.visibility(operations::Visibility::Public)
-.grpc(operations::Grpc::new("fixture.host.v1", "Connection", "Probe"));
-static UNARY: WireDeclaration = WireDeclaration::request::<UnaryProbe>(
-    "connection.unary",
-    OperationPolicy {
-        timeout: Duration::from_secs(5),
-        attempt_timeout: Duration::from_secs(5),
-        cancellation_timeout: Duration::ZERO,
-        retries: RetryPolicy::Never,
-    },
-)
-.visibility(operations::Visibility::Public)
-.grpc(operations::Grpc::new("fixture.host.v1", "Connection", "Unary"));
+static PROBE: WireDeclaration = WireDeclaration {
+    visibility: operations::Visibility::Public,
+    grpc: Some(operations::Grpc::new("fixture.host.v1", "Connection", "Probe")),
+    ..WireDeclaration::request::<Probe>(
+        "connection.probe",
+        OperationPolicy {
+            timeout: Duration::from_secs(5),
+            attempt_timeout: Duration::from_secs(5),
+            cancellation_timeout: Duration::ZERO,
+            retries: RetryPolicy::Never,
+        },
+    )
+};
+static UNARY: WireDeclaration = WireDeclaration {
+    visibility: operations::Visibility::Public,
+    grpc: Some(operations::Grpc::new("fixture.host.v1", "Connection", "Unary")),
+    ..WireDeclaration::request::<UnaryProbe>(
+        "connection.unary",
+        OperationPolicy {
+            timeout: Duration::from_secs(5),
+            attempt_timeout: Duration::from_secs(5),
+            cancellation_timeout: Duration::ZERO,
+            retries: RetryPolicy::Never,
+        },
+    )
+};
 const UNARY_SPECIFICATION: OperationSpec<UnaryProbe> = OperationSpec::new(&UNARY);
 const SPECIFICATION: OperationSpec<Probe> = OperationSpec::new(&PROBE);
 

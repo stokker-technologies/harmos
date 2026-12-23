@@ -66,7 +66,7 @@ pub use harmos_operations::execution::__private::{ErasedResponse, PreparedNative
 pub use harmos_operations::execution::operations::Invocation;
 pub use harmos_operations::execution::operations::{
     Backoff, CallValue, Callees, Catalog, CatalogDescription, Codec, ConnectionId, ContextError, ContextValue, Contract, ContractError,
-    Contracts, Declarations, Direction, Entry, FailureKind, Grpc, InvocationError, Jitter, NoStream, Operation, OperationDefinition,
+    Contracts, Declarations, Direction, FailureKind, Grpc, GrpcRoute, InvocationError, Jitter, NoStream, Operation, OperationDefinition,
     OperationPolicy, PORTABLE_BYTES, PORTABLE_VALUES, PolicyError, ReplaySafety, RequestShape, Resource, RestartPolicy, RetryPolicy,
     ServingError, StartupIssue, StartupReport, Stream, Visibility, WireDeclaration, WireEndpoints, WireStreamLimits, WireStreams,
     item_types,
@@ -101,8 +101,6 @@ pub(crate) use manager::Registry;
 #[cfg(feature = "plugin-guest")]
 pub use registration::Bindings;
 pub(crate) use registration::CatalogBinding;
-pub use registration::Registration;
-pub(crate) use registration::RegistrationExt;
 
 #[cfg(feature = "plugin-guest")]
 pub use registration::PluginRegistration;

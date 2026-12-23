@@ -72,7 +72,10 @@ impl harmos_runtime::operations::middleware::Middleware for Admission {
 }
 
 impl harmos_runtime::streams::StreamRow for Payload {
-    const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry::new("consumption.payload", 16).label("Payload");
+    const ENTRY: harmos_runtime::StreamEntry<Self> = harmos_runtime::StreamEntry {
+        label: "Payload",
+        ..harmos_runtime::StreamEntry::new("consumption.payload", 16)
+    };
 }
 
 impl harmos_runtime::Lifecycle for Model {

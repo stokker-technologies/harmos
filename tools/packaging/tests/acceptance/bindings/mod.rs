@@ -83,10 +83,11 @@ struct ReadOperation {
     values: Vec<i64>,
 }
 
-static READ_OPERATION_DESCRIPTION: harmos_operations::operations::WireDeclaration =
-    harmos_operations::operations::WireDeclaration::request::<ReadOperation>("read", POLICY)
-        .visibility(harmos_operations::operations::Visibility::Public)
-        .grpc(harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Read"));
+static READ_OPERATION_DESCRIPTION: harmos_operations::operations::WireDeclaration = harmos_operations::operations::WireDeclaration {
+    visibility: harmos_operations::operations::Visibility::Public,
+    grpc: Some(harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Read")),
+    ..harmos_operations::operations::WireDeclaration::request::<ReadOperation>("read", POLICY)
+};
 
 const READ_OPERATION_OPERATION: harmos_operations::operations::OperationSpec<ReadOperation> =
     harmos_operations::operations::OperationSpec::<ReadOperation>::new(&READ_OPERATION_DESCRIPTION);
@@ -102,10 +103,11 @@ struct ExchangeOperation {
     values: Vec<i64>,
 }
 
-static EXCHANGE_OPERATION_DESCRIPTION: harmos_operations::operations::WireDeclaration =
-    harmos_operations::operations::WireDeclaration::request::<ExchangeOperation>("exchange", POLICY)
-        .visibility(harmos_operations::operations::Visibility::Public)
-        .grpc(harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Exchange"));
+static EXCHANGE_OPERATION_DESCRIPTION: harmos_operations::operations::WireDeclaration = harmos_operations::operations::WireDeclaration {
+    visibility: harmos_operations::operations::Visibility::Public,
+    grpc: Some(harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Exchange")),
+    ..harmos_operations::operations::WireDeclaration::request::<ExchangeOperation>("exchange", POLICY)
+};
 
 const EXCHANGE_OPERATION_OPERATION: harmos_operations::operations::OperationSpec<ExchangeOperation> =
     harmos_operations::operations::OperationSpec::<ExchangeOperation>::new(&EXCHANGE_OPERATION_DESCRIPTION);
@@ -121,10 +123,11 @@ struct UploadOperation {
     values: Vec<i64>,
 }
 
-static UPLOAD_OPERATION_DESCRIPTION: harmos_operations::operations::WireDeclaration =
-    harmos_operations::operations::WireDeclaration::request::<UploadOperation>("upload", POLICY)
-        .visibility(harmos_operations::operations::Visibility::Public)
-        .grpc(harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Upload"));
+static UPLOAD_OPERATION_DESCRIPTION: harmos_operations::operations::WireDeclaration = harmos_operations::operations::WireDeclaration {
+    visibility: harmos_operations::operations::Visibility::Public,
+    grpc: Some(harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Upload")),
+    ..harmos_operations::operations::WireDeclaration::request::<UploadOperation>("upload", POLICY)
+};
 
 const UPLOAD_OPERATION_OPERATION: harmos_operations::operations::OperationSpec<UploadOperation> =
     harmos_operations::operations::OperationSpec::<UploadOperation>::new(&UPLOAD_OPERATION_DESCRIPTION);
@@ -140,10 +143,11 @@ struct DownloadOperation {
     values: Vec<i64>,
 }
 
-static DOWNLOAD_OPERATION_DESCRIPTION: harmos_operations::operations::WireDeclaration =
-    harmos_operations::operations::WireDeclaration::request::<DownloadOperation>("download", POLICY)
-        .visibility(harmos_operations::operations::Visibility::Public)
-        .grpc(harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Download"));
+static DOWNLOAD_OPERATION_DESCRIPTION: harmos_operations::operations::WireDeclaration = harmos_operations::operations::WireDeclaration {
+    visibility: harmos_operations::operations::Visibility::Public,
+    grpc: Some(harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Download")),
+    ..harmos_operations::operations::WireDeclaration::request::<DownloadOperation>("download", POLICY)
+};
 
 const DOWNLOAD_OPERATION_OPERATION: harmos_operations::operations::OperationSpec<DownloadOperation> =
     harmos_operations::operations::OperationSpec::<DownloadOperation>::new(&DOWNLOAD_OPERATION_DESCRIPTION);
@@ -164,16 +168,16 @@ struct Exported {
 /* === Enums === */
 
 static ROUTES_CATALOG_DECLARATIONS: [harmos_operations::catalog::Node<harmos_operations::operations::WireDeclaration>; 4] = [
-    harmos_operations::catalog::Node::Leaf(READ_OPERATION_OPERATION.wire()),
-    harmos_operations::catalog::Node::Leaf(EXCHANGE_OPERATION_OPERATION.wire()),
-    harmos_operations::catalog::Node::Leaf(UPLOAD_OPERATION_OPERATION.wire()),
-    harmos_operations::catalog::Node::Leaf(DOWNLOAD_OPERATION_OPERATION.wire()),
+    harmos_operations::catalog::Node::Leaf(*READ_OPERATION_OPERATION.declaration),
+    harmos_operations::catalog::Node::Leaf(*EXCHANGE_OPERATION_OPERATION.declaration),
+    harmos_operations::catalog::Node::Leaf(*UPLOAD_OPERATION_OPERATION.declaration),
+    harmos_operations::catalog::Node::Leaf(*DOWNLOAD_OPERATION_OPERATION.declaration),
 ];
 static ROUTES_CATALOG_CALLEES: [harmos_operations::catalog::Node<&'static [harmos_operations::operations::WireDeclaration]>; 4] = [
-    harmos_operations::catalog::Node::Leaf(READ_OPERATION_OPERATION.callees()),
-    harmos_operations::catalog::Node::Leaf(EXCHANGE_OPERATION_OPERATION.callees()),
-    harmos_operations::catalog::Node::Leaf(UPLOAD_OPERATION_OPERATION.callees()),
-    harmos_operations::catalog::Node::Leaf(DOWNLOAD_OPERATION_OPERATION.callees()),
+    harmos_operations::catalog::Node::Leaf(READ_OPERATION_OPERATION.callees),
+    harmos_operations::catalog::Node::Leaf(EXCHANGE_OPERATION_OPERATION.callees),
+    harmos_operations::catalog::Node::Leaf(UPLOAD_OPERATION_OPERATION.callees),
+    harmos_operations::catalog::Node::Leaf(DOWNLOAD_OPERATION_OPERATION.callees),
 ];
 
 const ROUTES_CATALOG: harmos_operations::execution::operations::CatalogDescription =
@@ -293,7 +297,7 @@ fn contract(template: &Contract, id: &str, method: &'static str, mut schema: Sch
         Contract::new(operation, fingerprint, Codec::Protobuf, schema)
     }
     .unwrap()
-    .with_grpc(Some(Grpc::new("test.host.v1", "Shapes", method)))
+    .with_grpc(Some(Grpc::new("test.host.v1", "Shapes", method).into()))
     .unwrap()
 }
 

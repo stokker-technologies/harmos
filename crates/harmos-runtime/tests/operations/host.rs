@@ -307,7 +307,7 @@ async fn resident_leases_watched() {
     let operations = &runtime.operations;
     operations
         .register_service::<App, _, _>(
-            harmos_runtime::services::ServiceDefinition::new(TICKER_DECLARATION_OPERATION.entry().id),
+            harmos_runtime::services::ServiceDefinition::new(TICKER_DECLARATION_OPERATION.declaration.id),
             |resources| {
                 let gate = resources.resource::<Gate>().unwrap();
                 move |mut context: harmos_runtime::services::ServiceContext<App>| {
@@ -324,8 +324,8 @@ async fn resident_leases_watched() {
         .unwrap();
 
     // Activations over the Same Resources Share One Instance
-    let first = operations.submit_resident(TICKER_DECLARATION_OPERATION.entry().id).await.unwrap();
-    let second = operations.submit_resident(TICKER_DECLARATION_OPERATION.entry().id).await.unwrap();
+    let first = operations.submit_resident(TICKER_DECLARATION_OPERATION.declaration.id).await.unwrap();
+    let second = operations.submit_resident(TICKER_DECLARATION_OPERATION.declaration.id).await.unwrap();
     assert_eq!(first.id(), second.id());
     first.ready().await.unwrap();
     let id = first.id();

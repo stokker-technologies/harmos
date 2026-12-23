@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 // Local Imports
 use super::ProtobufExt;
-use super::{Direction, Entry, OperationDefinition};
+use super::{Direction, OperationDefinition};
 use crate::catalog::Visitor;
 use harmos_domain::config::SchemaSettings;
 use harmos_domain::schema::declaration;
@@ -52,7 +52,7 @@ pub struct Contract {
     schema: Schema,
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    grpc: Option<super::Grpc>,
+    grpc: Option<super::GrpcRoute>,
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     protobuf: Option<super::Protobuf>,
@@ -70,15 +70,21 @@ struct DecodedContract {
     schema: Schema,
 
     #[serde(default)]
-    grpc: Option<super::Grpc>,
+    grpc: Option<super::GrpcRoute>,
 
     #[serde(default)]
     protobuf: Option<super::Protobuf>,
 }
 
-#[derive(Clone)]
+/// One Typed Operation as an Author States It; Checked When Its Contract or Definition Is Read.
+#[derive(Clone, Copy)]
 pub struct WireDeclaration {
-    pub operation: Entry,
+    pub id: &'static str,
+    pub description: &'static str,
+    pub policy: super::OperationPolicy,
+    pub visibility: super::Visibility,
+    pub replay: super::ReplaySafety,
+    pub fingerprint: fn(&str) -> crate::operations::Result<harmos_domain::Fingerprint>,
     pub codec: &'static str,
     pub response_codec: &'static str,
     pub input_codec: Option<&'static str>,
@@ -144,31 +150,14 @@ impl Codec {
 }
 
 impl WireDeclaration {
-    pub const fn visibility(mut self, visibility: super::Visibility) -> Self {
-        self.operation.visibility = visibility;
-        self
-    }
-
-    pub const fn description(mut self, description: &'static str) -> Self {
-        self.operation.description = description;
-        self
-    }
-
-    pub const fn replay(mut self, replay: super::ReplaySafety) -> Self {
-        self.operation.replay = replay;
-        self
-    }
-
-    pub const fn grpc(mut self, grpc: super::Grpc) -> Self {
-        assert!(self.grpc.is_none(), "gRPC binding is declared only once");
-        let previous = self.grpc.replace(grpc);
-        std::mem::forget(previous);
-        self
-    }
-
     pub const fn request<Q: super::RequestShape>(id: &'static str, policy: super::OperationPolicy) -> Self {
         Self {
-            operation: Entry::request::<Q>(id, policy),
+            id,
+            description: "",
+            policy,
+            visibility: super::Visibility::Protected,
+            replay: super::ReplaySafety::Unknown,
+            fingerprint: super::catalog::request_fingerprint::<Q>,
             codec: <Q::Request as harmos_domain::Message>::CODEC,
             response_codec: <Q::Response as harmos_domain::Message>::CODEC,
             input_codec: if Q::Input::STREAMED { Some(<<Q::Input as Direction>::Item as harmos_domain::Message>::CODEC) } else { None },
@@ -181,32 +170,21 @@ impl WireDeclaration {
         }
     }
 
-    pub const fn copied(&self) -> Self {
-        let grpc = match &self.grpc {
-            None => None,
-            Some(grpc) => {
-                let (std::borrow::Cow::Borrowed(package), std::borrow::Cow::Borrowed(service), std::borrow::Cow::Borrowed(method)) =
-                    (&grpc.package, &grpc.service, &grpc.method)
-                else {
-                    panic!("static gRPC declarations must borrow names");
-                };
-                let mut copied = super::Grpc::new(package, service, method);
-                copied.managed = grpc.managed;
-                Some(copied)
-            }
-        };
-        Self {
-            operation: self.operation,
-            codec: self.codec,
-            response_codec: self.response_codec,
-            input_codec: self.input_codec,
-            output_codec: self.output_codec,
-            request: self.request,
-            response: self.response,
-            input: self.input,
-            output: self.output,
-            grpc,
-        }
+    pub fn definition(&self) -> crate::operations::Result<OperationDefinition> {
+        let definition = self.declared()?;
+        definition.validate()?;
+        Ok(definition)
+    }
+
+    pub(super) fn declared(&self) -> crate::operations::Result<OperationDefinition> {
+        Ok(OperationDefinition {
+            id: harmos_domain::Identifier::new(self.id)?,
+            description: self.description.to_owned(),
+            policy: self.policy,
+            visibility: self.visibility,
+            replay: self.replay,
+            fingerprint: (self.fingerprint)(self.id)?,
+        })
     }
 
     pub fn contract(&self) -> Result<Contract, ContractError> {
@@ -214,7 +192,7 @@ impl WireDeclaration {
     }
 
     pub fn contract_with_settings(&self, settings: &SchemaSettings) -> Result<Contract, ContractError> {
-        let operation = self.operation.definition()?;
+        let operation = self.definition()?;
         for codec in [Some(self.codec), Some(self.response_codec), self.input_codec, self.output_codec].into_iter().flatten() {
             if codec != "harmos.postcard.v1" {
                 return Err(ContractError::Codec { codec: codec.to_owned() });
@@ -233,7 +211,7 @@ impl WireDeclaration {
             source: source.into(),
         })?;
         Contract::new_with_settings(operation.clone(), operation.fingerprint, Codec::Protobuf, schema, settings)?
-            .with_grpc(self.grpc.clone())
+            .with_grpc(self.grpc.map(Into::into))
     }
 }
 
@@ -306,7 +284,7 @@ impl Contract {
     }
 
     pub fn from_protobuf(
-        operation: OperationDefinition, protobuf: super::Protobuf, binding: Option<super::Grpc>, settings: &SchemaSettings,
+        operation: OperationDefinition, protobuf: super::Protobuf, binding: Option<super::GrpcRoute>, settings: &SchemaSettings,
     ) -> Result<Self, ContractError> {
         harmos_protocol::schema::operation_identity(operation.id.as_str()).map_err(|error| ContractError::Protobuf(error.to_string()))?;
         if operation.id.as_str().starts_with("harmos.host.v1.") {
@@ -358,13 +336,13 @@ impl Contract {
                 input: None,
                 output: method.is_server_streaming().then_some(response),
             };
-            let mapping = Some(super::Grpc {
-                package: service.parent_file().package_name().to_owned().into(),
-                service: service.name().to_owned().into(),
-                method: method.name().to_owned().into(),
+            let mapping = Some(super::GrpcRoute {
+                package: service.parent_file().package_name().to_owned(),
+                service: service.name().to_owned(),
+                method: method.name().to_owned(),
                 managed: false,
             });
-            let changed_binding = binding.as_ref().is_some_and(|binding| Some(binding) != mapping.as_ref());
+            let changed_binding = binding.is_some() && binding != mapping;
             if protobuf != expected || changed_binding || operation.visibility != super::Visibility::Public {
                 return Err(ContractError::Protobuf(format!(
                     "Declare {}: built-in declaration differs from its authoritative protocol",
@@ -406,7 +384,7 @@ impl Contract {
     }
 
     pub(crate) fn generated(
-        mut operation: OperationDefinition, protobuf: super::Protobuf, binding: Option<super::Grpc>, settings: &SchemaSettings,
+        mut operation: OperationDefinition, protobuf: super::Protobuf, binding: Option<super::GrpcRoute>, settings: &SchemaSettings,
     ) -> Result<Self, ContractError> {
         let schema = protobuf.schema()?;
         schema.prepare(settings).map_err(|source| ContractError::Schema {
@@ -458,11 +436,11 @@ impl Contract {
         self.protobuf.as_ref()
     }
 
-    pub fn grpc(&self) -> Option<&super::Grpc> {
+    pub fn grpc(&self) -> Option<&super::GrpcRoute> {
         self.grpc.as_ref()
     }
 
-    pub fn with_grpc(mut self, binding: Option<super::Grpc>) -> Result<Self, ContractError> {
+    pub fn with_grpc(mut self, binding: Option<super::GrpcRoute>) -> Result<Self, ContractError> {
         if let Some(binding) = &binding {
             if self.operation.visibility != super::Visibility::Public {
                 return Err(ContractError::RestrictedGrpc { id: self.operation.id.to_string() });
@@ -651,14 +629,14 @@ impl TryFrom<DecodedContract> for Contract {
             Ok(callers @ (Callers::Clients | Callers::Plugins | Callers::All)) => callers,
             _ => return Err(ContractError::Protobuf("invalid operation callers".into())),
         };
-        if decoded.operation.id.as_str() == crate::observers::CONTROL_OPERATION.entry().id
+        if decoded.operation.id.as_str() == crate::observers::CONTROL_OPERATION.declaration.id
             || matches!(decoded.operation.id.as_str(), "harmos.initialize" | "harmos.shutdown")
         {
             // Read Only Exact SDK Metadata; Ordinary Declaration Admission Still Rejects These Names.
             use crate::model::operations::lifecycle::{Action, Descriptor};
             let refused = || crate::operations::Error::ReservedOperation { id: decoded.operation.id.to_string() }.into();
             let expected = match decoded.operation.id.as_str() {
-                id if id == crate::observers::CONTROL_OPERATION.entry().id => crate::observers::contract()?,
+                id if id == crate::observers::CONTROL_OPERATION.declaration.id => crate::observers::contract()?,
                 "harmos.initialize" => {
                     Descriptor::new(Action::Initialize, decoded.operation.policy).map_err(|_| refused())?.contract().clone()
                 }
@@ -847,7 +825,7 @@ mod tests {
         let mut public = original.operation().clone();
         public.visibility = super::super::Visibility::Public;
         assert!(Contract::from_protobuf(public, payload.clone(), None, &SchemaSettings::default()).is_err());
-        let remote = super::super::Grpc::new("harmos.host.v1", "Time", "Get");
+        let remote = super::super::Grpc::new("harmos.host.v1", "Time", "Get").into();
         assert!(Contract::from_protobuf(original.operation().clone(), payload.clone(), Some(remote), &SchemaSettings::default()).is_err());
         let mut forged = payload;
         forged.request = "harmos.host.v1.TimeSleepRequest".into();

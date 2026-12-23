@@ -56,19 +56,26 @@ use harmos_operations::execution::operations::{Catalog, Contract, ContractError,
 /* === Public Functions === */
 
 pub fn operations_catalog() -> Catalog {
-    Catalog::new()
-        .named("schematic.operations")
-        .entry(OperationFactory::protobuf::<ValidateSchematic>().expect("ValidateSchematic declaration"))
-        .entry(OperationFactory::protobuf::<ProposeRoute>().expect("ProposeRoute declaration"))
-        .entry(OperationFactory::protobuf::<AnalyzeSchematic>().expect("AnalyzeSchematic declaration"))
+    Catalog {
+        name: "schematic.operations",
+        operations: vec![
+            OperationFactory::protobuf::<ValidateSchematic>().expect("ValidateSchematic declaration"),
+            OperationFactory::protobuf::<ProposeRoute>().expect("ProposeRoute declaration"),
+            OperationFactory::protobuf::<AnalyzeSchematic>().expect("AnalyzeSchematic declaration"),
+        ],
+        ..Default::default()
+    }
 }
 
 pub fn native_catalog() -> Catalog {
-    operations_catalog()
-        .named("schematic.native")
-        .entry(OperationFactory::protobuf::<ListDirectories>().expect("ListDirectories declaration"))
-        .entry(OperationFactory::protobuf::<AnalyzeUpload>().expect("AnalyzeUpload declaration"))
-        .entry(OperationFactory::protobuf::<AnalyzeExchange>().expect("AnalyzeExchange declaration"))
+    let mut catalog = operations_catalog();
+    catalog.name = "schematic.native";
+    catalog.operations.extend([
+        OperationFactory::protobuf::<ListDirectories>().expect("ListDirectories declaration"),
+        OperationFactory::protobuf::<AnalyzeUpload>().expect("AnalyzeUpload declaration"),
+        OperationFactory::protobuf::<AnalyzeExchange>().expect("AnalyzeExchange declaration"),
+    ]);
+    catalog
 }
 
 pub fn native_contracts() -> Result<Vec<Contract>, ContractError> {

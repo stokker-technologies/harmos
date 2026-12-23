@@ -40,8 +40,10 @@ struct Advance {
     panic: bool,
 }
 impl Advance {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<u64, Self> =
-        harmos_runtime::state::TransactionEntry::new("capture.advance").barrier();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<u64, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::Barrier,
+        ..harmos_runtime::state::TransactionEntry::new("capture.advance")
+    };
 }
 
 #[derive(harmos_runtime::Described, Clone, serde::Serialize, serde::Deserialize)]
@@ -109,10 +111,12 @@ impl harmos_runtime::state::CatalogCodec for Transactions {
     }
 }
 fn transactions_state_catalog() -> harmos_runtime::state::StateCatalog<u64, Transactions> {
-    harmos_runtime::state::StateCatalog::new().transaction(Advance::ENTRY, Transactions::Advance, |value| {
-        let Transactions::Advance(value) = value;
-        Some(value)
-    })
+    harmos_runtime::state::StateCatalog {
+        entries: vec![harmos_runtime::state::StateEntry::of(Advance::ENTRY, Transactions::Advance, |value| {
+            let Transactions::Advance(value) = value;
+            Some(value)
+        })],
+    }
 }
 
 #[derive(Clone)]
@@ -137,10 +141,16 @@ impl harmos_runtime::state::CatalogCodec for Records {
     }
 }
 fn records_registry() -> harmos_runtime::state::RecordRegistry<Records> {
-    harmos_runtime::state::RecordRegistry::new().entry(<Observed as harmos_runtime::state::Record>::ENTRY, Records::Observed, |value| {
-        let Records::Observed(value) = value;
-        Some(value)
-    })
+    harmos_runtime::state::RecordRegistry {
+        entries: vec![harmos_runtime::state::RegistryEntry::of(
+            <Observed as harmos_runtime::state::Record>::ENTRY,
+            Records::Observed,
+            |value| {
+                let Records::Observed(value) = value;
+                Some(value)
+            },
+        )],
+    }
 }
 
 /* === Implementations === */

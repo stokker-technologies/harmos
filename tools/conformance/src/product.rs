@@ -127,7 +127,7 @@ wrapper!(TraceEventsWatch, harmos_operations::status::TraceEventsWatch, "applica
 /* === Public Functions === */
 
 pub fn catalog() -> Catalog {
-    let mut catalog = Catalog::new();
+    let mut catalog = Catalog::default();
     catalog.operations.push(OperationFactory::protobuf::<TimeGet>().expect("reference wrapper"));
     catalog.operations.push(OperationFactory::protobuf::<TimeSleep>().expect("reference wrapper"));
     catalog.operations.push(OperationFactory::protobuf::<OperationsList>().expect("reference wrapper"));
@@ -155,7 +155,7 @@ pub fn catalog() -> Catalog {
 }
 
 pub fn plugins_catalog() -> Catalog {
-    let mut catalog = Catalog::new();
+    let mut catalog = Catalog::default();
     catalog.operations.push(OperationFactory::protobuf::<PluginsCreate>().expect("reference wrapper"));
     catalog.operations.push(OperationFactory::protobuf::<PluginsGet>().expect("reference wrapper"));
     catalog.operations.push(OperationFactory::protobuf::<PluginsList>().expect("reference wrapper"));

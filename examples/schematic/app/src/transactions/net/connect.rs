@@ -39,8 +39,10 @@ pub struct ConnectPins {
     pub pins: BTreeSet<PinRef>,
 }
 impl ConnectPins {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<Schematic, Self> =
-        harmos_runtime::state::TransactionEntry::new("net.connect").barrier();
+    pub const ENTRY: harmos_runtime::state::TransactionEntry<Schematic, Self> = harmos_runtime::state::TransactionEntry {
+        undo: harmos_runtime::state::Undo::Barrier,
+        ..harmos_runtime::state::TransactionEntry::new("net.connect")
+    };
 }
 
 /* === Enums === */

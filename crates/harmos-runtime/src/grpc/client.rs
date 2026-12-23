@@ -160,7 +160,11 @@ pub async fn start<O: RequestShape>(
 ) -> Result<Running<O>, Status> {
     settings.decode.validate()?;
     settings.encode.validate()?;
-    let grpc = operation.declaration.grpc.as_ref().ok_or_else(|| Status::invalid_argument("operation has no gRPC declaration"))?;
+    let grpc = operation
+        .declaration
+        .grpc
+        .map(crate::operations::GrpcRoute::from)
+        .ok_or_else(|| Status::invalid_argument("operation has no gRPC declaration"))?;
     if !grpc.managed {
         return Err(Status::invalid_argument("start requires a declared cooperative final result"));
     }

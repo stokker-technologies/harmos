@@ -197,15 +197,14 @@ impl Manager {
         plugin_calls.extend([sample_window, plugin_load]);
         // A Load Waits on Its Plugin, Never on a Lane Slot Its Own Caller May Hold.
         let resident = crate::operations::Lane::new(crate::operations::lane::RESIDENT, crate::operations::Capacity::unbounded());
-        self.register_native(crate::operations::Registration {
-            batch: crate::operations::Catalog {
+        self.register_native(
+            crate::operations::Catalog {
                 name: "harmos.samples",
                 operations: plugin_calls,
                 services: vec![],
             },
-            lane: Some(resident),
-            defaults: std::collections::BTreeMap::from([("plugins.load", resident)]),
-        })?;
+            resident,
+        )?;
         let factories = [
             OperationFactory::protobuf::<harmos_operations::clock::Sleep>()
                 .and_then(OperationFactory::with_native::<harmos_operations::host::declarations::clock::Sleep>),
@@ -584,7 +583,7 @@ fn json_projected_descriptors(entry: &Entry, contract: &crate::operations::Contr
             source: Arc::new(source),
         }
     })?;
-    let method = service.methods().find(|method| method.name() == binding.method.as_ref()).expect("projected method");
+    let method = service.methods().find(|method| method.name() == binding.method).expect("projected method");
     Ok((method.input(), method.output()))
 }
 

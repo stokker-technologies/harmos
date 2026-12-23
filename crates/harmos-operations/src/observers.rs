@@ -47,10 +47,11 @@ impl crate::operations::RequestShape for Control {
     type Input = crate::operations::NoStream;
     type Output = crate::operations::NoStream;
 }
-pub static CONTROL_DESCRIPTION: crate::operations::WireDeclaration =
-    crate::operations::WireDeclaration::request::<Control>("harmos_observe", POLICY)
-        .visibility(Visibility::Protected)
-        .replay(ReplaySafety::Idempotent);
+pub static CONTROL_DESCRIPTION: crate::operations::WireDeclaration = crate::operations::WireDeclaration {
+    visibility: Visibility::Protected,
+    replay: ReplaySafety::Idempotent,
+    ..crate::operations::WireDeclaration::request::<Control>("harmos_observe", POLICY)
+};
 
 pub const CONTROL_OPERATION: crate::operations::OperationSpec<Control> =
     crate::operations::OperationSpec::<Control>::new(&CONTROL_DESCRIPTION);

@@ -114,7 +114,7 @@ pub trait Caller: Send + Sync + 'static {
 
 impl Target {
     pub fn request<Q: super::RequestShape>(specification: super::OperationSpec<Q>) -> Result<Self, super::ServingError> {
-        let id = specification.declaration.operation.id;
+        let id = specification.declaration.id;
         Ok(Self {
             in_process: false,
             id,

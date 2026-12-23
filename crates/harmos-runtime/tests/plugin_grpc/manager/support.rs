@@ -114,7 +114,7 @@ pub struct Peer {
 impl Backends {
     pub fn new() -> Self {
         Self {
-            data: Arc::new(Backend::with_catalog(harmos_runtime::storage::ObjectCatalog::new(), history())),
+            data: Arc::new(Backend::with_catalog(harmos_runtime::storage::ObjectCatalog::default(), history())),
             recovery: Arc::new(RecoveryBackend::new(history())),
         }
     }
@@ -130,7 +130,7 @@ impl Host {
     pub async fn with_storage(root: &Path, backends: &Backends, clock: Clock, storage_settings: StorageSettings) -> Self {
         report::diagnostics();
         let storage = StorageManager::with_catalog(
-            harmos_runtime::storage::ObjectCatalog::new(),
+            harmos_runtime::storage::ObjectCatalog::default(),
             StorageBackends {
                 primary: backends.data.clone(),
                 state: backends.recovery.clone(),

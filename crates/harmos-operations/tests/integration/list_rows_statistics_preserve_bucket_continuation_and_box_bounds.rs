@@ -109,7 +109,7 @@ async fn fixture() -> (StorageManager, ExecutionContext, SchemaKey) {
             batch_bytes: NonZeroUsize::new(256 * 1024).unwrap(),
         },
     };
-    let backends = StorageBackends::in_memory(ObjectCatalog::new(), Default::default()).unwrap();
+    let backends = StorageBackends::in_memory(ObjectCatalog::default(), Default::default()).unwrap();
     let storage = StorageManager::new(backends, settings).unwrap();
     storage
         .start_with(Arc::new(()), |mut worker| {

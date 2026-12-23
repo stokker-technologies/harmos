@@ -70,7 +70,7 @@ async fn plugin_sources_read_through_the_file_service_a_client_cannot_call() {
 
     // The Host Selects, Reads and Follows Files on the Plugin's Machine
     let directory = tempfile::tempdir().unwrap();
-    let sources = host.runtime.sources(Arc::new(NoSecrets)).unwrap();
+    let sources = host.runtime.sources(Arc::new(NoSecrets), Default::default()).unwrap();
     story::story(&sources, "reader", Source::plugin(directory.path().to_str().unwrap()), directory.path()).await;
 
     // A Client Holding the Exact Contract Is Refused the Protected Read

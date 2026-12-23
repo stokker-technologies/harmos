@@ -215,8 +215,7 @@ impl ServiceManager {
             operation: "Status.Configure".into(),
             source: Arc::new(source),
         })?;
-        use crate::operations::RegistrationExt;
-        self.operations.register_native(catalog.lane(crate::operations::Lane::default()))?;
+        self.operations.register_native(catalog, crate::operations::Lane::default())?;
         self.operations.registry.status.0.set(Arc::new(status::Port(status.clone()))).map_err(|_| Error::AlreadyRegistered {
             domain: "host status",
             name: "Status".into(),
@@ -242,28 +241,21 @@ impl ServiceManager {
     }
 
     pub async fn register<S: harmos_operations::execution::Service>(&self, id: &str, policy: crate::ServicePolicy) -> Result<()> {
-        let batch = harmos_operations::execution::__private::Catalog::new().service::<S>(id, policy);
-        self.register_batch(batch).await
+        self.register_batch(vec![harmos_operations::execution::operations::ServiceFactory::of::<S>(id, policy)]).await
     }
 
-    pub(crate) async fn register_batch(&self, batch: harmos_operations::execution::__private::Catalog) -> Result<()> {
-        let (staged, ids) = self.stage(batch)?;
+    pub(crate) async fn register_batch(&self, services: Vec<harmos_operations::execution::operations::ServiceFactory>) -> Result<()> {
+        let (staged, ids) = self.stage(services)?;
         staged.commit()?;
         self.activate(&ids).await
     }
 
     pub(crate) fn stage(
-        &self, batch: harmos_operations::execution::__private::Catalog,
+        &self, services: Vec<harmos_operations::execution::operations::ServiceFactory>,
     ) -> Result<(crate::operations::resident::Staged, Vec<String>)> {
-        if !batch.operations.is_empty() {
-            return Err(Error::InvalidInput {
-                field: "service registration",
-                reason: "operations belong to the operation manager",
-            });
-        }
-        let mut entries = Vec::with_capacity(batch.services.len());
-        let mut ids = Vec::with_capacity(batch.services.len());
-        for factory in batch.services {
+        let mut entries = Vec::with_capacity(services.len());
+        let mut ids = Vec::with_capacity(services.len());
+        for factory in services {
             let id = crate::QualifiedId::qualify(self.owner(), &factory.local_id).map_err(|_| Error::InvalidInput {
                 field: "service identity",
                 reason: "invalid local service identifier",
@@ -606,8 +598,6 @@ mod tests {
 
     #[tokio::test]
     async fn authored_service_reconstructs_after_cleanup_and_stops_on_withdrawal() {
-        use crate::operations::RegistrationExt;
-
         let counts = Arc::new(Counts::default());
         let runtime = crate::Runtime::<Model>::start_with((), (), |setup| {
             setup.resource::<Counts>(counts.clone());
@@ -625,8 +615,11 @@ mod tests {
                 },
             },
         };
-        let batch = harmos_operations::execution::__private::Catalog::new().service::<Worker>("worker", policy);
-        runtime.register_batch(batch.lane(crate::operations::Lane::default())).await.unwrap();
+        let batch = harmos_operations::execution::operations::Catalog {
+            services: vec![harmos_operations::execution::operations::ServiceFactory::of::<Worker>("worker", policy)],
+            ..Default::default()
+        };
+        runtime.register_catalog(batch, crate::operations::Lane::default()).await.unwrap();
         executor::timeout(Duration::from_secs(2), counts.running.notified()).await.unwrap();
         assert_eq!(counts.initialized.load(Ordering::SeqCst), 2);
         assert_eq!(counts.cleaned.load(Ordering::SeqCst), 1);

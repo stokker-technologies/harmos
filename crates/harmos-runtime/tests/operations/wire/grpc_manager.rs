@@ -66,13 +66,16 @@ struct Principal(String);
 #[derive(Clone)]
 struct GuardedDeclaration {}
 
-static GUARDED_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<GuardedDeclaration>("grpc.guarded", WHO_POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+static GUARDED_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    ..harmos_runtime::operations::WireDeclaration::request::<GuardedDeclaration>("grpc.guarded", WHO_POLICY)
+};
 
 const GUARDED_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<GuardedDeclaration> =
-    harmos_runtime::operations::OperationSpec::<GuardedDeclaration>::new(&GUARDED_DECLARATION_DESCRIPTION)
-        .grant(|_: &GuardedDeclaration| Some(harmos_operations::plugin::Grant::of(GUARDED_DECLARATION_OPERATION.entry().id, "reading")));
+    harmos_runtime::operations::OperationSpec::<GuardedDeclaration> {
+        grant: |_: &GuardedDeclaration| Some(harmos_operations::plugin::Grant::of(GUARDED_DECLARATION_OPERATION.declaration.id, "reading")),
+        ..harmos_runtime::operations::OperationSpec::<GuardedDeclaration>::new(&GUARDED_DECLARATION_DESCRIPTION)
+    };
 
 #[derive(harmos_runtime::Message, Debug, Default)]
 #[harmos_path(harmos_runtime)]
@@ -81,9 +84,10 @@ const GUARDED_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<G
 #[derive(Clone)]
 struct DescendantDeclaration {}
 
-static DESCENDANT_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<DescendantDeclaration>("grpc.descendant", WHO_POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+static DESCENDANT_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    ..harmos_runtime::operations::WireDeclaration::request::<DescendantDeclaration>("grpc.descendant", WHO_POLICY)
+};
 
 const DESCENDANT_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<DescendantDeclaration> =
     harmos_runtime::operations::OperationSpec::<DescendantDeclaration>::new(&DESCENDANT_DECLARATION_DESCRIPTION);
@@ -102,9 +106,10 @@ struct DiscoveryAccess;
 #[derive(Clone)]
 struct WhoDeclaration {}
 
-static WHO_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<WhoDeclaration>("grpc.who", WHO_POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+static WHO_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    ..harmos_runtime::operations::WireDeclaration::request::<WhoDeclaration>("grpc.who", WHO_POLICY)
+};
 
 const WHO_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<WhoDeclaration> =
     harmos_runtime::operations::OperationSpec::<WhoDeclaration>::new(&WHO_DECLARATION_DESCRIPTION);
@@ -116,9 +121,10 @@ const WHO_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<WhoDe
 #[derive(Clone)]
 struct DownloadDeclaration {}
 
-static DOWNLOAD_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<DownloadDeclaration>("grpc.download", WHO_POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+static DOWNLOAD_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    ..harmos_runtime::operations::WireDeclaration::request::<DownloadDeclaration>("grpc.download", WHO_POLICY)
+};
 
 const DOWNLOAD_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<DownloadDeclaration> =
     harmos_runtime::operations::OperationSpec::<DownloadDeclaration>::new(&DOWNLOAD_DECLARATION_DESCRIPTION);
@@ -130,9 +136,10 @@ const DOWNLOAD_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<
 #[derive(Clone)]
 struct UploadDeclaration {}
 
-static UPLOAD_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<UploadDeclaration>("grpc.upload", WHO_POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+static UPLOAD_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    ..harmos_runtime::operations::WireDeclaration::request::<UploadDeclaration>("grpc.upload", WHO_POLICY)
+};
 
 const UPLOAD_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<UploadDeclaration> =
     harmos_runtime::operations::OperationSpec::<UploadDeclaration>::new(&UPLOAD_DECLARATION_DESCRIPTION);
@@ -144,9 +151,10 @@ const UPLOAD_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<Up
 #[derive(Clone)]
 struct ExchangeDeclaration {}
 
-static EXCHANGE_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<ExchangeDeclaration>("grpc.exchange", WHO_POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+static EXCHANGE_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    ..harmos_runtime::operations::WireDeclaration::request::<ExchangeDeclaration>("grpc.exchange", WHO_POLICY)
+};
 
 const EXCHANGE_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<ExchangeDeclaration> =
     harmos_runtime::operations::OperationSpec::<ExchangeDeclaration>::new(&EXCHANGE_DECLARATION_DESCRIPTION);
@@ -158,9 +166,10 @@ const EXCHANGE_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<
 #[derive(Clone)]
 struct HoldDeclaration {}
 
-static HOLD_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
-    harmos_runtime::operations::WireDeclaration::request::<HoldDeclaration>("grpc.hold", WHO_POLICY)
-        .visibility(harmos_runtime::operations::Visibility::Public);
+static HOLD_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration = harmos_runtime::operations::WireDeclaration {
+    visibility: harmos_runtime::operations::Visibility::Public,
+    ..harmos_runtime::operations::WireDeclaration::request::<HoldDeclaration>("grpc.hold", WHO_POLICY)
+};
 
 const HOLD_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<HoldDeclaration> =
     harmos_runtime::operations::OperationSpec::<HoldDeclaration>::new(&HOLD_DECLARATION_DESCRIPTION);
@@ -353,13 +362,13 @@ impl harmos_runtime::operations::authorization::Authorizer for ExternalAccess {
                 match self.mode.load(std::sync::atomic::Ordering::Acquire) {
                     1 => {
                         return Ok(Some(Authorization::Restricted(Required {
-                            contract: DESCENDANT_DECLARATION_OPERATION.wire().contract().unwrap(),
+                            contract: DESCENDANT_DECLARATION_OPERATION.declaration.contract().unwrap(),
                             grants,
                         })));
                     }
                     2 => panic!("authorizer panic fixture"),
                     3 => {
-                        let contract = DESCENDANT_DECLARATION_OPERATION.wire().contract().unwrap();
+                        let contract = DESCENDANT_DECLARATION_OPERATION.declaration.contract().unwrap();
                         return Ok(Some(Authorization::Full(contract)));
                     }
                     4 => return Ok(Some(Authorization::Full(provider.contract.clone()))),

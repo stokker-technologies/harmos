@@ -38,9 +38,7 @@ use prost_reflect::{MessageDescriptor, ReflectMessage};
 use super::support::{ChildRequest, Gate, Model, Waiting};
 use harmos_operations::host::declarations::clock;
 use harmos_runtime::facade::storage::PageRequest;
-use harmos_runtime::operations::{
-    ExecutionContext, NativeOperation, OperationFactory, ProtobufOperation, Registration, ReplaySafety, ServingError,
-};
+use harmos_runtime::operations::{ExecutionContext, NativeOperation, OperationFactory, ProtobufOperation, ReplaySafety, ServingError};
 use harmos_runtime::{MemorySize, OperationPolicy};
 use harmos_runtime::{
     Runtime,
@@ -223,7 +221,7 @@ async fn attached_native_declaration_never_calls_the_wire_codec() {
     let runtime = Runtime::<Model>::start((), ()).await.unwrap();
     assert!(OperationFactory::native::<clock::Get>().is_err());
     let factory = OperationFactory::protobuf::<Encoded>().unwrap().with_native::<Typed>().unwrap();
-    runtime.register_batch(Registration::new(Default::default()).entry(factory)).await.unwrap();
+    runtime.register_operation(factory, Default::default()).await.unwrap();
     let encoded = Arc::new(AtomicUsize::new(0));
     let response = runtime.for_call(&CallContext::default()).call::<Typed>(Counted { encoded: encoded.clone(), value: 37 }).await.unwrap();
     assert_eq!(response.value, 37);

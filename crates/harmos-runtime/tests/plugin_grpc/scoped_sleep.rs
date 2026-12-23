@@ -43,7 +43,6 @@ use super::{
 use harmos_operations::clock;
 use harmos_operations::clock::ClockAccess;
 use harmos_protocol::host::{TimeSleepRequest, TimeSleepResponse};
-use harmos_runtime::operations;
 use harmos_runtime::{
     Scope,
     clock::{Clock, Reading, Sleep, Source},
@@ -368,10 +367,10 @@ async fn wind_down_releases_a_plugin_and_later_sleeps_without_advancing_the_scop
 #[tokio::test]
 async fn wind_down_keeps_other_scopes_asleep_and_preserves_cancellation() {
     let host = HostFixture::new().await;
-    let registration = operations::Registration::new(Lane::default())
-        .operation(OperationFactory::native::<NativeSleep>().unwrap(), NativeSleep::ID)
+    host.runtime
+        .register_operation(OperationFactory::native::<NativeSleep>().unwrap().with_id(NativeSleep::ID).unwrap(), Lane::default())
+        .await
         .unwrap();
-    host.runtime.register_batch(registration).await.unwrap();
     let sdk = host.sdk("caller").await;
     let attached = host.runtime.attach_grpc(Placement::Remote(sdk.address.clone()), support::settings()).await.unwrap();
     let activation = attached.activation().unwrap();
@@ -661,10 +660,10 @@ async fn native_operations_register_their_declared_wait_at_admission() {
     // Register a Product Native Operation That Declares Its Clock Wait.
     let (admitted, mut admissions) = mpsc::unbounded_channel();
     let host = HostFixture::with_middleware(Arc::new(Gate(admitted))).await;
-    let registration = operations::Registration::new(Lane::default())
-        .operation(OperationFactory::native::<NativeSleep>().unwrap(), NativeSleep::ID)
+    host.runtime
+        .register_operation(OperationFactory::native::<NativeSleep>().unwrap().with_id(NativeSleep::ID).unwrap(), Lane::default())
+        .await
         .unwrap();
-    host.runtime.register_batch(registration).await.unwrap();
     let sdk = host.sdk("caller").await;
     let attached = host.runtime.attach_grpc(Placement::Remote(sdk.address.clone()), support::settings()).await.unwrap();
     let source = Controlled::new();
@@ -770,7 +769,10 @@ async fn typed_child_sleeps_register_at_admission() {
     // A Host Operation Calls Time.Sleep as a Typed Child Inside the Unit.
     let (admitted, mut admissions) = mpsc::unbounded_channel();
     let host = HostFixture::with_middleware(Arc::new(Gate(admitted))).await;
-    host.runtime.register_batch(operations::Registration::new(Lane::default()).protobuf::<TypedSleeper>().unwrap()).await.unwrap();
+    host.runtime
+        .register_operation(harmos_runtime::operations::OperationFactory::protobuf::<TypedSleeper>().unwrap(), Lane::default())
+        .await
+        .unwrap();
     let sdk = host.sdk("caller").await;
     let attached = host.runtime.attach_grpc(Placement::Remote(sdk.address.clone()), support::settings()).await.unwrap();
     let source = Controlled::new();

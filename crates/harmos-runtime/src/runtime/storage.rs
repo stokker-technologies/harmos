@@ -27,7 +27,7 @@ use std::sync::Arc;
 // Local Imports
 use super::{BootstrapCleanup, BootstrapStatus, Builder, boot};
 use crate::facade::CallContextSource;
-use crate::operations::{Lane, Manager, Registration, instances::Instances, lane::Lanes};
+use crate::operations::{Lane, Manager, instances::Instances, lane::Lanes};
 use crate::supervision::Task;
 use crate::supervision::cleanup::{Cleanup, Finalize, Resource};
 use crate::{Application, Call, Error, Result, clock, storage};
@@ -137,8 +137,7 @@ impl<A: Application> Builder<A> {
             assembly: PhantomData,
         };
         let opened: Result<()> = async {
-            let registration = Registration::catalog(storage_catalog(), Lane::default())?;
-            runtime.operations.register_native(registration)?;
+            runtime.operations.register_native(storage_catalog(), Lane::default())?;
             storage
                 .start_with(Arc::new(()), |mut worker| {
                     let task = Task::spawn(move |_| async move {

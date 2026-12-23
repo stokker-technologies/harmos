@@ -54,14 +54,12 @@ pub type Result<T> = std::result::Result<T, Error>;
 /* === Public Functions === */
 
 pub fn builtins_catalog() -> crate::execution::operations::Catalog {
-    builtins_catalog_batch().named("harmos.builtins")
-}
-pub fn builtins_catalog_batch() -> crate::execution::__private::Catalog {
-    let mut batch = host_catalog();
-    batch.operations.extend(lifecycle_catalog().operations);
-    batch.operations.extend(storage_catalog().operations);
-    batch.operations.extend(streams_catalog().operations);
-    batch
+    let catalogs = [host_catalog(), lifecycle_catalog(), storage_catalog(), streams_catalog()];
+    crate::execution::operations::Catalog {
+        name: "harmos.builtins",
+        operations: catalogs.into_iter().flat_map(|catalog| catalog.operations).collect(),
+        services: vec![],
+    }
 }
 
 /* === Private Functions === */

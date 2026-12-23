@@ -502,19 +502,16 @@ impl<A: Application> Builder<A> {
         self
     }
 
-    pub(crate) fn catalog(&mut self, catalog: crate::operations::Catalog, lane: crate::operations::Lane) -> &mut Self {
-        use crate::operations::RegistrationExt;
+    pub fn catalog(&mut self, catalog: crate::operations::Catalog, lane: crate::operations::Lane) -> &mut Self {
         if !catalog.name.is_empty() && !self.operation_catalogs.insert(catalog.name) {
             self.configuration_errors.push(StartupError::DuplicateCatalog { name: catalog.name });
             return self;
         }
-        match catalog.build() {
-            Ok(batch) => self.with_registration(batch.lane(lane)),
-            Err(source) => {
-                self.configuration_errors.push(StartupError::Binding { source: Box::new(source) });
-                self
-            }
+        if let Err(source) = catalog.validate() {
+            self.configuration_errors.push(StartupError::Binding { source: Box::new(source) });
+            return self;
         }
+        self.bind_operations(crate::operations::CatalogBinding::new(catalog, lane))
     }
 
     // Configures Schema Preparation For Runtime-Owned Record And Stream Registrations.
@@ -536,10 +533,10 @@ impl<A: Application> Builder<A> {
                 states,
             } => {
                 if let Some(states) = states {
-                    self.catalog.states = self.catalog.states.clone().extend(states);
+                    self.catalog.states.entries.extend(states.entries);
                 }
                 if let Some(records) = records {
-                    self.catalog.record_registry = self.catalog.record_registry.clone().extend(records);
+                    self.catalog.record_registry.entries.extend(records.entries);
                     if let Err(source) = self.catalog.record_registry.validate() {
                         self.configuration_errors.push(StartupError::Binding {
                             source: Box::new(harmos_operations::execution::ServingError::Foundation(source)),
@@ -558,10 +555,6 @@ impl<A: Application> Builder<A> {
         self
     }
 
-    pub fn with_registration(&mut self, registration: crate::operations::Registration) -> &mut Self {
-        let binding = crate::operations::CatalogBinding::new(registration);
-        self.bind_operations(binding)
-    }
     pub fn lanes(&mut self, lanes: LaneSet) -> &mut Self {
         self.lanes = lanes;
         self

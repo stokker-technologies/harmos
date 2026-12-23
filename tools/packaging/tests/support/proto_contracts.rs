@@ -58,9 +58,11 @@ pub(crate) struct ReadOperation {
 }
 
 pub(crate) static READ_OPERATION_DESCRIPTION: ::harmos_operations::operations::WireDeclaration =
-    ::harmos_operations::operations::WireDeclaration::request::<ReadOperation>("read", POLICY)
-        .visibility(::harmos_operations::operations::Visibility::Public)
-        .grpc(::harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Read"));
+    ::harmos_operations::operations::WireDeclaration {
+        visibility: ::harmos_operations::operations::Visibility::Public,
+        grpc: Some(::harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Read")),
+        ..::harmos_operations::operations::WireDeclaration::request::<ReadOperation>("read", POLICY)
+    };
 
 pub(crate) const READ_OPERATION_OPERATION: ::harmos_operations::operations::OperationSpec<ReadOperation> =
     ::harmos_operations::operations::OperationSpec::<ReadOperation>::new(&READ_OPERATION_DESCRIPTION);
@@ -77,9 +79,11 @@ pub(crate) struct ExchangeOperation {
 }
 
 pub(crate) static EXCHANGE_OPERATION_DESCRIPTION: ::harmos_operations::operations::WireDeclaration =
-    ::harmos_operations::operations::WireDeclaration::request::<ExchangeOperation>("exchange", POLICY)
-        .visibility(::harmos_operations::operations::Visibility::Public)
-        .grpc(::harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Exchange"));
+    ::harmos_operations::operations::WireDeclaration {
+        visibility: ::harmos_operations::operations::Visibility::Public,
+        grpc: Some(::harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Exchange")),
+        ..::harmos_operations::operations::WireDeclaration::request::<ExchangeOperation>("exchange", POLICY)
+    };
 
 pub(crate) const EXCHANGE_OPERATION_OPERATION: ::harmos_operations::operations::OperationSpec<ExchangeOperation> =
     ::harmos_operations::operations::OperationSpec::<ExchangeOperation>::new(&EXCHANGE_OPERATION_DESCRIPTION);
@@ -96,9 +100,11 @@ pub(crate) struct UploadOperation {
 }
 
 pub(crate) static UPLOAD_OPERATION_DESCRIPTION: ::harmos_operations::operations::WireDeclaration =
-    ::harmos_operations::operations::WireDeclaration::request::<UploadOperation>("upload", POLICY)
-        .visibility(::harmos_operations::operations::Visibility::Public)
-        .grpc(::harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Upload"));
+    ::harmos_operations::operations::WireDeclaration {
+        visibility: ::harmos_operations::operations::Visibility::Public,
+        grpc: Some(::harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Upload")),
+        ..::harmos_operations::operations::WireDeclaration::request::<UploadOperation>("upload", POLICY)
+    };
 
 pub(crate) const UPLOAD_OPERATION_OPERATION: ::harmos_operations::operations::OperationSpec<UploadOperation> =
     ::harmos_operations::operations::OperationSpec::<UploadOperation>::new(&UPLOAD_OPERATION_DESCRIPTION);
@@ -115,9 +121,11 @@ pub(crate) struct DownloadOperation {
 }
 
 pub(crate) static DOWNLOAD_OPERATION_DESCRIPTION: ::harmos_operations::operations::WireDeclaration =
-    ::harmos_operations::operations::WireDeclaration::request::<DownloadOperation>("download", POLICY)
-        .visibility(::harmos_operations::operations::Visibility::Public)
-        .grpc(::harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Download"));
+    ::harmos_operations::operations::WireDeclaration {
+        visibility: ::harmos_operations::operations::Visibility::Public,
+        grpc: Some(::harmos_operations::operations::Grpc::new("test.host.v1", "Shapes", "Download")),
+        ..::harmos_operations::operations::WireDeclaration::request::<DownloadOperation>("download", POLICY)
+    };
 
 pub(crate) const DOWNLOAD_OPERATION_OPERATION: ::harmos_operations::operations::OperationSpec<DownloadOperation> =
     ::harmos_operations::operations::OperationSpec::<DownloadOperation>::new(&DOWNLOAD_OPERATION_DESCRIPTION);
@@ -136,9 +144,11 @@ pub(crate) struct AnnotatedOperation {
 }
 
 pub(crate) static ANNOTATED_OPERATION_DESCRIPTION: ::harmos_operations::operations::WireDeclaration =
-    ::harmos_operations::operations::WireDeclaration::request::<AnnotatedOperation>("annotate", POLICY)
-        .visibility(::harmos_operations::operations::Visibility::Public)
-        .grpc(::harmos_operations::operations::Grpc::new("test.host.v1", "Portable", "Annotate"));
+    ::harmos_operations::operations::WireDeclaration {
+        visibility: ::harmos_operations::operations::Visibility::Public,
+        grpc: Some(::harmos_operations::operations::Grpc::new("test.host.v1", "Portable", "Annotate")),
+        ..::harmos_operations::operations::WireDeclaration::request::<AnnotatedOperation>("annotate", POLICY)
+    };
 
 pub(crate) const ANNOTATED_OPERATION_OPERATION: ::harmos_operations::operations::OperationSpec<AnnotatedOperation> =
     ::harmos_operations::operations::OperationSpec::<AnnotatedOperation>::new(&ANNOTATED_OPERATION_DESCRIPTION);
@@ -154,9 +164,11 @@ pub(crate) struct EnvelopeOperation {
 }
 
 pub(crate) static ENVELOPE_OPERATION_DESCRIPTION: ::harmos_operations::operations::WireDeclaration =
-    ::harmos_operations::operations::WireDeclaration::request::<EnvelopeOperation>("wrap", POLICY)
-        .visibility(::harmos_operations::operations::Visibility::Public)
-        .grpc(::harmos_operations::operations::Grpc::new("test.host.v1", "Boxed", "Wrap"));
+    ::harmos_operations::operations::WireDeclaration {
+        visibility: ::harmos_operations::operations::Visibility::Public,
+        grpc: Some(::harmos_operations::operations::Grpc::new("test.host.v1", "Boxed", "Wrap")),
+        ..::harmos_operations::operations::WireDeclaration::request::<EnvelopeOperation>("wrap", POLICY)
+    };
 
 pub(crate) const ENVELOPE_OPERATION_OPERATION: ::harmos_operations::operations::OperationSpec<EnvelopeOperation> =
     ::harmos_operations::operations::OperationSpec::<EnvelopeOperation>::new(&ENVELOPE_OPERATION_DESCRIPTION);
@@ -164,16 +176,16 @@ pub(crate) const ENVELOPE_OPERATION_OPERATION: ::harmos_operations::operations::
 /* === Enums === */
 
 static ROUTES_CATALOG_DECLARATIONS: [harmos_operations::catalog::Node<harmos_operations::operations::WireDeclaration>; 4] = [
-    harmos_operations::catalog::Node::Leaf(READ_OPERATION_OPERATION.wire()),
-    harmos_operations::catalog::Node::Leaf(EXCHANGE_OPERATION_OPERATION.wire()),
-    harmos_operations::catalog::Node::Leaf(UPLOAD_OPERATION_OPERATION.wire()),
-    harmos_operations::catalog::Node::Leaf(DOWNLOAD_OPERATION_OPERATION.wire()),
+    harmos_operations::catalog::Node::Leaf(*READ_OPERATION_OPERATION.declaration),
+    harmos_operations::catalog::Node::Leaf(*EXCHANGE_OPERATION_OPERATION.declaration),
+    harmos_operations::catalog::Node::Leaf(*UPLOAD_OPERATION_OPERATION.declaration),
+    harmos_operations::catalog::Node::Leaf(*DOWNLOAD_OPERATION_OPERATION.declaration),
 ];
 static ROUTES_CATALOG_CALLEES: [harmos_operations::catalog::Node<&'static [harmos_operations::operations::WireDeclaration]>; 4] = [
-    harmos_operations::catalog::Node::Leaf(READ_OPERATION_OPERATION.callees()),
-    harmos_operations::catalog::Node::Leaf(EXCHANGE_OPERATION_OPERATION.callees()),
-    harmos_operations::catalog::Node::Leaf(UPLOAD_OPERATION_OPERATION.callees()),
-    harmos_operations::catalog::Node::Leaf(DOWNLOAD_OPERATION_OPERATION.callees()),
+    harmos_operations::catalog::Node::Leaf(READ_OPERATION_OPERATION.callees),
+    harmos_operations::catalog::Node::Leaf(EXCHANGE_OPERATION_OPERATION.callees),
+    harmos_operations::catalog::Node::Leaf(UPLOAD_OPERATION_OPERATION.callees),
+    harmos_operations::catalog::Node::Leaf(DOWNLOAD_OPERATION_OPERATION.callees),
 ];
 
 pub(crate) const ROUTES_CATALOG: harmos_operations::execution::operations::CatalogDescription =
@@ -185,9 +197,9 @@ pub(crate) const ROUTES_CATALOG: harmos_operations::execution::operations::Catal
     );
 
 static PORTABLE_CATALOG_DECLARATIONS: [harmos_operations::catalog::Node<harmos_operations::operations::WireDeclaration>; 1] =
-    [harmos_operations::catalog::Node::Leaf(ANNOTATED_OPERATION_OPERATION.wire())];
+    [harmos_operations::catalog::Node::Leaf(*ANNOTATED_OPERATION_OPERATION.declaration)];
 static PORTABLE_CATALOG_CALLEES: [harmos_operations::catalog::Node<&'static [harmos_operations::operations::WireDeclaration]>; 1] =
-    [harmos_operations::catalog::Node::Leaf(ANNOTATED_OPERATION_OPERATION.callees())];
+    [harmos_operations::catalog::Node::Leaf(ANNOTATED_OPERATION_OPERATION.callees)];
 
 pub(crate) const PORTABLE_CATALOG: harmos_operations::execution::operations::CatalogDescription =
     harmos_operations::execution::operations::CatalogDescription::new(
@@ -207,9 +219,9 @@ pub(crate) enum Delivered {
 }
 
 static BOXED_CATALOG_DECLARATIONS: [harmos_operations::catalog::Node<harmos_operations::operations::WireDeclaration>; 1] =
-    [harmos_operations::catalog::Node::Leaf(ENVELOPE_OPERATION_OPERATION.wire())];
+    [harmos_operations::catalog::Node::Leaf(*ENVELOPE_OPERATION_OPERATION.declaration)];
 static BOXED_CATALOG_CALLEES: [harmos_operations::catalog::Node<&'static [harmos_operations::operations::WireDeclaration]>; 1] =
-    [harmos_operations::catalog::Node::Leaf(ENVELOPE_OPERATION_OPERATION.callees())];
+    [harmos_operations::catalog::Node::Leaf(ENVELOPE_OPERATION_OPERATION.callees)];
 
 pub(crate) const BOXED_CATALOG: harmos_operations::execution::operations::CatalogDescription =
     harmos_operations::execution::operations::CatalogDescription::new(
