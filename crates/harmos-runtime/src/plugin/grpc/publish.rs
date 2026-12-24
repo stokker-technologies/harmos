@@ -824,14 +824,14 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
     let mut active = BTreeSet::new();
     let mut gaps = BTreeMap::<String, Gap>::new();
     // A Scoped Interval Demand Joins Its Unit's Window Schedule; Its Windows' Call Trees Are Marked.
-    let unit = cadence.and(operations.call_context().get::<Arc<Unit>>().cloned());
-    let operations = match &unit {
-        Some(_) => {
+    let unit = operations.call_context().get::<Arc<Unit>>().cloned();
+    let operations = match (&unit, cadence) {
+        (Some(_), Some(_)) => {
             let mut context = operations.call_context().clone();
             context.insert(WindowCall).map_err(invalid)?;
             operations.with_context(context)
         }
-        None => operations,
+        _ => operations,
     };
     let outcome = {
         let work = async {
@@ -839,12 +839,21 @@ async fn run(clock: &Clock, activity: Activity, demand: Demand) -> Result<(), Er
                 let row = row.as_ref().expect("device stream row");
                 // A Device Stream Publishes Whenever Its Device Produces a Sample.
                 let mut sequence = 0;
+                let mut flushes = unit.as_ref().map(|unit| unit.windows.device());
                 loop {
-                    let response = input
-                        .lock()
-                        .await
-                        .message()
-                        .await
+                    let flush = async {
+                        match &mut flushes {
+                            Some(flushes) => flushes.recv().await,
+                            None => future::pending().await,
+                        }
+                    };
+                    // Received Samples Come First, So a Flush Is Answered Only Once They Are Ingested.
+                    let received = tokio::select! {
+                        biased;
+                        received = async { input.lock().await.message().await } => received,
+                        _ = flush => continue,
+                    };
+                    let response = received
                         .map_err(|error| Error::Transport(error.to_string()))?
                         .ok_or_else(|| invalid("Read Device Samples: demand ended"))?;
                     if matches!(response.frame, Some(instance_samples_response::Frame::Batch(_))) {

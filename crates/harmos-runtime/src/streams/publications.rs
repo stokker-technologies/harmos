@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 // Local Imports
 use super::definition::{Contract, Windows};
+use super::ingest::Ingest;
 use super::{Demand, Gap, Holding, Item, Missed, Query, StreamManager, Wired, window};
 use crate::{Application, clock::Clock, state::Position, streams::Definition};
 use harmos_operations::StreamDeclaration;
@@ -405,8 +406,18 @@ impl StreamWriter {
     }
 
     pub(crate) async fn drained_at(&self, published: u64) -> Result<(), StreamPublicationError> {
+        self.wait_drained(|ingest| ingest.pending(published)).await
+    }
+
+    /// Wait Until Storage Has Taken Every Clocked Row Published on This Stream So Far.
+    pub(crate) async fn drained(&self) -> Result<(), StreamPublicationError> {
+        let published = self.stream.wired.window.latest_locked();
+        self.wait_drained(|ingest| ingest.pending_through(published)).await
+    }
+
+    async fn wait_drained(&self, pending: impl Fn(&Ingest) -> bool) -> Result<(), StreamPublicationError> {
         let mut progress = self.stream.ingest.watch();
-        while self.stream.ingest.pending(published) {
+        while pending(&self.stream.ingest) {
             if self.stream.closed.load(Ordering::Acquire) {
                 return Err(StreamPublicationError::Revoked);
             }

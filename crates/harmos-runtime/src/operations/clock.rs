@@ -29,7 +29,10 @@ use std::{
 
 // Third Party Imports
 use prost_types::Timestamp;
-use tokio::{sync::watch, time::Instant};
+use tokio::{
+    sync::{broadcast, mpsc, watch},
+    time::Instant,
+};
 
 // Local Imports
 use crate::{
@@ -64,11 +67,12 @@ pub(crate) struct Unit {
 }
 
 /// The Next Ungranted Sample of Each Interval Demand in One Unit, and the Latest Requested Cut.
-#[derive(Default)]
 pub(crate) struct Windows {
     due: watch::Sender<BTreeMap<u64, Instant>>,
     cut: watch::Sender<Option<Instant>>,
     next: AtomicU64,
+    /// Asks Each Device Demand to Drop the Sender Once It Has Ingested Every Sample It Received.
+    received: broadcast::Sender<mpsc::Sender<()>>,
 }
 
 /// One Demand's Place in Its Unit's Window Schedule; Dropping It Leaves the Schedule.
@@ -92,7 +96,7 @@ impl Unit {
             clock,
             wind_down: WindDown::default(),
             pending: Mutex::new(Some(Vec::new())),
-            windows: Arc::default(),
+            windows: Arc::new(Windows::new()),
         }
     }
 
@@ -117,6 +121,29 @@ impl Unit {
 }
 
 impl Windows {
+    fn new() -> Self {
+        Self {
+            due: watch::Sender::default(),
+            cut: watch::Sender::default(),
+            next: AtomicU64::new(0),
+            received: broadcast::Sender::new(16),
+        }
+    }
+
+    /// Follow the Requests to Ingest What a Device Demand Has Received.
+    pub(crate) fn device(&self) -> broadcast::Receiver<mpsc::Sender<()>> {
+        self.received.subscribe()
+    }
+
+    /// Resolve Once Every Interval Demand Has Published Its Samples Due by `at`, and Every Device Demand What It Received.
+    pub(crate) async fn publish_through(&self, at: Instant) {
+        let (asked, mut ingested) = mpsc::channel(1);
+        // Without a Device Demand the Request Has No Receiver and Is Dropped at Once.
+        let _ = self.received.send(asked);
+        self.committed_through(at).await;
+        while ingested.recv().await.is_some() {}
+    }
+
     pub(crate) fn schedule(self: &Arc<Self>, due: Instant) -> Schedule {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         self.due.send_modify(|windows| {
