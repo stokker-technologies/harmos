@@ -69,6 +69,11 @@ impl Ingest {
         self.wake();
     }
 
+    /// Whether a Tracked Row at or Before `cursor` Has Not Drained Yet.
+    pub(crate) fn pending_through(&self, cursor: u64) -> bool {
+        self.work.lock().expect("stream work lock is healthy").first_key_value().is_some_and(|(pending, _)| *pending <= cursor)
+    }
+
     pub(crate) fn pending(&self, cursor: u64) -> bool {
         self.work.lock().expect("stream work lock is healthy").contains_key(&cursor)
     }

@@ -338,6 +338,42 @@ async fn closing_against_a_plugin_that_ignores_half_close_is_bounded_by_stop_gra
 }
 
 #[tokio::test]
+async fn a_flush_waits_for_storage_to_take_a_received_device_sample_within_stop_grace() {
+    // The Device Answers the Scope With One Sample, Which Storage Holds.
+    let host = HostFixture::new().await;
+    let remote = device().await;
+    let attached = host.runtime.attach_grpc(Placement::Remote(remote.address.clone()), settings()).await.unwrap();
+    let (clock, _) = Clock::virtual_at(SystemTime::UNIX_EPOCH);
+    let binding = host.runtime.bind_grpc(&attached.activation().unwrap(), "unit/device", clock, &CallContext::default()).await.unwrap();
+    host.signals.storage_hold.store(true, Ordering::SeqCst);
+    binding.start_samples(["fixture.probe"]).await.unwrap();
+    host.signals.storage_entered.notified().await;
+
+    // Storage That Never Takes the Sample Ends the Flush at Its Grace.
+    let grace = settings().stop_grace;
+    let deadline = host.clock.read().instant + grace;
+    let (flushed, ()) = tokio::join!(binding.flush_samples(), async {
+        host.clock.registered_at(deadline).await;
+        host.clock.advance_by(grace);
+    });
+    assert!(matches!(flushed, Err(Error::Deadline { action: "Flush Scoped Samples" })), "Name the Bounded Action: {flushed:?}");
+
+    // The Flush Follows the Sample Into Storage, and an Idle Device Holds No Later One.
+    {
+        let flushing = binding.flush_samples();
+        tokio::pin!(flushing);
+        assert!(pending(flushing.as_mut()).await, "Wait While Storage Holds the Sample");
+        host.signals.storage_release.notify_one();
+        flushing.await.unwrap();
+    }
+    assert_eq!(rows(&host, "unit/device"), 1);
+    binding.flush_samples().await.unwrap();
+    binding.close().await.unwrap();
+    attached.stop("Story Complete").await.unwrap();
+    host.runtime.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_running_plugin_that_exits_reports_its_standard_error_tail() {
     // A Managed Process Fronting an In-Process Plugin Writes to Standard Error, Then Exits, Once Running.
     let host = HostFixture::new().await;

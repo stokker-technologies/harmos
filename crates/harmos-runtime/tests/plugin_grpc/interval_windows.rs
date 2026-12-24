@@ -16,12 +16,18 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::time::{Duration, SystemTime};
+use std::{
+    sync::atomic::Ordering,
+    time::{Duration, SystemTime},
+};
 
 // Third Party Imports
 
 // Local Imports
-use super::{invoke_support::HostFixture, support};
+use super::{
+    invoke_support::{HostFixture, pending},
+    support,
+};
 use harmos_runtime::operations::CallContext;
 use harmos_runtime::{
     clock::{Clock, Source},
@@ -190,6 +196,45 @@ async fn a_sampling_scope_pauses_only_its_requested_streams_unscoped_schedule_wi
     let expected = [1, 4, 7, 10, 13, 16].map(|second| (second * SECOND, 3, None));
     assert_eq!(windows, expected, "Keep Sampling an Unrequested Stream Under the Unscoped Demand");
     assert!(overridden(&host).iter().all(|(_, _, scope)| scope.is_none()), "Sample No Unrequested Stream in the Scope");
+    unit.close().await.unwrap();
+    attached.stop("Story Complete").await.unwrap();
+    host.runtime.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_flush_stores_every_sample_due_by_now_and_keeps_the_demand_open() {
+    // A Scope Samples Once per Second in Four-Second Windows on Its Own Clock.
+    let host = HostFixture::new().await;
+    let sdk = host.sdk("windows").await;
+    let attached = host.runtime.attach_grpc(Placement::Remote(sdk.address.clone()), settings()).await.unwrap();
+    let (clock, time) = Clock::virtual_at(SystemTime::UNIX_EPOCH);
+    let unit = host.runtime.bind_grpc(&attached.activation().unwrap(), "unit/flush", clock, &CallContext::default()).await.unwrap();
+    unit.flush_samples().await.unwrap();
+    unit.start_samples(["fixture.counts"]).await.unwrap();
+    let windows = || host.batches_of("fixture.counts").into_iter().map(|(start, count, _)| (start, count)).collect::<Vec<_>>();
+
+    // Half a Window In, a Flush Returns Only Once the Two Samples Due So Far Are Stored.
+    time.advance_by(Duration::from_secs(2)).await;
+    assert!(windows().is_empty(), "Grant No Window Before Its End");
+    host.signals.storage_hold.store(true, Ordering::SeqCst);
+    {
+        let flushing = unit.flush_samples();
+        tokio::pin!(flushing);
+        tokio::select! {
+            result = &mut flushing => panic!("Storage Still Holds the Samples: {result:?}"),
+            () = host.signals.storage_entered.notified() => {},
+        }
+        assert!(pending(flushing.as_mut()).await);
+        host.signals.storage_release.notify_one();
+        flushing.await.unwrap();
+    }
+    assert_eq!(windows(), [(SECOND, 2)], "Store the Samples Due by the Flush");
+    unit.flush_samples().await.unwrap();
+    assert_eq!(windows().len(), 1, "Sample Nothing Twice at One Instant");
+
+    // The Window Still Ends on Its Grid, Then the Next One Is Whole.
+    time.advance_until(Duration::from_secs(10), || windows().len() == 3).await.unwrap();
+    assert_eq!(windows(), [(SECOND, 2), (3 * SECOND, 2), (5 * SECOND, 4)]);
     unit.close().await.unwrap();
     attached.stop("Story Complete").await.unwrap();
     host.runtime.stop().await.unwrap();

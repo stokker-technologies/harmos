@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 // Third Party Imports
 use tokio::sync::{mpsc, oneshot, watch};
@@ -27,7 +27,7 @@ use crate::{
     Application, Runtime,
     clock::Clock,
     operations::{CallContext, Manager, clock::Unit},
-    streams::Gap,
+    streams::{Gap, StreamRegistration},
 };
 use harmos_operations::clock::WindDown;
 
@@ -54,6 +54,10 @@ struct Binding<A: Application> {
 pub struct ScopedBinding {
     operations: Manager,
     samples: mpsc::Sender<Samples>,
+    registration: Arc<StreamRegistration>,
+    unit: Arc<Unit>,
+    host: Clock,
+    grace: Duration,
     close: watch::Sender<bool>,
     completed: watch::Receiver<Option<Outcome>>,
     reports: Option<mpsc::UnboundedReceiver<ObserverReport>>,
@@ -147,7 +151,7 @@ impl ScopedBinding {
             host: manager.clock().clone(),
             clock,
             operations: operations.clone(),
-            unit,
+            unit: unit.clone(),
         };
         {
             // Admission, Registration and Ownership Change Together Under the Attachment's Lock.
@@ -166,6 +170,10 @@ impl ScopedBinding {
         Ok(ScopedBinding {
             operations,
             samples,
+            registration: source.registration.clone(),
+            unit,
+            host: manager.clock().clone(),
+            grace: source.settings.stop_grace,
             close,
             completed: completion,
             reports: Some(reports),
@@ -362,6 +370,25 @@ impl ScopedBinding {
     /// Settle Only the Scope's Samples Demand Within `stop_grace`; Calls Stay Open.
     pub async fn stop_samples(&self) -> Result<(), Error> {
         self.request(|reply| Samples::Stop(None, reply), "Stop Scoped Samples").await
+    }
+
+    /// Sample Through Now and Wait, Within `stop_grace`, Until Storage Has Taken Every Sample Up to Here; Demand Stays Open.
+    ///
+    /// What the product stores next therefore follows them. Interval streams answer their current window early; device
+    /// streams store what has arrived. A stream whose demand has ended owes nothing here: `stop_samples` or `close` reports
+    /// its failure.
+    pub async fn flush_samples(&self) -> Result<(), Error> {
+        const ACTION: &str = "Flush Scoped Samples";
+        let at = self.unit.clock.now();
+        let flush = async {
+            self.unit.windows.publish_through(at).await;
+            for lease in self.registration.leases() {
+                lease.drained().await.map_err(|error| Error::Invalid(format!("{ACTION}: {error}")))?;
+            }
+            Ok(())
+        };
+        let activity = self.host.activity(ACTION);
+        activity.wait(self.host.timeout_at(self.host.now() + self.grace, flush)).await.unwrap_or(Err(Error::Deadline { action: ACTION }))
     }
 
     async fn request<T: Send>(
