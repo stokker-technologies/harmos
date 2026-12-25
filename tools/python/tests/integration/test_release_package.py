@@ -114,6 +114,7 @@ class ReleasePackage(unittest.TestCase):
             windows-x86_64 = "x86_64-pc-windows-msvc"
             """)
             (directory / "LICENSE").write_text("Fixture License")
+            (directory / "NOTICE").write_text("Fixture Notice")
             wheel = io.BytesIO()
             archive = zipfile.ZipFile(wheel, "w")
             try:

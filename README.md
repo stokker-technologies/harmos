@@ -79,7 +79,7 @@ it to your project's `mise.toml`:
 
 ```toml
 [tools]
-"cargo:https://github.com/stokker-technologies/harmos" = { version = "tag:v0.1.29", crate = "harmos-cli", bin = "harmos" }
+"cargo:https://github.com/stokker-technologies/harmos" = { version = "tag:v0.1.45", crate = "harmos-cli", bin = "harmos" }
 ```
 
 ```sh
