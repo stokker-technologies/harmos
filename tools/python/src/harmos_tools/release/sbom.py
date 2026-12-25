@@ -107,7 +107,7 @@ def generate(directory: Path, abi: str, output: Path) -> None:
     policy.write_json(
         output / "python/any/sdk.cdx.json", {"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1, "components": python}
     )
-    (output / "NOTICE").write_text(harmos_tools.package.run.regular(directory, "LICENSE").read_text(encoding="utf-8"), encoding="utf-8")
+    (output / "NOTICE").write_text(harmos_tools.package.run.regular(directory, "NOTICE").read_text(encoding="utf-8"), encoding="utf-8")
     (output / "THIRD-PARTY-NOTICES").write_text("\n\n".join(notices) + "\n", encoding="utf-8")
 
 
