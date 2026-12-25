@@ -33,15 +33,12 @@ harmos-operations = { workspace = true, features = ["grpc", "lifecycle", "stream
 harmos-protocol = { workspace = true }
 harmos-runtime = { workspace = true, features = ["grpc", "plugin-guest"] }
 harmos-storage = { workspace = true, features = ["testing"] }
-harmos = { workspace = true, features = ["wasm"] }
-schematic-operations = { path = "../examples/schematic/operations" }
 
 # Error Handling
 thiserror = { workspace = true, default-features = true }
 
 # Logging
 tracing = { workspace = true, default-features = true }
-tracing-perfetto-file = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 # Utilities
@@ -62,6 +59,16 @@ tokio = { workspace = true, default-features = true, features = ["macros", "proc
 
 # Networking
 tonic = { workspace = true, default-features = true }
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Local
+harmos = { workspace = true, features = ["wasm"] }
+schematic-operations = { path = "../examples/schematic/operations" }
+
+# Logging
+tracing-perfetto-file = { workspace = true }
 
 # Testing
 criterion = { workspace = true, default-features = false }

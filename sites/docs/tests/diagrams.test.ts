@@ -328,7 +328,7 @@ test("fixture build inlines both themes with selectable text and unique referenc
   );
   assert.ok(diagrams.every((match) => /role="img"/.test(match[0]) && /aria-label="[^"]+"/.test(match[0])));
   assert.match(html, /<text\b/);
-  assert.match(html, /data:application\/font/);
+  assert.match(html, /data:font\/woff2/);
   const identifiers = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
   assert.equal(new Set(identifiers).size, identifiers.length);
   for (const reference of html.matchAll(/url\(#([^)]+)\)/g)) {

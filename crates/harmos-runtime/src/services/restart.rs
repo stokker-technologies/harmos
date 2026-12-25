@@ -19,7 +19,7 @@
 
 // Standard Library Imports
 use std::future::Future;
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::task::Poll;
@@ -145,7 +145,7 @@ async fn supervise<F>(
 where
     F: Future<Output = std::result::Result<std::result::Result<(), Failure>, crate::supervision::Failure>>,
 {
-    let mut attempt = Box::pin(attempt);
+    let mut attempt = pin!(attempt);
     let mut readiness_observed = false;
     let mut health_wait: Option<HealthWait> = None;
 

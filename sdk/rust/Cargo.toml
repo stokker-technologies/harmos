@@ -48,7 +48,6 @@ tracing = { workspace = true }
 # Utilities
 bytes = { workspace = true }
 semver = { workspace = true }
-wit-bindgen = { workspace = true, default-features = true, features = ["async-spawn", "inter-task-wakeup"], optional = true }
 
 # Serialization
 prost = { workspace = true, features = ["derive", "std"] }
@@ -98,6 +97,9 @@ tokio = { workspace = true, features = ["net"] }
 # Networking
 tonic = { workspace = true, features = ["router", "transport"] }
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Utilities
+wit-bindgen = { workspace = true, default-features = true, features = ["async-spawn", "inter-task-wakeup"], optional = true }
 
 # === Test Targets === #
 

@@ -18,7 +18,7 @@
 // Standard Library Imports
 use std::future::Future;
 use std::num::NonZeroUsize;
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::sync::atomic::Ordering;
 use std::task::Poll;
 
@@ -109,7 +109,7 @@ async fn a_waiter_past_its_deadline_leaves_and_the_next_proceeds_once_capacity_f
     let deadline = Notify::new();
     deadline.notify_one();
     {
-        let mut abandoned = Box::pin(append(&f, "late", &late, vec![2; 8]));
+        let mut abandoned = pin!(append(&f, "late", &late, vec![2; 8]));
         assert!(events::until(abandoned.as_mut(), deadline.notified()).await.is_ok());
     }
     assert_eq!(pending(&f), (BUDGET, 1));

@@ -3,6 +3,8 @@
     <RepoRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '../..'))</RepoRoot>
     <ProtoRoot>$(RepoRoot)proto/</ProtoRoot>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- The Pinned SDK Ships Only the .NET 11 Runtime; Programs Built for .NET 10 Run on It. -->
+    <RollForward>Major</RollForward>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

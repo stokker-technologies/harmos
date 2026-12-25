@@ -29,7 +29,7 @@ serde_json = { version = "1.0.154", default-features = false, features = ["std"]
 name = "harmos-sandbox-guest"
 description = "The guest the host harness drives through every sandbox behaviour"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.101"
 license = "Apache-2.0"
 version = "0.1.45"
 publish = false

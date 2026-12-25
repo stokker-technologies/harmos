@@ -169,7 +169,7 @@ async fn schema_registry_roundtrip() {
     f.data.control.block_write.store(true, Ordering::SeqCst);
     let lost = schema_request(&f, "lost-schema-reply");
     {
-        let mut call = Box::pin(f.runtime.operations.call_native::<harmos_operations::storage::SetSchema>(lost.clone()));
+        let mut call = std::pin::pin!(f.runtime.operations.call_native::<harmos_operations::storage::SetSchema>(lost.clone()));
         assert!(crate::support::events::until(call.as_mut(), f.data.control.write_entered.notified()).await.is_ok());
     }
     f.data.control.block_write.store(false, Ordering::SeqCst);
