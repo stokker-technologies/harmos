@@ -286,7 +286,7 @@ pub(crate) mod tests {
     impl std::task::Wake for Delivery {
         fn wake(self: Arc<Self>) {
             let before = self.clock.now();
-            let mut advance = Box::pin(self.controller.advance_by(Duration::from_secs(1)));
+            let mut advance = std::pin::pin!(self.controller.advance_by(Duration::from_secs(1)));
             let _ = advance.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop()));
             if self.clock.now() != before {
                 self.moved.store(true, std::sync::atomic::Ordering::SeqCst);

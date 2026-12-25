@@ -219,8 +219,9 @@ run = [
 hide = true
 description = "Lint Rust over Every Product and Tests Selection"
 usage = 'flag "--extended"'
+# Cargo 1.101 Reports Used Dev-Dependencies of Packages Without a Library as Unused Under the Test Profile.
 run = [
-  "{{vars.tools}} harmos_tools.build.cargo -- --locked --workspace --lib --bins --tests --profile test --features harmos/wasm,harmos-runtime/plugin-guest,harmos-runtime/ssh,harmos-packaging/generate-python",
+  "{{vars.tools}} harmos_tools.build.cargo -- --locked --workspace --lib --bins --tests --profile dev --features harmos/wasm,harmos-runtime/plugin-guest,harmos-runtime/ssh,harmos-packaging/generate-python",
   "{{vars.tools}} harmos_tools.build.cargo -- --locked --profile dev --manifest-path examples/schematic/Cargo.toml -p schematic-cli -p schematic-sidecar",
   "{{vars.tools}} harmos_tools.build.cargo -- --locked --profile dev --manifest-path examples/schematic/Cargo.toml -p schematic-guest --target wasm32-unknown-unknown",
   "{{vars.tools}} harmos_tools.build.cargo -- --locked --profile test --manifest-path sdk/rust/tests/fixtures/sandbox/Cargo.toml -p harmos-sandbox-guest --target wasm32-unknown-unknown",
