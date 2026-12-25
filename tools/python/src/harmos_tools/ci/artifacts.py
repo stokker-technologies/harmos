@@ -13,6 +13,7 @@
 import argparse
 import glob
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -162,21 +163,14 @@ def main() -> None:
 
 
 def _tar() -> str:
-    found = shutil.which("tar")
+    # Windows' Own tar Comes First on PATH, as the .NET Installer Needs; Archives Need the First GNU tar.
+    candidates = (shutil.which("tar", path=directory) for directory in os.get_exec_path())
+    found = next((path for path in candidates if path and _version(path).startswith("tar (GNU tar)")), None)
     if found is None:
         raise RuntimeError(
             "artifact transport requires GNU tar from the configured image; "
             "Correct the workflow artifact paths and regenerate the selected artifacts"
         )
-    # Run the Native Command
-    command = [found, "--version"]
-    version = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-        creationflags=spawn_flags(),
-        check=True,
-    ).stdout
     # Run the Native Command
     command = [found, "--help"]
     capabilities = subprocess.run(
@@ -186,12 +180,16 @@ def _tar() -> str:
         creationflags=spawn_flags(),
         check=True,
     ).stdout
-    if not version.startswith("tar (GNU tar)") or not all(option in capabilities for option in ("--force-local", "--use-compress-program")):
+    if not all(option in capabilities for option in ("--force-local", "--use-compress-program")):
         raise RuntimeError(
             "configured tar lacks required GNU archive capabilities; "
             "Correct the workflow artifact paths and regenerate the selected artifacts"
         )
     return found
+
+
+def _version(program: str) -> str:
+    return subprocess.run([program, "--version"], capture_output=True, text=True, creationflags=spawn_flags(), check=True).stdout
 
 
 def _member(member: tarfile.TarInfo, destination: str) -> tarfile.TarInfo:
