@@ -184,28 +184,10 @@ def windows(workspace: Path) -> None:
     finally:
         bundle.close()
     compressor = archive.parent / "zstd-v1.5.7-win64"
-    candidates = [Path(item.strip('"')) / "tar.exe" for item in os.environ["PATH"].split(os.pathsep)]
-    git = shutil.which("git")
-    if git:
-        candidates += [Path(git).parent.parent / "usr/bin/tar.exe"]
-    tar = next(
-        (
-            path
-            for path in candidates
-            if path.is_file()
-            and "GNU tar"
-            in subprocess.run([str(path), "--version"], capture_output=True, text=True, check=False, creationflags=spawn_flags()).stdout
-        ),
-        None,
-    )
-    if tar is None:
-        raise RuntimeError(
-            "GNU tar is required from the standard Git image; Correct the pinned CI image prerequisites and bootstrap configuration"
-        )
     compiler = shutil.which("cl")
     if compiler is None:
         raise RuntimeError("MSVC compiler is required; Correct the pinned CI image prerequisites and bootstrap configuration")
-    export({"PATH": os.pathsep.join([str(Path(compiler).parent), str(compressor), str(tar.parent), os.environ["PATH"]])})
+    export({"PATH": os.pathsep.join([str(Path(compiler).parent), str(compressor), os.environ["PATH"]])})
     if not shutil.which("cl") or not shutil.which("link"):
         raise RuntimeError("MSVC compiler and linker are required; Correct the pinned CI image prerequisites and bootstrap configuration")
 

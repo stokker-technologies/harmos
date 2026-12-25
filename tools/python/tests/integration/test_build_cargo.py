@@ -69,7 +69,7 @@ class FocusedCargoTests(unittest.TestCase):
                 child = MagicMock()
                 child.poll.return_value = 0
                 child.returncode = 0
-                information = {"cache_location": "Local disk: test-cache", "version": compiler.SERIES + "0", "stats": {}}
+                information = {"cache_location": "Local disk: test-cache", "stats": {}}
                 environment = {"SCCACHE_LOCAL_RW_MODE": "READ_ONLY"}
                 with (
                     patch.object(compiler.subprocess, "Popen", side_effect=[server, child]) as launch,
