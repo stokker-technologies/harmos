@@ -14,7 +14,7 @@ lockfile = true
 # === Tools === #
 
 [tools]
-cmake = "4.1.2"
+cmake = "4.5.2"
 ninja = "1.13.2"
 
 # === Tasks === #

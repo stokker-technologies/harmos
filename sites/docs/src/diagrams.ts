@@ -183,7 +183,7 @@ function parseOptions(properties: string | Record<string, string | null | undefi
     sketch: false,
   };
   if (!["dagre", "elk", "tala"].includes(options.layout)) {
-    throw new Error("Invalid prop layout; choose dagre, elk or tala from d2 0.9.0.");
+    throw new Error("Invalid prop layout; choose dagre, elk or tala from d2 0.12.0.");
   }
   for (const prop of ["theme", "dark-theme", "pad"] as const) {
     const value = values[prop];

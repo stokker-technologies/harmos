@@ -10,7 +10,7 @@ exclude = ["sdk/rust/tests/fixtures/sandbox", "examples/schematic"]
 [workspace.package]
 version = "0.1.45"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.101"
 license = "Apache-2.0"
 repository = "https://github.com/stokker-technologies/harmos"
 readme = "README.md"
