@@ -115,4 +115,7 @@ if __name__ == "__main__":
     expected = os.environ["RELEASE_TARGET_SHA"]
     if sha != expected:
         raise ValueError("release checkout differs from target revision; Use the checkout at RELEASE_TARGET_SHA")
+    # The Publishing Token May Only Write Contents; The Job Token Reads Runs And Checks.
+    if os.environ.get("GITHUB_TOKEN"):
+        os.environ["GH_TOKEN"] = os.environ["GITHUB_TOKEN"]
     wait(sha, review.pages)
