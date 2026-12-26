@@ -1,0 +1,301 @@
+name: Nightly
+run-name: Nightly / Validation
+'on':
+  schedule:
+  - cron: 0 */4 * * *
+  workflow_dispatch: {}
+permissions:
+  actions: read
+  contents: read
+env:
+  PROFILE: release
+  MISE_LOCKED: '1'
+  MISE_EXPERIMENTAL: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  pnpm_config_store_dir: ${{ github.workspace }}/.cache/pnpm
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+jobs:
+  freshness:
+    # The Schedule Fires On dev, Which Dispatches Nightly Onto An Open release/v* Review Branch.
+    if: github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/release/v')
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+    name: Check / Nightly / Freshness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.freshness.outputs.build }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
+    - name: Run Project Task
+      run: mise run ci -- nightly-freshness
+      env:
+        GH_TOKEN: ${{ github.token }}
+      id: freshness
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
+        != 'true'
+      with:
+        key: ${{ steps.setup.outputs.cargo_downloads-cache-primary-key }}
+        path: ${{ steps.setup.outputs.cargo_downloads-path }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.mise-cache-hit != 'true'
+      with:
+        key: ${{ steps.setup.outputs.mise-cache-primary-key }}
+        path: ${{ steps.setup.outputs.mise-path }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.uv-cache-hit != 'true'
+      with:
+        key: ${{ steps.setup.outputs.uv-cache-primary-key }}
+        path: ${{ steps.setup.outputs.uv-path }}
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+  impact:
+    needs: [freshness]
+    if: needs.freshness.outputs.build == 'true'
+    name: Check / CI / Impact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      check_matrix: ${{ steps.impact.outputs.check_matrix }}
+      test_matrix: ${{ steps.impact.outputs.test_matrix }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - name: Plan Every Job
+      id: impact
+      run: mise run ci:impact -- --event nightly
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+  docs:
+    name: Build
+    needs: [freshness]
+    if: needs.freshness.outputs.build == 'true'
+    uses: ./.github/workflows/validate-build-docs.yml
+    with:
+      channel: nightly
+      profile: release
+  docs_image:
+    name: Publish / Docs Image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The Report Publishes This Run's benchmarks.json, Which The Image Places Beside The Development Entry.
+    needs:
+    - freshness
+    - docs
+    - report
+    if: needs.freshness.outputs.build == 'true' && !cancelled() && needs.docs.result == 'success'
+    permissions:
+      contents: read
+      packages: write
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: ghcr.io/stokker-technologies/harmos-docs:nightly
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-docs-release-any
+        path: target/docs
+    - name: Assemble Current Entry and Published Release Lines
+      run: mise run docs:image
+    - name: Authenticate to the Registry
+      run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+    - name: Build and Publish the Documentation Image
+      run: |
+        docker build --file sites/docs/Dockerfile --build-arg "REVISION=$GITHUB_SHA" --tag "$IMAGE" target/docs/image
+        docker push "$IMAGE"
+  check:
+    name: Check
+    needs:
+    - freshness
+    - impact
+    if: needs.freshness.outputs.build == 'true'
+    uses: ./.github/workflows/validate-check.yml
+    with:
+      check-matrix: ${{ needs.impact.outputs.check_matrix }}
+      profile: release
+  build_product:
+    name: Build
+    needs:
+    - freshness
+    if: needs.freshness.outputs.build == 'true'
+    uses: ./.github/workflows/validate-build-product.yml
+    with:
+      profile: release
+  build_tests:
+    name: Build
+    needs:
+    - freshness
+    if: needs.freshness.outputs.build == 'true'
+    uses: ./.github/workflows/validate-build-tests.yml
+    with:
+      profile: release
+  build_bench:
+    name: Build
+    needs:
+    - freshness
+    if: needs.freshness.outputs.build == 'true'
+    uses: ./.github/workflows/validate-build-bench.yml
+    with:
+      profile: release
+  check_generated:
+    name: Check
+    needs:
+    - build_product
+    uses: ./.github/workflows/validate-check-product.yml
+    with:
+      profile: release
+  test_unit:
+    name: Test
+    needs:
+    - build_tests
+    uses: ./.github/workflows/validate-test-unit.yml
+    with:
+      profile: release
+  test:
+    name: Test
+    needs:
+    - build_product
+    - build_tests
+    - impact
+    uses: ./.github/workflows/validate-test.yml
+    with:
+      test-matrix: ${{ needs.impact.outputs.test_matrix }}
+      profile: release
+  coverage:
+    name: Test
+    needs:
+    - build_product
+    - build_tests
+    uses: ./.github/workflows/validate-coverage.yml
+    with:
+      profile: release
+  bench:
+    name: Bench
+    needs:
+    - build_bench
+    uses: ./.github/workflows/validate-bench.yml
+    with:
+      profile: release
+  package:
+    name: Package
+    needs:
+    - build_product
+    uses: ./.github/workflows/validate-package.yml
+    with:
+      profile: release
+  rehearsal:
+    # Advisory: Nightly Publication Never Needs This Job.
+    name: Release / Rehearsal
+    needs:
+    - package
+    uses: ./.github/workflows/publish.yml
+    with:
+      channel: nightly
+      profile: release
+      rehearse: true
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      id-token: write
+      attestations: write
+  preflight:
+    # Advisory: Nightly Publication Never Needs This Job.
+    name: Release / Preflight
+    needs: [freshness]
+    if: needs.freshness.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - name: Run Project Task
+      run: mise run release:preflight --
+    env:
+      MISE_ENABLE_TOOLS: git-cliff,python,rust,uv
+      GH_TOKEN: ${{ github.token }}
+    permissions:
+      contents: read
+  publish:
+    needs: [package]
+    if: needs.package.result == 'success' && !cancelled()
+    uses: ./.github/workflows/publish.yml
+    secrets: inherit
+    with:
+      channel: nightly
+      profile: release
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      id-token: write
+      attestations: write
+  report:
+    needs:
+    - impact
+    - docs
+    - check
+    - rehearsal
+    - coverage
+    - build_bench
+    - build_product
+    - build_tests
+    - package
+    - publish
+    - verify
+    - check_generated
+    - test
+    - test_unit
+    - bench
+    if: needs.publish.result == 'success' && !cancelled()
+    uses: ./.github/workflows/publish.yml
+    with:
+      channel: nightly
+      profile: release
+      report: true
+      results: ${{ toJSON(needs) }}
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      id-token: write
+      attestations: write
+  verify:
+    needs: [publish]
+    if: needs.publish.result == 'success' && !cancelled()
+    uses: ./.github/workflows/verify.yml
+    with:
+      channel: nightly
+      profile: release
+    permissions:
+      contents: read
+      actions: read

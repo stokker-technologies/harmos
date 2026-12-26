@@ -1,0 +1,8 @@
+# Stored formats released by this crate. Entries are append-only.
+# Checked by harmos_storage::conformance::formats::check; set HARMOS_UPDATE_LOCK=1 to append.
+
+[layout."harmos.memory"]
+1 = "sha256:bb3d69b9b4231031d1c7d28ca81598bcc69bcc40eb19fb021c88279b270ee0e1"
+
+[layout."harmos.memory.recovery"]
+1 = "sha256:17e916bc81f0e79683f533132f0eef4e915fc3f079d88470989642c1be658896"

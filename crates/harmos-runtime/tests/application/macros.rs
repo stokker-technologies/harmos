@@ -1,0 +1,660 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::collections::BTreeMap;
+
+// Third Party Imports
+
+// Local Imports
+use self::sheet::{Erase, Fact, Noted, Rename, Sheet, Studio, Untitled, change_state_catalog, fact_registry};
+use crate::application::support;
+use harmos_runtime::{Error, Runtime, runtime::Registration, state::Focus, state::Kind, state::Position};
+
+/* === Private Functions === */
+
+#[tokio::test]
+async fn product_commits_refuses() {
+    let runtime = studio().await;
+    let handle = runtime.state.as_principal(support::alice());
+
+    // A leaf-typed commit, as the target API spells it: the catalog aggregates
+    // into the application's own error, so the extraction is the reflexive one.
+    let first = handle.commit(sheet::rename("draft")).await.expect("accepted");
+    assert_eq!(title(&runtime).await, "draft");
+
+    let refused = handle.commit(Rename { to: String::new() }).await;
+    assert!(matches!(refused, Err(Error::Rejected(Untitled))));
+    assert_eq!(runtime.state.applied(), first.position);
+
+    // The Entry Explicitly Registers The Authored Inverse.
+    handle.undo(support::alice(), Focus::all()).await.expect("a rename comes back");
+    assert_eq!(title(&runtime).await, "origin");
+
+    handle.commit(Erase).await.expect("accepted");
+    assert!(
+        matches!(handle.undo(support::alice(), Focus::all()).await, Err(Error::NothingToUndo)),
+        "an erase has no Invertible implementation, so it is a barrier"
+    );
+}
+
+#[tokio::test]
+async fn catalog_declares_records() {
+    {
+        let registered: BTreeMap<(String, u32), Kind> = definitions_of::<Studio>(change_state_catalog())
+            .into_iter()
+            .chain(definitions_of::<Studio>(fact_registry()))
+            .map(|(kind, id, version)| ((id.as_str().to_owned(), version), kind))
+            .collect();
+
+        assert_eq!(
+            registered,
+            BTreeMap::from([
+                (("sheet.erase".to_owned(), sheet::Erase::ENTRY.definition().1), Kind::Transaction),
+                (("sheet.noted".to_owned(), <Noted as harmos_runtime::Identified>::definition().1), Kind::Record),
+                (("sheet.rename".to_owned(), Rename::ENTRY.definition().1), Kind::Transaction),
+            ]),
+            "one variant per current definition"
+        );
+    }
+    {
+        let runtime = studio().await;
+
+        let noted = runtime.records.publish(Noted("exported".to_owned())).await.expect("a fact cannot be refused");
+        let facts: Vec<Fact> =
+            runtime.state.query::<Fact>(Position::ORIGIN).await.map(|entry| entry.expect("the tail holds it").value).collect();
+
+        assert_eq!(noted.position, Position(1));
+        assert_eq!(facts, vec![Fact::Noted(Noted("exported".to_owned()))]);
+    }
+}
+
+#[tokio::test]
+async fn derived_aggregate_writer() {
+    use counter::{Counter, Down, Step, StepError, Tally, Underflow, Up, step_state_catalog};
+
+    let runtime = Runtime::<Counter>::start_with(Tally::default(), (), |setup| {
+        setup.settings().register(step_state_catalog());
+    })
+    .await
+    .expect("a memory-only boot recovers nothing");
+
+    // Catalog-typed commits are the shape every application can always write:
+    // the aggregated error is the catalog's own, so the extraction is
+    // reflexive.
+    runtime.state.commit(Step::from(Up(10))).await.expect("accepted");
+    let refused = runtime.state.commit(Step::from(Down(40))).await;
+
+    assert!(
+        matches!(refused, Err(Error::Rejected(StepError::Down(Underflow)))),
+        "the refusal arrives in the definition's own vocabulary, wrapped by the \
+         variant it came from: {refused:?}"
+    );
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "the transaction was refused: the tally would go negative",
+        "the generated aggregation displays its variant transparently"
+    );
+    assert_eq!(runtime.state.state().read(|tally| tally.total).await.expect("reads are open").value, 10);
+
+    // `Up` and `Down` declare each other, so undoing one commits the other —
+    // a pair across two definition types, checked mutual where each is
+    // declared and derived through the table the registration carried.
+    let handle = runtime.state.as_principal(support::alice());
+    handle.commit(Step::from(Up(7))).await.expect("accepted");
+    handle.undo(support::alice(), Focus::all()).await.expect("an up comes back as a down");
+
+    assert_eq!(runtime.state.state().read(|tally| tally.total).await.expect("reads are open").value, 10);
+}
+
+fn definitions_of<A: harmos_runtime::Application>(catalog: impl Registration<A>) -> Vec<(Kind, harmos_runtime::DefinitionId, u32)> {
+    match catalog.register() {
+        harmos_runtime::runtime::Catalog::Transactions { definitions, .. } => definitions,
+        harmos_runtime::runtime::Catalog::Streams(_) => {
+            unreachable!("a transaction or fact catalog always registers as `Transactions`")
+        }
+    }
+}
+
+async fn studio() -> Runtime<Studio> {
+    // A sheet that already has a name, so undoing back to it is a change the
+    // application's own `check` accepts.
+    let origin = Sheet {
+        title: "origin".to_owned(),
+        applications: 0,
+    };
+
+    Runtime::<Studio>::start_with(origin, (), |setup| {
+        setup.settings().register(change_state_catalog());
+        setup.settings().register(fact_registry());
+    })
+    .await
+    .expect("a memory-only boot recovers nothing")
+}
+
+async fn title(runtime: &Runtime<Studio>) -> String {
+    runtime.state.state().read(|sheet| sheet.title.clone()).await.expect("reads are open").value
+}
+
+mod sheet {
+    /* === Modules === */
+
+    /* === Re-Exports === */
+
+    /* === Imports === */
+
+    // Standard Library Imports
+
+    // Third Party Imports
+    use serde::{Deserialize, Serialize};
+
+    // Local Imports
+    use harmos_runtime::{state::Invertible, state::Transaction};
+
+    /* === Constants === */
+
+    /* === Macros === */
+
+    /* === Type Aliases === */
+
+    /* === Structs === */
+
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct Sheet {
+        pub title: String,
+        pub applications: u64,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+    #[error("the title must not be empty")]
+    pub struct Untitled;
+
+    #[derive(harmos_runtime::Described, Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+    pub struct Rename {
+        pub to: String,
+    }
+    impl Rename {
+        pub const ENTRY: harmos_runtime::state::TransactionEntry<Sheet, Self> = harmos_runtime::state::TransactionEntry {
+            undo: harmos_runtime::state::Undo::inverse::<Self>(),
+            ..harmos_runtime::state::TransactionEntry::new("sheet.rename")
+        };
+    }
+
+    #[derive(harmos_runtime::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+    pub struct Erase;
+    impl Erase {
+        pub const ENTRY: harmos_runtime::state::TransactionEntry<Sheet, Self> = harmos_runtime::state::TransactionEntry {
+            undo: harmos_runtime::state::Undo::Barrier,
+            ..harmos_runtime::state::TransactionEntry::new("sheet.erase")
+        };
+    }
+
+    #[derive(harmos_runtime::Described, Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+    pub struct Noted(pub String);
+
+    #[derive(Clone, Copy, Debug)]
+    pub struct Studio;
+
+    /* === Enums === */
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum Change {
+        Rename(Rename),
+        Erase(Erase),
+    }
+    impl From<Rename> for Change {
+        fn from(value: Rename) -> Self {
+            Self::Rename(value)
+        }
+    }
+    impl From<Erase> for Change {
+        fn from(value: Erase) -> Self {
+            Self::Erase(value)
+        }
+    }
+    impl harmos_runtime::state::Transaction<Sheet> for Change {
+        type Error = Untitled;
+        fn check(&self, state: &Sheet) -> std::result::Result<(), Self::Error> {
+            match self {
+                Self::Rename(value) => harmos_runtime::state::Transaction::check(value, state),
+                Self::Erase(value) => harmos_runtime::state::Transaction::check(value, state),
+            }
+        }
+        fn apply(&self, state: &mut Sheet) {
+            match self {
+                Self::Rename(value) => harmos_runtime::state::Transaction::apply(value, state),
+                Self::Erase(value) => harmos_runtime::state::Transaction::apply(value, state),
+            }
+        }
+        fn records(&self, state: &Sheet, records: &mut harmos_runtime::state::Records) {
+            match self {
+                Self::Rename(value) => harmos_runtime::state::Transaction::records(value, state, records),
+                Self::Erase(value) => harmos_runtime::state::Transaction::records(value, state, records),
+            }
+        }
+    }
+    impl harmos_runtime::state::CatalogCodec for Change {
+        fn identify(&self) -> (harmos_runtime::DefinitionId, u32) {
+            match self {
+                Self::Rename(_) => Rename::ENTRY.definition(),
+                Self::Erase(_) => Erase::ENTRY.definition(),
+            }
+        }
+        fn encode<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+            match self {
+                Self::Rename(value) => serde::Serialize::serialize(value, serializer),
+                Self::Erase(value) => serde::Serialize::serialize(value, serializer),
+            }
+        }
+    }
+    pub fn change_state_catalog() -> harmos_runtime::state::StateCatalog<Sheet, Change> {
+        harmos_runtime::state::StateCatalog {
+            entries: vec![
+                harmos_runtime::state::StateEntry::of(Rename::ENTRY, Change::Rename, |value| match value {
+                    Change::Rename(value) => Some(value),
+                    _ => None,
+                }),
+                harmos_runtime::state::StateEntry::of(Erase::ENTRY, Change::Erase, |value| match value {
+                    Change::Erase(value) => Some(value),
+                    _ => None,
+                }),
+            ],
+        }
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum Fact {
+        Noted(Noted),
+    }
+    impl From<Noted> for Fact {
+        fn from(value: Noted) -> Self {
+            Self::Noted(value)
+        }
+    }
+    impl harmos_runtime::state::CatalogCodec for Fact {
+        fn identify(&self) -> (harmos_runtime::DefinitionId, u32) {
+            match self {
+                Self::Noted(_) => <Noted as harmos_runtime::state::Record>::ENTRY.definition(),
+            }
+        }
+        fn encode<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+            match self {
+                Self::Noted(value) => serde::Serialize::serialize(value, serializer),
+            }
+        }
+    }
+    pub fn fact_registry() -> harmos_runtime::state::RecordRegistry<Fact> {
+        harmos_runtime::state::RecordRegistry {
+            entries: vec![harmos_runtime::state::RegistryEntry::of(
+                <Noted as harmos_runtime::state::Record>::ENTRY,
+                Fact::Noted,
+                |value| {
+                    let Fact::Noted(value) = value;
+                    Some(value)
+                },
+            )],
+        }
+    }
+
+    /* === Traits === */
+
+    /* === Implementations === */
+
+    impl harmos_runtime::state::Record for Noted {
+        const ENTRY: harmos_runtime::state::RecordEntry<Self> = harmos_runtime::state::RecordEntry::new("sheet.noted");
+    }
+
+    impl Transaction<Sheet> for Rename {
+        type Error = Untitled;
+
+        fn check(&self, _sheet: &Sheet) -> Result<(), Self::Error> {
+            (!self.to.is_empty()).then_some(()).ok_or(Untitled)
+        }
+
+        fn apply(&self, sheet: &mut Sheet) {
+            sheet.title.clone_from(&self.to);
+            sheet.applications += 1;
+        }
+    }
+
+    impl Invertible<Sheet> for Rename {
+        type Inverse = Self;
+
+        fn inverse(&self, before: &Sheet) -> Self::Inverse {
+            Self { to: before.title.clone() }
+        }
+    }
+
+    impl Transaction<Sheet> for Erase {
+        type Error = Untitled;
+
+        fn check(&self, _sheet: &Sheet) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
+        fn apply(&self, sheet: &mut Sheet) {
+            sheet.title.clear();
+            sheet.applications += 1;
+        }
+    }
+
+    impl harmos_runtime::Lifecycle for Studio {
+        type Config = ();
+        type Error = std::convert::Infallible;
+        type Context = harmos_runtime::Startup<Self>;
+
+        async fn prepare(_: (), _: &mut harmos_runtime::Setup<Self>) -> std::result::Result<Self, Self::Error> {
+            Ok(Self)
+        }
+    }
+
+    impl harmos_runtime::Application for Studio {
+        type State = Sheet;
+        type Transaction = Change;
+        type Record = Fact;
+    }
+
+    /* === Public Functions === */
+
+    pub fn rename(title: &str) -> Rename {
+        Rename { to: title.to_owned() }
+    }
+
+    /* === Private Functions === */
+
+    /* === Tests === */
+}
+
+mod counter {
+    /* === Modules === */
+
+    /* === Re-Exports === */
+
+    /* === Imports === */
+
+    // Standard Library Imports
+
+    // Third Party Imports
+    use serde::{Deserialize, Serialize};
+
+    // Local Imports
+    use harmos_runtime::{state::Invertible, state::Transaction};
+
+    /* === Constants === */
+
+    /* === Macros === */
+
+    /* === Type Aliases === */
+
+    /* === Structs === */
+
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct Tally {
+        pub total: i64,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+    #[error("the step must be positive")]
+    pub struct NotPositive;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+    #[error("the tally would go negative")]
+    pub struct Underflow;
+
+    #[derive(harmos_runtime::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+    pub struct Up(pub i64);
+    impl Up {
+        pub const ENTRY: harmos_runtime::state::TransactionEntry<Tally, Self> = harmos_runtime::state::TransactionEntry {
+            undo: harmos_runtime::state::Undo::inverse::<Down>(),
+            ..harmos_runtime::state::TransactionEntry::new("tally.up")
+        };
+    }
+
+    #[derive(harmos_runtime::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+    pub struct Down(pub i64);
+    impl Down {
+        pub const ENTRY: harmos_runtime::state::TransactionEntry<Tally, Self> = harmos_runtime::state::TransactionEntry {
+            undo: harmos_runtime::state::Undo::inverse::<Up>(),
+            ..harmos_runtime::state::TransactionEntry::new("tally.down")
+        };
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    pub struct Counter;
+
+    /* === Enums === */
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Step {
+        Up(Up),
+        Down(Down),
+    }
+    impl From<Up> for Step {
+        fn from(value: Up) -> Self {
+            Self::Up(value)
+        }
+    }
+    impl From<Down> for Step {
+        fn from(value: Down) -> Self {
+            Self::Down(value)
+        }
+    }
+    #[derive(Debug)]
+    pub enum StepError {
+        Up(<Up as harmos_runtime::state::Transaction<Tally>>::Error),
+        Down(<Down as harmos_runtime::state::Transaction<Tally>>::Error),
+    }
+    impl std::fmt::Display for StepError {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Up(error) => std::fmt::Display::fmt(error, formatter),
+                Self::Down(error) => std::fmt::Display::fmt(error, formatter),
+            }
+        }
+    }
+    impl std::error::Error for StepError {}
+    impl harmos_runtime::state::Transaction<Tally> for Step {
+        type Error = StepError;
+        fn check(&self, state: &Tally) -> std::result::Result<(), Self::Error> {
+            match self {
+                Self::Up(value) => harmos_runtime::state::Transaction::check(value, state).map_err(StepError::Up),
+                Self::Down(value) => harmos_runtime::state::Transaction::check(value, state).map_err(StepError::Down),
+            }
+        }
+        fn apply(&self, state: &mut Tally) {
+            match self {
+                Self::Up(value) => harmos_runtime::state::Transaction::apply(value, state),
+                Self::Down(value) => harmos_runtime::state::Transaction::apply(value, state),
+            }
+        }
+        fn records(&self, state: &Tally, records: &mut harmos_runtime::state::Records) {
+            match self {
+                Self::Up(value) => harmos_runtime::state::Transaction::records(value, state, records),
+                Self::Down(value) => harmos_runtime::state::Transaction::records(value, state, records),
+            }
+        }
+    }
+    impl harmos_runtime::state::CatalogCodec for Step {
+        fn identify(&self) -> (harmos_runtime::DefinitionId, u32) {
+            match self {
+                Self::Up(_) => Up::ENTRY.definition(),
+                Self::Down(_) => Down::ENTRY.definition(),
+            }
+        }
+        fn encode<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+            match self {
+                Self::Up(value) => serde::Serialize::serialize(value, serializer),
+                Self::Down(value) => serde::Serialize::serialize(value, serializer),
+            }
+        }
+    }
+    pub fn step_state_catalog() -> harmos_runtime::state::StateCatalog<Tally, Step> {
+        harmos_runtime::state::StateCatalog {
+            entries: vec![
+                harmos_runtime::state::StateEntry::of(Up::ENTRY, Step::Up, |value| match value {
+                    Step::Up(value) => Some(value),
+                    _ => None,
+                }),
+                harmos_runtime::state::StateEntry::of(Down::ENTRY, Step::Down, |value| match value {
+                    Step::Down(value) => Some(value),
+                    _ => None,
+                }),
+            ],
+        }
+    }
+
+    /* === Traits === */
+
+    /* === Implementations === */
+
+    impl Transaction<Tally> for Up {
+        type Error = NotPositive;
+
+        fn check(&self, _tally: &Tally) -> Result<(), Self::Error> {
+            (self.0 > 0).then_some(()).ok_or(NotPositive)
+        }
+
+        fn apply(&self, tally: &mut Tally) {
+            tally.total += self.0;
+        }
+    }
+
+    impl Invertible<Tally> for Up {
+        type Inverse = Down;
+
+        fn inverse(&self, _before: &Tally) -> Self::Inverse {
+            Down(self.0)
+        }
+    }
+
+    impl Transaction<Tally> for Down {
+        type Error = Underflow;
+
+        fn check(&self, tally: &Tally) -> Result<(), Self::Error> {
+            (tally.total >= self.0).then_some(()).ok_or(Underflow)
+        }
+
+        fn apply(&self, tally: &mut Tally) {
+            tally.total -= self.0;
+        }
+    }
+
+    impl Invertible<Tally> for Down {
+        type Inverse = Up;
+
+        fn inverse(&self, _before: &Tally) -> Self::Inverse {
+            Up(self.0)
+        }
+    }
+
+    impl harmos_runtime::Lifecycle for Counter {
+        type Config = ();
+        type Error = std::convert::Infallible;
+        type Context = harmos_runtime::Startup<Self>;
+
+        async fn prepare(_: (), _: &mut harmos_runtime::Setup<Self>) -> std::result::Result<Self, Self::Error> {
+            Ok(Self)
+        }
+    }
+
+    impl harmos_runtime::Application for Counter {
+        type State = Tally;
+        type Transaction = Step;
+        type Record = ();
+    }
+
+    /* === Public Functions === */
+
+    /* === Private Functions === */
+
+    /* === Tests === */
+}
+
+/* === Tests === */
+
+#[test]
+fn catalog_projects_borrowed() {
+    #[derive(harmos_runtime::Described, serde::Deserialize, serde::Serialize)]
+    struct First(String);
+
+    impl harmos_runtime::state::Record for First {
+        const ENTRY: harmos_runtime::state::RecordEntry<Self> = harmos_runtime::state::RecordEntry::new("projection.first");
+    }
+
+    #[derive(harmos_runtime::Described, serde::Deserialize, serde::Serialize)]
+    struct Second(String);
+
+    impl harmos_runtime::state::Record for Second {
+        const ENTRY: harmos_runtime::state::RecordEntry<Self> = harmos_runtime::state::RecordEntry::new("projection.second");
+    }
+
+    enum Facts {
+        First(First),
+        Second(Second),
+    }
+    impl From<First> for Facts {
+        fn from(value: First) -> Self {
+            Self::First(value)
+        }
+    }
+    impl From<Second> for Facts {
+        fn from(value: Second) -> Self {
+            Self::Second(value)
+        }
+    }
+    impl harmos_runtime::state::CatalogCodec for Facts {
+        fn identify(&self) -> (harmos_runtime::DefinitionId, u32) {
+            match self {
+                Self::First(_) => <First as harmos_runtime::state::Record>::ENTRY.definition(),
+                Self::Second(_) => <Second as harmos_runtime::state::Record>::ENTRY.definition(),
+            }
+        }
+        fn encode<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+            match self {
+                Self::First(value) => serde::Serialize::serialize(value, serializer),
+                Self::Second(value) => serde::Serialize::serialize(value, serializer),
+            }
+        }
+    }
+    fn facts_registry() -> harmos_runtime::state::RecordRegistry<Facts> {
+        harmos_runtime::state::RecordRegistry {
+            entries: vec![
+                harmos_runtime::state::RegistryEntry::of(
+                    <First as harmos_runtime::state::Record>::ENTRY,
+                    Facts::First,
+                    |value| match value {
+                        Facts::First(value) => Some(value),
+                        _ => None,
+                    },
+                ),
+                harmos_runtime::state::RegistryEntry::of(<Second as harmos_runtime::state::Record>::ENTRY, Facts::Second, |value| {
+                    match value {
+                        Facts::Second(value) => Some(value),
+                        _ => None,
+                    }
+                }),
+            ],
+        }
+    }
+
+    let first = Facts::First(First("first".to_owned()));
+    let projected = facts_registry().project::<First>(&first).unwrap();
+    let Facts::First(original) = &first else { unreachable!("the selected record variant") };
+    assert!(std::ptr::eq(projected, original));
+    assert!(facts_registry().project::<Second>(&first).is_none());
+
+    let second = Facts::Second(Second("second".to_owned()));
+    assert!(facts_registry().project::<First>(&second).is_none());
+    assert_eq!(facts_registry().project::<Second>(&second).unwrap().0, "second",);
+
+    let single = sheet::Fact::Noted(sheet::Noted("single".to_owned()));
+    assert_eq!(sheet::fact_registry().project::<sheet::Noted>(&single).unwrap().0, "single",);
+}

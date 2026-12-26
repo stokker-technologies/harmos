@@ -1,0 +1,109 @@
+# === Package === #
+
+[package]
+publish = false
+name = "schematic-app"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+version = { workspace = true }
+
+# === Package Targets === #
+
+# === Features === #
+
+[features]
+default = []
+simulation = ["harmos-runtime/simulation"]
+
+# === Dependencies === #
+
+# Compiled for the host and nothing else, which is what lets the adapter, the
+# JSON codec and the guest host sit in one unconditional list. The domain crate is
+# here because `services/` is where an autorouter's request is held to the
+# transaction it is decoded as.
+[dependencies]
+# Local
+harmos-domain = { workspace = true }
+harmos-packaging = { workspace = true }
+harmos-runtime = { workspace = true, default-features = true, features = ["plugin-guest"] }
+harmos = { workspace = true }
+harmos-protocol = { workspace = true }
+harmos-storage = { workspace = true }
+harmos-query = { workspace = true }
+schematic-domain = { path = "../domain" }
+schematic-protocol = { path = "../protocol", features = ["sdk"] }
+schematic-operations = { path = "../operations" }
+
+# Git
+
+# Error Handling
+thiserror = { workspace = true, default-features = true }
+
+# Logging
+tracing = { workspace = true, default-features = true }
+
+# Utilities
+
+# Serialization
+serde = { workspace = true, default-features = true }
+serde_json = { workspace = true, default-features = true }
+
+# Configuration
+
+# Filesystem
+tempfile = { workspace = true, default-features = true }
+
+# Parsing
+
+# Concurrency
+
+# Async
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+sha2 = { workspace = true }
+arrow-array = { workspace = true }
+futures-util = { workspace = true, features = ["async-await-macro"] }
+harmos-packaging = { workspace = true, features = ["sidecar"] }
+tokio = { workspace = true, default-features = true, features = ["macros", "rt-multi-thread"] }
+
+# === Target Dependencies === #
+
+# === Test Targets === #
+
+[[test]]
+name = "native_plugin"
+path = "tests/native_plugin/main.rs"
+
+[[test]]
+name = "storage"
+path = "tests/storage/main.rs"
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

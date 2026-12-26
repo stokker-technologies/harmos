@@ -1,0 +1,142 @@
+# === Package === #
+
+[package]
+name = "harmos-operations"
+description = "Native Harmos operations with authoritative protobuf contracts."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+publish.workspace = true
+autotests = false
+
+version = { workspace = true }
+
+# === Package Targets === #
+
+# === Features === #
+
+[features]
+default = ["lifecycle", "grpc", "streaming"]
+lifecycle = []
+derive = ["harmos-domain/derive"]
+grpc = []
+streaming = []
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+harmos-query = { workspace = true }
+harmos-protocol = { workspace = true }
+harmos-domain = { workspace = true, features = ["derive"] }
+harmos-sdk-derive = { workspace = true }
+
+# Git
+
+# Error Handling
+thiserror = { workspace = true }
+
+# Logging
+tracing = { workspace = true, default-features = true }
+
+# Utilities
+getrandom = { workspace = true, features = ["std", "wasm_js"] }
+semver = { workspace = true, default-features = true }
+
+# Serialization
+postcard = { workspace = true }
+prost = { workspace = true }
+prost-reflect = { workspace = true }
+prost-types = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+futures-core = { workspace = true }
+futures-util = { workspace = true }
+tokio = { workspace = true, features = ["sync", "macros", "time"] }
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Local
+harmos-packaging = { path = "../../tools/packaging", features = ["generate-proto"] }
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+getrandom = { workspace = true, features = ["std", "wasm_js"] }
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+
+# Networking
+
+# Storage
+arrow-array = { workspace = true }
+
+# UI
+
+# Testing
+
+# === Target Dependencies === #
+
+# === Test Targets === #
+
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+harmos-storage = { workspace = true }
+aws-lc-rs = { workspace = true }

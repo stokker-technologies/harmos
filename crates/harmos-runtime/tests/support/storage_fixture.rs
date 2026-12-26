@@ -1,0 +1,124 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+#![allow(dead_code, unused_imports)]
+/* === Modules === */
+
+#[path = "../../../harmos-storage/tests/support/fixture.rs"]
+mod shared;
+
+/* === Re-Exports === */
+
+pub(crate) use shared::{config, record, schema, write};
+
+/* === Imports === */
+
+// Standard Library Imports
+pub(crate) use std::num::{NonZeroU32, NonZeroUsize};
+pub(crate) use std::sync::Arc;
+pub(crate) use std::sync::atomic::Ordering;
+pub(crate) use std::time::Duration;
+
+// Third Party Imports
+use arrow_array::{StringArray, UInt64Array};
+
+// Local Imports
+use super::{backend, operations, support};
+pub(crate) use backend::{Backend, RecoveryBackend, history, storage_settings};
+use harmos_domain::model::storage::query::Query;
+use harmos_query::QueryArrow;
+use harmos_runtime::operations::Settings;
+use harmos_runtime::storage::query::{self, RecordSelection, RowSlice};
+pub(crate) use harmos_runtime::storage::*;
+pub(crate) use harmos_runtime::{BackendFailure, Error, Identifier, Runtime};
+pub(crate) use support::{Bank, Ledger, catalog};
+
+/* === Structs === */
+
+pub(crate) struct Fixture {
+    pub(crate) runtime: Runtime<Bank>,
+    storage_fixture: shared::Fixture<StorageManager>,
+}
+
+/* === Implementations === */
+
+impl Fixture {
+    pub(crate) fn from_parts(runtime: Runtime<Bank>, storage: StorageManager, data: Arc<Backend>, recovery: Arc<RecoveryBackend>) -> Self {
+        Self {
+            runtime,
+            storage_fixture: shared::Fixture { storage, data, recovery },
+        }
+    }
+
+    pub(crate) async fn new(config: StorageSettings) -> Self {
+        let storage_fixture = shared::Fixture::build_with(config, |backends, config| StorageManager::new(backends, config).unwrap());
+        let storage = &storage_fixture.storage;
+        let runtime = crate::support::app::start::<Bank>(Ledger::default(), (), |setup| {
+            setup.settings().storage(storage);
+            setup.settings().operation_settings(Settings {
+                preparation_bytes: Some(
+                    harmos_protocol::transfer::default_message_bytes().checked_mul(NonZeroUsize::new(6).unwrap()).unwrap(),
+                ),
+                ..Default::default()
+            });
+            setup.settings().register(catalog());
+        })
+        .await
+        .unwrap();
+        storage.start(&runtime).await.unwrap();
+        Self { runtime, storage_fixture }
+    }
+
+    pub(crate) async fn finish(self) {
+        self.storage.close().await.unwrap();
+        crate::support::app::stop(&self.runtime).await.unwrap();
+    }
+}
+
+impl std::ops::Deref for Fixture {
+    type Target = shared::Fixture<StorageManager>;
+    fn deref(&self) -> &Self::Target {
+        &self.storage_fixture
+    }
+}
+
+/* === Public Functions === */
+
+pub(crate) async fn saved_records(storage: &StorageManager, schema: &SchemaKey) -> Vec<(u64, Identifier)> {
+    let mut reader = storage
+        .query(Query {
+            merge: None,
+            at: storage.get_saved_position(),
+            source: query::Source::Records(RecordSelection {
+                schema: schema.clone(),
+                scope: None,
+                item: None,
+                source_start: None,
+                source_end: None,
+                any_revision: false,
+            }),
+            transforms: Vec::new(),
+            slice: RowSlice::default(),
+        })
+        .await
+        .unwrap();
+    let mut records = Vec::new();
+    while let Some(output) = reader.next().await.unwrap() {
+        let QueryArrow::Batch(batch) = output else {
+            continue;
+        };
+        let batch = batch.as_record_batch();
+        let positions = batch.column_by_name("position").unwrap().as_any().downcast_ref::<UInt64Array>().unwrap();
+        let items = batch.column_by_name("item").unwrap().as_any().downcast_ref::<StringArray>().unwrap();
+        for row in 0..batch.num_rows() {
+            records.push((positions.value(row), Identifier::new(items.value(row)).unwrap()));
+        }
+    }
+    records
+}

@@ -1,0 +1,35 @@
+# Project Policy
+# Native manifests own package metadata; mise owns executable recipes.
+# Defaults stay implicit. Commented sections do not declare configuration.
+
+# === === Project === === #
+
+[project]
+visibility = "public"
+
+# === === Languages === === #
+
+[languages.rust]
+generated = ["crates/harmos-protocol/src/v1.rs"]
+
+[languages.python]
+generated = ["sdk/python/src/harmos/_generated/proto/**/*_pb2*", "sdk/python/tests/fixtures/conformance/_generated/proto/**/*_pb2*", "sdk/python/tests/fixtures/client/_generated/proto/**/*_pb2*"]
+
+# === === Repository === === #
+
+[housekeeping.branches]
+exclude = ["main", "master", "dev", "develop", "release/**"]
+
+# === === Hooks === === #
+
+[hooks]
+step_timeout_seconds = 600
+
+# === === Conventions === === #
+
+# Declaration-Only Contracts Have No Runtime Work To Trace.
+[conventions.rust]
+exclude = ["schematic-domain"]
+
+[barrels]
+exclude = ["crates/harmos-runtime/src/prelude.rs"]

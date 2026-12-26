@@ -1,0 +1,454 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// Saved Preview Reads Survive Atomic Replacement.
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::{
+    num::NonZeroUsize,
+    time::{Duration, SystemTime},
+};
+
+// Third Party Imports
+use arrow_array::UInt64Array;
+use sha2::{Digest, Sha256};
+
+// Local Imports
+use harmos::{Client, ClientSettings, FileMetadata, PageRequest, StorageTransferSettings, UploadState};
+use harmos_query::arrow::ArrowBatch;
+use harmos_runtime::Identifier;
+use harmos_runtime::clock::Clock;
+use harmos_runtime::facade::storage::{
+    ColumnKind, ColumnSelection, ColumnSource, CreateSnapshotRequest, DeleteSnapshotRequest, GetObjectRequest, ListColumnRowsRequest,
+    MutationId, SchemaInput, SetObjectRequest, set_object_response::Outcome,
+};
+use harmos_runtime::grpc;
+use harmos_runtime::operations::{self, CallContext};
+use harmos_runtime::schema::{Described, graph};
+use harmos_runtime::{
+    Identified, Message,
+    storage::{
+        ObjectCatalog, ObjectDefinition, ObjectRetention, StoredObject,
+        config::{StorageFilesystemSettings, StorageRequestSettings, StorageResponseSettings, StorageSettings},
+    },
+};
+use harmos_storage::ReadLimits;
+use schematic_app::operations::transfer::{
+    FilesHash, FilesRead, UploadsAppend, UploadsCreate, UploadsDelete, UploadsGet, UploadsPublish, UploadsResume,
+};
+use schematic_app::protocol::client;
+use schematic_app::protocol::{
+    Connection, FilesHashRequest, FilesReadRequest, Snapshot, UploadMutation, UploadsAppendRequest, UploadsCreateRequest,
+    UploadsDeleteRequest, UploadsGetRequest, UploadsPublishRequest, UploadsResumeRequest, files_hash_request::Source,
+};
+use schematic_app::{
+    app::Runtime,
+    config::{Settings, StartConfig},
+    document::Document,
+    services,
+};
+
+/* === Structs === */
+
+#[derive(Message, Clone, Debug, Default)]
+struct Preview {
+    id: String,
+    symbols: u64,
+}
+
+/* === Implementations === */
+
+impl Identified for Preview {
+    const ID: &'static str = "schematic.preview";
+}
+impl StoredObject for Preview {
+    type Key = String;
+    const RETENTION: ObjectRetention = ObjectRetention::All;
+    fn key(&self) -> &String {
+        &self.id
+    }
+}
+
+/* === Tests === */
+
+#[tokio::test]
+async fn saved_preview_survives_atomic_replacement() {
+    // Compose the Query Backend Beside the Document Adapter.
+    let directory = tempfile::tempdir().unwrap();
+    let catalog = ObjectCatalog {
+        entries: vec![ObjectDefinition::of::<Preview>()],
+    };
+    let settings = StorageSettings {
+        transfer: Default::default(),
+        policy: Default::default(),
+        request: StorageRequestSettings {
+            max_file_productions: NonZeroUsize::new(256).unwrap(),
+            max_mutation_receipts: NonZeroUsize::new(1024).unwrap(),
+            max_pending_queries: NonZeroUsize::new(4).unwrap(),
+            max_active_queries: NonZeroUsize::new(2).unwrap(),
+            max_pending_write_batches: NonZeroUsize::new(4).unwrap(),
+            max_active_file_operations: NonZeroUsize::new(2).unwrap(),
+            max_pending_write_bytes: NonZeroUsize::new(1024 * 1024).unwrap(),
+        },
+        response: StorageResponseSettings {
+            batch_rows: NonZeroUsize::new(64).unwrap(),
+            batch_bytes: NonZeroUsize::new(65536).unwrap(),
+        },
+        filesystem: StorageFilesystemSettings {
+            poll_interval: Duration::from_secs(1),
+            max_entries: NonZeroUsize::new(64).unwrap(),
+            event_capacity: NonZeroUsize::new(64).unwrap(),
+        },
+    };
+    let mut manager = None;
+    let document = Document::new();
+    let start = StartConfig {
+        document: document.clone(),
+        settings: Settings::new(directory.path().join("recordings")),
+        plugins: false,
+    };
+    let (clock, _) = Clock::virtual_at(SystemTime::UNIX_EPOCH);
+    let runtime = Runtime::start_with(document.into_origin(), Some(start), |setup| {
+        setup.settings().clock(clock);
+        setup.settings().operation_settings(operations::Settings {
+            preparation_bytes: Some(NonZeroUsize::new(16 * 1024 * 1024).unwrap()),
+            ..Default::default()
+        });
+        manager = Some(services::queries::attach(setup, catalog.clone(), settings).unwrap());
+    })
+    .await
+    .unwrap();
+    let storage = manager.unwrap();
+
+    // Retain a Saved Preview Through the Private Native Operations.
+    let first = storage.write_object(&Preview { id: "board".into(), symbols: 2 }).await.unwrap();
+    storage.flush().await.unwrap();
+    let retained = runtime.for_call(&CallContext::default()).storage().create_snapshot(CreateSnapshotRequest { at: None }).await.unwrap();
+    let saved_cut = retained.resolved_at.unwrap();
+    let saved = retained.snapshot.unwrap();
+    assert_eq!(saved.at.as_ref().unwrap().sequence, first.position.sequence);
+    let schema = graph::Schema::from_declaration(Preview::DEFINITION, &Default::default()).unwrap();
+    let encoded = catalog.encode(&Preview { id: "board".into(), symbols: 3 }, NonZeroUsize::new(4096).unwrap()).unwrap();
+    let source = ColumnSource {
+        kind: ColumnKind::Objects,
+        schema: encoded.schema.clone(),
+    };
+    let mutation = storage.mutation_window().unwrap();
+    let current = runtime
+        .for_call(&CallContext::default())
+        .storage()
+        .get_object(GetObjectRequest {
+            schema: Some(encoded.schema.clone()),
+            item: "board".into(),
+            at: None,
+        })
+        .await
+        .unwrap();
+    let request = SetObjectRequest {
+        mutation: Some(MutationId {
+            window: mutation.id,
+            key: Identifier::new("preview-update").unwrap(),
+        }),
+        expected_revision: current.revision,
+        create_if_absent: false,
+        schema: Some(SchemaInput {
+            key: Some(encoded.schema.clone()),
+            graph: Some(schema),
+        }),
+        value: Some(encoded),
+    };
+
+    // Replace the Live Preview and Refuse a Stale Writer.
+    assert!(matches!(
+        runtime.for_call(&CallContext::default()).storage().set_object(request.clone()).await.unwrap().outcome,
+        Some(Outcome::Applied(_))
+    ));
+    let mut stale = request;
+    stale.mutation.as_mut().unwrap().key = Identifier::new("stale-update").unwrap();
+    assert!(matches!(
+        runtime.for_call(&CallContext::default()).storage().set_object(stale).await.unwrap().outcome,
+        Some(Outcome::Conflict(_))
+    ));
+
+    // Read the Saved Value and Release Its Cut.
+    let limits = ReadLimits {
+        rows: NonZeroUsize::new(8).unwrap(),
+        bytes: NonZeroUsize::new(65536).unwrap(),
+    };
+    let page = runtime
+        .for_call(&CallContext::default())
+        .storage()
+        .list_column_rows(ListColumnRowsRequest {
+            at: Some(saved_cut),
+            page: Some(PageRequest {
+                page_size: 8,
+                max_bytes: 65536,
+                page_token: String::new(),
+            }),
+            selection: Some(ColumnSelection {
+                source: Some(source),
+                columns: vec!["payload.symbols".into()],
+                work: Some(limits),
+                predicate: None,
+                time: None,
+                start: 0,
+            }),
+        })
+        .await
+        .unwrap()
+        .page
+        .unwrap();
+    let batch = ArrowBatch::from_ipc(page.batch.data).unwrap();
+    let value = batch.as_record_batch().column(0).as_any().downcast_ref::<UInt64Array>().unwrap();
+    assert_eq!(value.values().as_ref(), &[2]);
+    runtime.for_call(&CallContext::default()).storage().delete_snapshot(DeleteSnapshotRequest { snapshot: Some(saved) }).await.unwrap();
+    runtime.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn application_upload_fences_writers_and_publishes_readable_content() {
+    // Compose the Query Backend Beside the Document Adapter.
+    let directory = tempfile::tempdir().unwrap();
+    let catalog = ObjectCatalog::default();
+    let settings = StorageSettings {
+        transfer: Default::default(),
+        policy: Default::default(),
+        request: StorageRequestSettings {
+            max_file_productions: NonZeroUsize::new(256).unwrap(),
+            max_mutation_receipts: NonZeroUsize::new(1024).unwrap(),
+            max_pending_queries: NonZeroUsize::new(4).unwrap(),
+            max_active_queries: NonZeroUsize::new(2).unwrap(),
+            max_pending_write_batches: NonZeroUsize::new(4).unwrap(),
+            max_active_file_operations: NonZeroUsize::new(2).unwrap(),
+            max_pending_write_bytes: NonZeroUsize::new(1024 * 1024).unwrap(),
+        },
+        response: StorageResponseSettings {
+            batch_rows: NonZeroUsize::new(64).unwrap(),
+            batch_bytes: NonZeroUsize::new(65536).unwrap(),
+        },
+        filesystem: StorageFilesystemSettings {
+            poll_interval: Duration::from_secs(1),
+            max_entries: NonZeroUsize::new(64).unwrap(),
+            event_capacity: NonZeroUsize::new(64).unwrap(),
+        },
+    };
+    let mut manager = None;
+    let document = Document::new();
+    let start = StartConfig {
+        document: document.clone(),
+        settings: Settings::new(directory.path().join("recordings")),
+        plugins: false,
+    };
+    let (clock, _) = Clock::virtual_at(SystemTime::UNIX_EPOCH);
+    let runtime = Runtime::start_with(document.into_origin(), Some(start), |setup| {
+        setup.settings().clock(clock);
+        setup.settings().operation_settings(operations::Settings {
+            preparation_bytes: Some(NonZeroUsize::new(16 * 1024 * 1024).unwrap()),
+            ..Default::default()
+        });
+        manager = Some(services::queries::attach(setup, catalog.clone(), settings).unwrap());
+    })
+    .await
+    .unwrap();
+    let _storage = manager.unwrap();
+
+    // Read the Storage-Owned Replay Window Through the Application Resource.
+    let info = runtime.operations.call_protobuf::<UploadsGet>(UploadsGetRequest { upload: None }).await.unwrap();
+    let window = info.mutations.unwrap().id;
+    let payload = b"schematic file";
+    let sha256 = Sha256::digest(payload).to_vec();
+
+    // Create an Upload and Append Its First Accepted Prefix.
+    let created = runtime
+        .operations
+        .call_protobuf::<UploadsCreate>(UploadsCreateRequest {
+            metadata: Some(FileMetadata {
+                id: "schematic-file".into(),
+                scope: None,
+                media_type: "application/octet-stream".into(),
+                expected_length: Some(payload.len() as u64),
+                expected_sha256: Some(sha256.clone()),
+            }),
+            mutation: Some(UploadMutation {
+                window: window.clone(),
+                key: "create-file".into(),
+            }),
+        })
+        .await
+        .unwrap();
+    let original = created.upload.unwrap();
+    let appended = runtime
+        .operations
+        .call_protobuf::<UploadsAppend>(UploadsAppendRequest {
+            upload: Some(original.clone()),
+            offset: 0,
+            bytes: payload.to_vec(),
+            mutation: Some(UploadMutation {
+                window: window.clone(),
+                key: "append-file".into(),
+            }),
+        })
+        .await
+        .unwrap();
+    assert_eq!(appended.accepted_length, payload.len() as u64);
+
+    // Read Current Progress and Fence the Original Writer.
+    let current = runtime.operations.call_protobuf::<UploadsGet>(UploadsGetRequest { upload: Some(original.clone()) }).await.unwrap();
+    let mut writer = current.upload.unwrap();
+    assert_eq!(writer.accepted_length, payload.len() as u64);
+    let resumed = runtime
+        .operations
+        .call_protobuf::<UploadsResume>(UploadsResumeRequest {
+            upload: Some(writer.clone()),
+            mutation: Some(UploadMutation {
+                window: window.clone(),
+                key: "resume-file".into(),
+            }),
+        })
+        .await
+        .unwrap();
+    assert_ne!(resumed.writer_generation, writer.writer_generation);
+    writer.writer_generation = resumed.writer_generation;
+    let stale = runtime
+        .operations
+        .call_protobuf::<UploadsAppend>(UploadsAppendRequest {
+            upload: Some(original),
+            offset: payload.len() as u64,
+            bytes: b"stale".to_vec(),
+            mutation: Some(UploadMutation {
+                window: window.clone(),
+                key: "stale-append".into(),
+            }),
+        })
+        .await;
+    assert!(stale.is_err());
+
+    // Publish Immutable Content and Keep Its Durable Receipt.
+    let published = runtime
+        .operations
+        .call_protobuf::<UploadsPublish>(UploadsPublishRequest {
+            upload: Some(writer),
+            length: payload.len() as u64,
+            sha256: sha256.clone(),
+            mutation: Some(UploadMutation {
+                window: window.clone(),
+                key: "publish-file".into(),
+            }),
+        })
+        .await
+        .unwrap();
+    assert!(published.receipt.unwrap().durable_at.is_some());
+    let file = published.file.unwrap();
+
+    // Call the Application's Generated Client.
+    runtime.operations.register_catalog(schematic_app::operations::operations_catalog(), Default::default()).await.unwrap();
+    let listener = runtime
+        .grpc()
+        .attach(grpc::Settings {
+            address: "127.0.0.1:0".parse().unwrap(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let address = format!("http://{}", listener.local_addr());
+    let settings = ClientSettings::for_storage(StorageTransferSettings::default(), NonZeroUsize::new(16 * 1024 * 1024).unwrap()).unwrap();
+    let client = Client::connect(address, settings).await.unwrap();
+    // Validate Through the Application's Generated Content-Argument Client.
+    let schematic = client::Client::new(client.transport_handle());
+    let diagnostics = schematic
+        .schematic
+        .validate(Snapshot {
+            symbols: vec![1, 2],
+            connections: vec![Connection { from: 1, to: 2 }],
+        })
+        .await
+        .unwrap();
+    assert!(diagnostics.is_empty());
+    let diagnostics = schematic
+        .schematic
+        .validate(Snapshot {
+            symbols: vec![1],
+            connections: vec![Connection { from: 1, to: 2 }],
+        })
+        .await
+        .unwrap();
+    assert_eq!(diagnostics.len(), 1);
+
+    drop(schematic);
+    drop(client);
+    drop(listener);
+
+    // Read Bounded Ranges and Hash the Published File Through Application Calls.
+    let prefix = runtime
+        .operations
+        .call_protobuf::<FilesRead>(FilesReadRequest {
+            file: Some(file.clone()),
+            offset: 0,
+            max_bytes: 4,
+            at: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(prefix.bytes, &payload[..4]);
+    assert!(!prefix.complete);
+    let suffix = runtime
+        .operations
+        .call_protobuf::<FilesRead>(FilesReadRequest {
+            file: Some(file.clone()),
+            offset: 4,
+            max_bytes: payload.len() as u64,
+            at: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(suffix.bytes, &payload[4..]);
+    assert!(suffix.complete);
+    let hashed = runtime
+        .operations
+        .call_protobuf::<FilesHash>(FilesHashRequest {
+            source: Some(Source::File(file)),
+            offset: 0,
+            length: None,
+            at: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(hashed.read_bytes, payload.len() as u64);
+    assert_eq!(hashed.sha256, sha256);
+
+    // Abandon an Unfinished Upload Without Publishing a File.
+    let unfinished = runtime
+        .operations
+        .call_protobuf::<UploadsCreate>(UploadsCreateRequest {
+            metadata: Some(FileMetadata {
+                id: "unfinished-file".into(),
+                ..Default::default()
+            }),
+            mutation: Some(UploadMutation {
+                window: window.clone(),
+                key: "create-unfinished".into(),
+            }),
+        })
+        .await
+        .unwrap()
+        .upload
+        .unwrap();
+    let deleted = runtime
+        .operations
+        .call_protobuf::<UploadsDelete>(UploadsDeleteRequest {
+            upload: Some(unfinished),
+            mutation: Some(UploadMutation { window, key: "abandon-file".into() }),
+        })
+        .await
+        .unwrap();
+    assert_eq!(deleted.state, UploadState::Abandoned as i32);
+    runtime.stop().await.unwrap();
+}

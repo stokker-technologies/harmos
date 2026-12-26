@@ -1,0 +1,20 @@
+{
+  "name": "harmos-cpp",
+  "version-semver": "0.1.14",
+  "builtin-baseline": "97085b00efdb109e522b6a19ee6261358b3a7b31",
+  "dependencies": [
+    {
+      "name": "grpc",
+      "default-features": false,
+      "features": [
+        "codegen"
+      ]
+    },
+    "openssl",
+    "protobuf",
+    {
+      "name": "catch2",
+      "version>=": "3.15.0"
+    }
+  ]
+}

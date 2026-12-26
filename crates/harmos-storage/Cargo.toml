@@ -1,0 +1,189 @@
+# === Package === #
+
+[package]
+name = "harmos-storage"
+description = "Storage backend contracts, admission, saved queries and an in-memory adapter."
+autotests = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+publish.workspace = true
+
+version = { workspace = true }
+
+# === Package Targets === #
+
+# === Features === #
+
+[features]
+default = ["fs", "ftp"]
+# Source Transports; a Build Without One Refuses Its Sources. SSH Is Opt-In: Build the Host With `ssh` to Read SSH Sources.
+fs = []
+ftp = ["dep:suppaftp", "tokio/net", "tokio/io-util"]
+ssh = ["dep:russh", "dep:russh-sftp", "tokio/net", "tokio/io-util"]
+testing = ["harmos-domain/derive", "harmos-query/testing"]
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+harmos-domain = { workspace = true }
+harmos-protocol = { workspace = true }
+harmos-query = { workspace = true }
+
+# Git
+
+# Error Handling
+thiserror = { workspace = true, default-features = true }
+
+# Logging
+tracing = { workspace = true, default-features = true }
+
+# Utilities
+bytes = { workspace = true }
+# Retry Windows Use Native Entropy Or Web Crypto On Browser WebAssembly.
+getrandom = { workspace = true, features = ["std", "wasm_js"] }
+sha2 = { workspace = true, default-features = true }
+
+# Serialization
+arrow-array = { workspace = true }
+arrow-data = { workspace = true }
+arrow-schema = { workspace = true }
+arrow-select = { workspace = true }
+base64 = { workspace = true }
+postcard = { workspace = true }
+serde = { workspace = true, default-features = true }
+serde_json = { workspace = true, default-features = true }
+
+# Configuration
+
+# Filesystem
+globset = { workspace = true }
+notify = { workspace = true }
+same-file = { workspace = true }
+tempfile = { workspace = true, default-features = true }
+
+# Parsing
+
+# Concurrency
+
+# Async
+futures-util = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+
+# Networking
+russh = { workspace = true, features = ["aws-lc-rs"], optional = true }
+russh-sftp = { workspace = true, optional = true }
+suppaftp = { workspace = true, features = ["tokio-rustls-aws-lc-rs"], optional = true }
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Local
+harmos-domain = { path = "../harmos-domain", default-features = false, features = ["derive"] }
+harmos-storage = { path = ".", features = ["testing"] }
+
+# Git
+
+# Error Handling
+
+# Logging
+tracing-subscriber = { workspace = true }
+
+# Utilities
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
+
+# Networking
+libunftp = { workspace = true, features = ["aws_lc_rs"] }
+unftp-sbe-fs = { workspace = true }
+
+# Storage
+
+# UI
+
+# Testing
+gungraun = { workspace = true }
+
+# === Target Dependencies === #
+
+[target.'cfg(windows)'.dependencies]
+# Local
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+windows-sys = { workspace = true, features = ["Win32_Security", "Win32_Storage_FileSystem"] }
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Test Targets === #
+
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
+
+# === Bench Targets === #
+
+[[bench]]
+name = "query"
+path = "benches/query/main.rs"
+harness = false
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

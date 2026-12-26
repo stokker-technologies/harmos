@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Host Schemas
+//
+// In-process host operation payloads. Products declare their own remote operations.
+
+syntax = "proto3";
+
+package harmos.host.v1;
+
+// === Imports === //
+
+import "harmos/host/v1/schema.proto";
+import "harmos/model/v1/position.proto";
+
+// === Options === //
+
+// === Services === //
+
+// Lists registered persisted schema descriptions under the caller's grants.
+
+// === List === //
+
+// Selects all registered schemas or one exact schema identity.
+message SchemasListRequest {
+  // Unset leaves schema identity unfiltered; a present identity must be valid.
+  optional string schema = 1;
+}
+
+// Returns the typed persisted-schema registry selection; a selection exceeding the maximum response size is refused.
+message SchemasListResponse {
+  repeated SchemaDescription schemas = 1;
+}
+
+// === Resources === //
+
+// Preserves the position, schema identity and definition graph formerly serialized by the registry handler.
+message SchemaDescription {
+  harmos.model.v1.Position position = 1;
+  harmos.host.v1.SchemaKey key = 2;
+  harmos.host.v1.SchemaGraph schema = 3;
+}
+
+// === Enums === //

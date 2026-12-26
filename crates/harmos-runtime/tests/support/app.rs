@@ -1,0 +1,60 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+/* === Imports === */
+
+// Standard Library Imports
+
+// Third Party Imports
+
+// Local Imports
+use super::{Bank, Ledger, catalog, streams};
+use harmos_runtime::{Runtime, Setup};
+
+/* === Public Functions === */
+
+pub async fn runtime() -> Runtime<Bank> {
+    booted(Ledger::default(), |_| {}).await
+}
+
+pub async fn streaming() -> Runtime<Bank> {
+    booted(Ledger::default(), |setup| {
+        setup.settings().register(streams());
+    })
+    .await
+}
+
+pub async fn runtime_from(origin: Ledger) -> Runtime<Bank> {
+    booted(origin, |_| {}).await
+}
+
+pub async fn booted(origin: Ledger, attach: impl FnOnce(&mut Setup<Bank>)) -> Runtime<Bank> {
+    start::<Bank>(origin, (), |setup| {
+        setup.settings().register(catalog());
+        attach(setup);
+    })
+    .await
+    .expect("a memory-only boot recovers nothing")
+}
+
+pub async fn start<A: harmos_runtime::Application>(
+    origin: impl Into<harmos_runtime::state::Origin<A::State>>, config: A::Config, attach: impl FnOnce(&mut Setup<A>),
+) -> Result<Runtime<A>, harmos_runtime::runtime::StartupError> {
+    Runtime::<A>::start_with(origin, config, attach).await
+}
+
+pub async fn register<A: harmos_runtime::Application>(
+    runtime: &Runtime<A>, catalog: harmos_runtime::operations::Catalog, lane: harmos_runtime::operations::Lane,
+) -> harmos_runtime::Result<()> {
+    runtime.operations.register_catalog(catalog, lane).await
+}
+
+pub async fn stop<A: harmos_runtime::Application>(runtime: &Runtime<A>) -> harmos_runtime::Result<harmos_runtime::state::Position> {
+    runtime.stop().await
+}

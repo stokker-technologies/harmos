@@ -1,0 +1,48 @@
+// @generated from protocol descriptors; do not edit.
+pub use crate::wire::shared::Callers;
+pub use crate::wire::shared::Classification;
+pub use crate::wire::shared::Declarations;
+pub use crate::wire::shared::DiscoveredContract;
+pub use crate::wire::shared::DiscoveredOperation;
+pub use crate::wire::shared::File;
+pub use crate::wire::shared::FileMetadata;
+pub use crate::wire::shared::FileReference;
+pub use crate::wire::shared::Grant;
+pub use crate::wire::shared::Grpc;
+pub use crate::wire::shared::History;
+pub use crate::wire::shared::InstanceState;
+pub use crate::wire::shared::LaneDeclaration;
+pub use crate::wire::shared::ListFileProductionsRequest;
+pub use crate::wire::shared::ListFileProductionsResponse;
+pub use crate::wire::shared::MessageSettings;
+pub use crate::wire::shared::OperationContract;
+pub use crate::wire::shared::OperationPolicy;
+pub use crate::wire::shared::OperationRetry;
+pub use crate::wire::shared::PageRequest;
+pub use crate::wire::shared::Position;
+pub use crate::wire::shared::Protobuf;
+pub use crate::wire::shared::ReadCut;
+pub use crate::wire::shared::Receipt;
+pub use crate::wire::shared::Requirement;
+pub use crate::wire::shared::ResourceRevision;
+pub use crate::wire::shared::RetryPolicy;
+pub use crate::wire::shared::Section;
+pub use crate::wire::shared::SettingDeclaration;
+pub use crate::wire::shared::SettingValue;
+pub use crate::wire::shared::SettingValues;
+pub use crate::wire::shared::SettingsDeclarations;
+pub use crate::wire::shared::Source;
+pub use crate::wire::shared::SourceFile;
+pub use crate::wire::shared::SshLocation;
+pub use crate::wire::shared::StorageTransferSettings;
+pub use crate::wire::shared::StreamDeclaration;
+pub use crate::wire::shared::TransferFraming;
+pub use crate::wire::shared::Upload;
+pub use crate::wire::shared::UploadState;
+pub use crate::wire::shared::Visibility;
+pub use crate::wire::shared::lane_declaration;
+pub use crate::wire::shared::setting_value;
+pub use crate::wire::shared::source;
+pub mod model {
+    pub use crate::wire::shared::Failure;
+}

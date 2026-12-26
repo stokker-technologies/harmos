@@ -1,0 +1,140 @@
+---
+// Harmos — SPDX-License-Identifier: Apache-2.0
+// Render This Entry's benchmarks.json (Schema benchmarks.v1) the Same Way in Every Site; the Image Places It Beside the Entry.
+const base = import.meta.env.BASE_URL.endsWith("/") ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
+---
+
+<div class="benchmarks" data-source={`${base}benchmarks.json`}>
+  <p class="benchmarks-status">Loading results…</p>
+</div>
+
+<script>
+  interface Row {
+    tier: string;
+    platform: string;
+    bench: string;
+    case: string;
+    metric: string;
+    unit: string;
+    adapter: string | null;
+    value: number;
+    baseline: number | null;
+  }
+
+  const TIERS: Record<string, string> = { system: "System", micro: "Micro" };
+  const SCALES: Record<string, [number, string][]> = {
+    ns: [
+      [1e9, "s"],
+      [1e6, "ms"],
+      [1e3, "µs"],
+      [1, "ns"],
+    ],
+    bytes: [
+      [1024 ** 3, "GiB"],
+      [1024 ** 2, "MiB"],
+      [1024, "KiB"],
+      [1, "B"],
+    ],
+  };
+  const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 });
+
+  function format(value: number, unit: string): string {
+    const scale = SCALES[unit]?.find(([factor]) => Math.abs(value) >= factor);
+    if (scale) {
+      return `${number.format(value / scale[0])} ${scale[1]}`;
+    }
+    return unit === "count" ? new Intl.NumberFormat().format(Math.round(value)) : `${number.format(value)} ${unit}`;
+  }
+
+  function cell(text: string, className?: string): HTMLTableCellElement {
+    const element = document.createElement("td");
+    element.textContent = text;
+    if (className) {
+      element.className = className;
+    }
+    return element;
+  }
+
+  function table(rows: Row[]): HTMLTableElement {
+    const element = document.createElement("table");
+    const head = element.createTHead().insertRow();
+    for (const title of ["Case", "Metric", "Adapter", "Value", "Against dev"]) {
+      const header = document.createElement("th");
+      header.textContent = title;
+      head.append(header);
+    }
+    const body = element.createTBody();
+    for (const row of rows) {
+      const line = body.insertRow();
+      const change = row.baseline ? ((row.value - row.baseline) / row.baseline) * 100 : null;
+      line.append(
+        cell(row.case),
+        cell(row.metric),
+        cell(row.adapter ?? ""),
+        cell(format(row.value, row.unit), "benchmarks-value"),
+        cell(change === null ? "" : `${change > 0 ? "+" : ""}${change.toFixed(1)}%`, "benchmarks-value"),
+      );
+    }
+    return element;
+  }
+
+  function render(root: HTMLElement, rows: Row[], platform: string): void {
+    const sections: HTMLElement[] = [];
+    for (const tier of Object.keys(TIERS)) {
+      const benches = [...new Set(rows.filter((row) => row.tier === tier && row.platform === platform).map((row) => row.bench))];
+      for (const bench of benches.sort()) {
+        const heading = document.createElement("h3");
+        heading.textContent = `${TIERS[tier]} / ${bench}`;
+        const selected = rows.filter((row) => row.tier === tier && row.platform === platform && row.bench === bench);
+        sections.push(heading, table(selected.sort((left, right) => left.case.localeCompare(right.case))));
+      }
+    }
+    root.querySelector(".benchmarks-results")?.replaceChildren(...sections);
+  }
+
+  for (const root of document.querySelectorAll<HTMLElement>(".benchmarks")) {
+    const status = root.querySelector(".benchmarks-status");
+    fetch(root.dataset.source ?? "benchmarks.json")
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+      .then((document_: { schema: string; version?: string; benchmarks: Row[] }) => {
+        if (document_.schema !== "benchmarks.v1" || !Array.isArray(document_.benchmarks) || document_.benchmarks.length === 0) {
+          throw new Error("empty");
+        }
+        const rows = document_.benchmarks;
+        const platforms = [...new Set(rows.map((row) => row.platform))].sort();
+        const select = document.createElement("select");
+        select.setAttribute("aria-label", "Platform");
+        select.append(...platforms.map((platform) => new Option(platform, platform)));
+        const results = document.createElement("div");
+        results.className = "benchmarks-results";
+        if (status) {
+          status.textContent = document_.version ? `Version ${document_.version} on` : "Platform";
+          status.append(" ", select);
+        }
+        root.append(results);
+        select.addEventListener("change", () => render(root, rows, select.value));
+        render(root, rows, select.value);
+      })
+      .catch(() => {
+        if (status) {
+          status.textContent = "No benchmark results were published with this build.";
+        }
+      });
+  }
+</script>
+
+<style>
+  .benchmarks :global(select) {
+    background: var(--background);
+    color: var(--foreground);
+    border: 1px solid var(--input);
+    border-radius: var(--brand-radius);
+    padding: 0.125rem 0.5rem;
+  }
+
+  .benchmarks :global(.benchmarks-value) {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+</style>

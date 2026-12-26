@@ -1,0 +1,18 @@
+
+Ô
+harmos/plugin/v1/guest.protoharmos.plugin.v1 harmos/plugin/v1/operation.proto"Å
+GuestInitialize
+configuration (
+generation_context (;
+assignments (2&.harmos.plugin.v1.OperationAssignments"
+GuestShutdownbproto3
+ﬁ
+ harmos/plugin/v1/operation.protoharmos.plugin.v1"O
+AssignedOperation
+	operation (	
+fingerprint (
+
+generation ("O
+OperationAssignments7
+
+operations (2#.harmos.plugin.v1.AssignedOperationbproto3

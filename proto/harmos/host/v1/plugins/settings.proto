@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Host Plugin Settings
+//
+// In-process host operation payloads. Products declare their own remote operations.
+
+syntax = "proto3";
+
+package harmos.host.v1.plugins;
+
+// === Imports === //
+
+import "harmos/model/v1/position.proto";
+import "harmos/model/v1/setting.proto";
+
+// === Options === //
+
+option csharp_namespace = "Harmos.Host.V1.PluginsResources";
+// === Services === //
+
+// Owns the library-stored settings for a plugin entry; product secrets remain product-owned.
+
+// === List === //
+
+// Selects a plugin entry and optional issued settings boundary.
+message SettingsListRequest {
+  // Clients select a plugin; plugins omit this or name themselves. Any other plugin name is refused.
+  optional string name = 1;
+  // Unset selects the latest durable settings; otherwise resend an issued cut unchanged.
+  optional harmos.model.v1.ReadCut at = 2;
+}
+
+// Returns the plugin's declarations and complete current setting values at one revision.
+message SettingsListResponse {
+  repeated harmos.model.v1.SettingDeclaration declarations = 1;
+  harmos.model.v1.SettingValues value = 2;
+  // Opaque settings revision, separate from the plugin entry revision.
+  bytes revision = 3;
+  harmos.model.v1.ReadCut resolved_at = 4;
+}
+
+// === Set === //
+
+// Carries the whole replacement value and expected settings revision.
+message SettingsSetRequest {
+  reserved 4;
+  reserved "request_id";
+  string name = 1;
+  // Complete declared value set; missing, unknown or differently typed values refuse.
+  harmos.model.v1.SettingValues value = 2;
+  // Issued settings revision; conflicts require getting the values again before retrying.
+  bytes expected_revision = 3;
+}
+
+// Returns the complete applied value and new settings revision.
+message SettingsSetResponse {
+  reserved 3;
+  reserved "receipt";
+  harmos.model.v1.SettingValues value = 1;
+  bytes revision = 2;
+}
+
+// === Resources === //
+
+// === Enums === //

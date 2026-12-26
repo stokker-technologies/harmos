@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Host Time
+//
+// In-process host operation payloads. Products declare their own remote operations.
+
+syntax = "proto3";
+
+package harmos.host.v1;
+
+// === Imports === //
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// === Options === //
+
+// === Services === //
+
+// Exposes the authoritative host clock, including virtual time, to operation callers.
+
+// === Get === //
+
+// Request for Time.Get.
+message TimeGetRequest {}
+
+// Returns the authoritative host time, including virtual time when configured.
+message TimeGetResponse {
+  // Authoritative host time, including virtual time when the host uses it.
+  google.protobuf.Timestamp now = 1;
+}
+
+// === Sleep === //
+
+// Carries the wait duration for Time.Sleep.
+message TimeSleepRequest {
+  // Unset means a zero-duration wait. Seconds must be in 0..315576000000 and nanos in 0..999999999.
+  google.protobuf.Duration duration = 1;
+}
+
+// Acknowledges completion of the host-clock wait.
+message TimeSleepResponse {}
+
+// === Resources === //
+
+// === Enums === //

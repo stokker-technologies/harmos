@@ -1,0 +1,273 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+// Third Party Imports
+
+// Local Imports
+use super::Backend;
+use super::Bank;
+use super::Fixture;
+use super::Ledger;
+use super::RecoveryBackend;
+use super::StorageBackends;
+use super::StorageManager;
+use super::catalog;
+use super::config;
+use super::history;
+use super::write;
+use harmos_runtime::{Error, services::ServiceContext, state::Entry, state::Position, state::Recorded, storage::JournalConsumer};
+
+/* === Structs === */
+
+struct FinalDrain(StorageManager);
+
+/* === Implementations === */
+
+impl JournalConsumer<Bank> for FinalDrain {
+    fn resume(&self) -> Position {
+        Position::ORIGIN
+    }
+
+    async fn drain(&mut self, _entries: Vec<Arc<Entry<Recorded<Bank>>>>, applied: Position) -> Position {
+        applied
+    }
+
+    async fn flush(&mut self) {
+        write(&self.0, "journal-final-flush").await;
+        self.0.flush().await.unwrap();
+    }
+}
+
+/* === Private Functions === */
+
+async fn configured() -> Fixture {
+    let data = Arc::new(Backend::new(history()));
+    let recovery = Arc::new(RecoveryBackend::new(history()));
+    let settings = config();
+    let storage = StorageManager::new(
+        StorageBackends {
+            primary: data.clone(),
+            state: recovery.clone(),
+        },
+        settings,
+    )
+    .unwrap();
+    let runtime = crate::support::app::start::<Bank>(Ledger::default(), (), |setup| {
+        setup.settings().storage(&storage).register(catalog());
+    })
+    .await
+    .unwrap();
+    Fixture::from_parts(runtime, storage, data, recovery)
+}
+
+#[tokio::test]
+async fn runtime_owns_storage() {
+    let f = configured().await;
+    let handle = f.runtime.handle();
+    assert!(handle.storage().is_some());
+    f.runtime.start_storage(f.storage.clone()).await.unwrap();
+    f.runtime.start_storage(f.storage.clone()).await.unwrap();
+    assert!(matches!(
+        f.runtime.operations.submit_resident("harmos-storage").await,
+        Err(Error::InvalidInput { field: "service definition", .. })
+    ));
+    write(handle.storage().unwrap(), "final").await;
+    f.storage.append_recovery_entries(vec![b"logical-state".to_vec()]).await.unwrap();
+    let settled = crate::support::app::stop(&f.runtime).await.unwrap();
+    assert_eq!(crate::support::app::stop(&f.runtime).await.unwrap(), settled);
+    assert_eq!(f.data.saved.load(Ordering::SeqCst), 1);
+    assert_eq!(f.recovery.saved.load(Ordering::SeqCst), 1);
+    assert_eq!(f.data.control.closes.load(Ordering::SeqCst), 1);
+    assert_eq!(f.recovery.control.closes.load(Ordering::SeqCst), 1);
+    let status = f.storage.status();
+    assert!(status.closed);
+    assert!(!status.running);
+    assert!(
+        f.runtime
+            .operations
+            .resident(&harmos_runtime::operations::resident::Key::root("harmos-storage"))
+            .and_then(|item| item.health)
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn producers_flush_storage() {
+    let f = configured().await;
+    f.runtime.start_storage(f.storage.clone()).await.unwrap();
+    let storage = f.storage.clone();
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let started = entered.clone();
+    f.runtime
+        .operations
+        .register_service(
+            harmos_runtime::services::ServiceDefinition {
+                id: "final-evidence".into(),
+                policy: harmos_runtime::services::POLICY,
+            },
+            move |_: Arc<harmos_runtime::ExecutionContext>| {
+                let storage = storage.clone();
+                let started = started.clone();
+                move |mut context: ServiceContext<Bank>| {
+                    let storage = storage.clone();
+                    let started = started.clone();
+                    async move {
+                        started.notify_one();
+                        context.stopping().await;
+                        write(&storage, "service").await;
+                        storage.flush().await.unwrap();
+                        Ok::<(), std::io::Error>(())
+                    }
+                }
+            },
+        )
+        .unwrap();
+    let _lease = f.runtime.operations.submit_resident("final-evidence").await.unwrap();
+    entered.notified().await;
+    let mut participant = f.runtime.stop_participant();
+    let storage = f.storage.clone();
+    let task = tokio::spawn(async move {
+        participant.stopping().await;
+        assert_eq!(storage.status().saved.sequence, 1);
+        write(&storage, "participant").await;
+        storage.flush().await.unwrap();
+        participant.finish();
+    });
+    crate::support::app::stop(&f.runtime).await.unwrap();
+    task.await.unwrap();
+    assert_eq!(f.data.saved.load(Ordering::SeqCst), 2);
+    assert_eq!(f.data.records.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn stop_retains_frontier() {
+    let f = configured().await;
+    f.runtime.start_storage(f.storage.clone()).await.unwrap();
+    f.data.control.permanent.store(true, Ordering::SeqCst);
+    write(&f.storage, "retry").await;
+    assert!(crate::support::app::stop(&f.runtime).await.is_err());
+    assert!(f.data.control.open.load(Ordering::SeqCst));
+    assert!(f.storage.status().closing);
+    assert!(matches!(f.runtime.start_storage(f.storage.clone()).await, Err(Error::Closing { domain: "runtime" })));
+    f.data.control.permanent.store(false, Ordering::SeqCst);
+    assert_eq!(crate::support::app::stop(&f.runtime).await.unwrap(), Position::ORIGIN);
+    assert_eq!(f.data.saved.load(Ordering::SeqCst), 1);
+    assert_eq!(f.data.records.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn close_retries_journal() {
+    let f = configured().await;
+    f.runtime.start_storage(f.storage.clone()).await.unwrap();
+    f.recovery.control.fail_close.store(true, Ordering::SeqCst);
+    write(&f.storage, "saved").await;
+    assert!(crate::support::app::stop(&f.runtime).await.is_err());
+    assert_eq!(f.data.saved.load(Ordering::SeqCst), 1);
+    assert_eq!(f.data.control.closes.load(Ordering::SeqCst), 1);
+    f.recovery.control.fail_close.store(false, Ordering::SeqCst);
+    let (first, second) = tokio::join!(crate::support::app::stop(&f.runtime), crate::support::app::stop(&f.runtime));
+    assert_eq!(first.unwrap(), second.unwrap());
+    assert_eq!(f.data.control.closes.load(Ordering::SeqCst), 1);
+    assert_eq!(f.recovery.control.closes.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn cancelled_stop_retains() {
+    let f = configured().await;
+    f.runtime.start_storage(f.storage.clone()).await.unwrap();
+    f.data.control.block_flush.store(true, Ordering::SeqCst);
+    write(&f.storage, "pending").await;
+    {
+        let stop = crate::support::app::stop(&f.runtime);
+        tokio::pin!(stop);
+        tokio::select! {
+            _ = &mut stop => panic!("flush is blocked"),
+            _ = f.data.control.flush_entered.notified() => {}
+        }
+    }
+    assert!(f.data.control.open.load(Ordering::SeqCst));
+    assert!(f.storage.status().running);
+    f.data.control.block_flush.store(false, Ordering::SeqCst);
+    f.data.control.flush_release.notify_one();
+    crate::support::app::stop(&f.runtime).await.unwrap();
+    assert_eq!(f.data.saved.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn manager_replacement_refused() {
+    let first = configured().await;
+    let second = configured().await;
+    first.runtime.start_storage(first.storage.clone()).await.unwrap();
+    assert!(first.runtime.start_storage(second.storage.clone()).await.is_err());
+    assert!(second.runtime.start_storage(first.storage.clone()).await.is_err());
+    assert!(second.runtime.storage().is_some());
+    crate::support::app::stop(&second.runtime).await.unwrap();
+    write(&first.storage, "still-owned").await;
+    crate::support::app::stop(&first.runtime).await.unwrap();
+    assert_eq!(first.data.saved.load(Ordering::SeqCst), 1);
+    assert_eq!(second.data.control.closes.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn final_drain_saved() {
+    let data = Arc::new(Backend::new(history()));
+    let recovery = Arc::new(RecoveryBackend::new(history()));
+    let storage = StorageManager::new(StorageBackends { primary: data.clone(), state: recovery }, config()).unwrap();
+    let runtime = crate::support::app::start::<Bank>(Ledger::default(), (), |setup| {
+        setup.settings().storage(&storage).register(catalog()).attach(FinalDrain(storage.clone()));
+    })
+    .await
+    .unwrap();
+    runtime.start_storage(storage).await.unwrap();
+    crate::support::app::stop(&runtime).await.unwrap();
+    assert_eq!(data.saved.load(Ordering::SeqCst), 1);
+    assert_eq!(data.records.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn stop_seals_registration() {
+    let f = configured().await;
+    let mut participant = f.runtime.stop_participant();
+    {
+        let stop = crate::support::app::stop(&f.runtime);
+        tokio::pin!(stop);
+        assert!(
+            std::future::poll_fn(|context| std::task::Poll::Ready(std::future::Future::poll(stop.as_mut(), context).is_pending())).await,
+            "shutdown retains the participant and startup owners"
+        );
+    }
+    // The Original Shutdown Driver Advances Without Another Waiter.
+    participant.stopping().await;
+    participant.finish();
+    assert!(matches!(f.runtime.start_storage(f.storage.clone()).await, Err(Error::Closing { domain: "runtime" })));
+    crate::support::app::stop(&f.runtime).await.unwrap();
+    assert!(!f.data.control.open.load(Ordering::SeqCst));
+    assert!(!f.recovery.control.open.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn stop_retries_uncertain() {
+    let f = configured().await;
+    f.runtime.start_storage(f.storage.clone()).await.unwrap();
+    f.data.control.flush_failures.store(1, Ordering::SeqCst);
+    write(&f.storage, "uncertain").await;
+    assert!(crate::support::app::stop(&f.runtime).await.is_err());
+    assert_eq!(f.data.saved.load(Ordering::SeqCst), 1);
+    assert_eq!(f.storage.status().saved.sequence, 0);
+    assert!(f.storage.status().pending_bytes > 0);
+    crate::support::app::stop(&f.runtime).await.unwrap();
+    assert_eq!(f.storage.status().saved.sequence, 1);
+    assert_eq!(f.data.control.writes.lock().unwrap().as_slice(), &[1, 1]);
+    assert_eq!(f.storage.status().pending_bytes, 0);
+}

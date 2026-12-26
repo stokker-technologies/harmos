@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Files
+//
+// The built-in file service every plugin serves to its host as the protected `<plugin>.files.list` and `<plugin>.files.read`.
+
+syntax = "proto3";
+
+package harmos.plugin.v1;
+
+// === Imports === //
+
+import "harmos/model/v1/source.proto";
+
+// === Options === //
+
+// === Services === //
+
+// === Requests and Responses === //
+
+// Lists the candidate files under one root on the plugin's machine; the host applies excludes and newest.
+message FilesListRequest {
+  reserved 3, 4;
+  reserved "exclude", "newest";
+  // Absolute path on the plugin's machine.
+  string root = 1;
+  // Globs relative to the root that select candidates; none: the root is one file.
+  repeated string include = 2;
+}
+
+// The candidate files in any order; empty when nothing matches or the root is missing.
+message FilesListResponse {
+  repeated harmos.model.v1.SourceFile files = 1;
+}
+
+// Reads one byte range of a file on the plugin's machine.
+message FilesReadRequest {
+  // Absolute path on the plugin's machine.
+  string path = 1;
+  uint64 offset = 2;
+  // Maximum bytes; fewer return at the end of the file.
+  uint64 length = 3;
+}
+
+// The bytes read from the requested offset.
+message FilesReadResponse {
+  bytes data = 1;
+}
+
+// === Resources === //
+
+// === Enums === //

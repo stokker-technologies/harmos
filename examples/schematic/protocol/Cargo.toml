@@ -1,0 +1,100 @@
+# === Package === #
+
+[package]
+publish = false
+name = "schematic-protocol"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Generated Application Contracts Shared With Native Plugins and Clients.
+version = { workspace = true }
+
+# === Package Targets === #
+
+# === Features === #
+
+[features]
+default = []
+sdk = ["dep:harmos", "dep:tonic"]
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+harmos-protocol = { workspace = true }
+harmos = { workspace = true, optional = true }
+prost = { workspace = true }
+prost-reflect = { workspace = true }
+prost-types = { workspace = true }
+tonic = { version = "0.14.9", default-features = false, features = ["codegen"], optional = true }
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# Serialization
+prost-build = { workspace = true, features = ["format"] }
+protoc-bin-vendored = { workspace = true }
+
+# Filesystem
+tempfile = { workspace = true, default-features = true }
+
+# === Target Dependencies === #
+
+# === Test Targets === #
+
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+[[example]]
+name = "client"
+required-features = ["sdk"]
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

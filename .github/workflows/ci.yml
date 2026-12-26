@@ -1,0 +1,240 @@
+name: CI
+run-name: ${{ github.event_name == 'pull_request' && github.event.action == 'closed' && 'CI / Closed Review' || github.event_name == 'pull_request'
+  && github.event.pull_request.draft && 'CI / Draft Review' || 'CI / Validation' }}
+'on':
+  push:
+    branches:
+    - dev
+  pull_request:
+    types:
+    - opened
+    - synchronize
+    - reopened
+    - ready_for_review
+    - closed
+  # Dev Pushes Cancel Each Other, So a Scheduled Full Run on the dev Head Lets the Longest Jobs Finish Regularly.
+  schedule:
+  - cron: 17 */6 * * *
+  workflow_dispatch: {}
+permissions:
+  actions: read
+  contents: read
+env:
+  PROFILE: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+  MISE_LOCKED: '1'
+  MISE_EXPERIMENTAL: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  pnpm_config_store_dir: ${{ github.workspace }}/.cache/pnpm
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+jobs:
+  impact:
+    name: Check / CI / Impact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      selected: ${{ steps.impact.outputs.selected }}
+      skipped: ${{ steps.impact.outputs.skipped }}
+      check_matrix: ${{ steps.impact.outputs.check_matrix }}
+      test_matrix: ${{ steps.impact.outputs.test_matrix }}
+      docs: ${{ steps.impact.outputs.docs }}
+      check: ${{ steps.impact.outputs.check }}
+      build_product: ${{ steps.impact.outputs.build_product }}
+      build_tests: ${{ steps.impact.outputs.build_tests }}
+      build_bench: ${{ steps.impact.outputs.build_bench }}
+      bench: ${{ steps.impact.outputs.bench }}
+      check_product: ${{ steps.impact.outputs.check_product }}
+      package_rust: ${{ steps.impact.outputs.package_rust }}
+      test_unit: ${{ steps.impact.outputs.test_unit }}
+      test: ${{ steps.impact.outputs.test }}
+      rehearsal: ${{ steps.impact.outputs.rehearsal }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        ref: ${{ github.event.pull_request.head.sha || github.sha }}
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - name: Plan Changed Jobs
+      id: impact
+      run: mise run ci:impact --
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+  docs:
+    name: Build
+    needs: [impact]
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.docs == 'true'
+    uses: ./.github/workflows/validate-build-docs.yml
+    with:
+      channel: stable
+      profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+  check:
+    name: Check
+    needs: [impact]
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.check == 'true'
+    uses: ./.github/workflows/validate-check.yml
+    with:
+      check-matrix: ${{ needs.impact.outputs.check_matrix }}
+      profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+  build_product:
+    name: Build
+    needs: [impact]
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_product == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/validate-build-product.yml
+    with:
+      profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+  build_tests:
+    name: Build
+    needs: [impact]
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_tests == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/validate-build-tests.yml
+    with:
+      profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+  build_bench:
+    name: Build
+    needs: [impact]
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_bench == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/validate-build-bench.yml
+  bench:
+    name: Bench
+    # Micro Benchmarks Gate Pull Requests On Instruction Counts Against The Baseline Each Push To dev Saves.
+    needs: [impact, build_bench]
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.bench == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/validate-bench.yml
+    with:
+      tiers: '["micro"]'
+  package_rust:
+    name: Package
+    needs:
+    - impact
+    - build_product
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.package_rust == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/validate-package.yml
+    with:
+      profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+  required:
+    name: Check / CI / Required
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    if: ${{ !cancelled() }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
+    - name: Run Project Task
+      run: mise run ci -- required
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
+        != 'true'
+      with:
+        key: ${{ steps.setup.outputs.cargo_downloads-cache-primary-key }}
+        path: ${{ steps.setup.outputs.cargo_downloads-path }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.mise-cache-hit != 'true'
+      with:
+        key: ${{ steps.setup.outputs.mise-cache-primary-key }}
+        path: ${{ steps.setup.outputs.mise-path }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.uv-cache-hit != 'true'
+      with:
+        key: ${{ steps.setup.outputs.uv-cache-primary-key }}
+        path: ${{ steps.setup.outputs.uv-path }}
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+    needs:
+    - impact
+    - docs
+    - check
+    - build_product
+    - build_tests
+    - build_bench
+    - bench
+    - package_rust
+    - check_product
+    - test
+    - test_unit
+    - rehearsal
+  check_product:
+    name: Check
+    needs:
+    - impact
+    - build_product
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.check_product == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/validate-check-product.yml
+    with:
+      profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+  test_unit:
+    name: Test
+    needs:
+    - impact
+    - build_tests
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.test_unit == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/validate-test-unit.yml
+    with:
+      profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+  test:
+    name: Test
+    needs: [impact, build_product, build_tests]
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.test == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/validate-test.yml
+    with:
+      test-matrix: ${{ needs.impact.outputs.test_matrix }}
+      profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+
+  rehearsal:
+    # Stages Exactly What Publication Uploads And Dry-Runs Every Registry On The Release Review, So Merging It Is The Release.
+    name: Release / Rehearsal
+    needs:
+    - impact
+    - docs
+    - package_rust
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.rehearsal == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/publish.yml
+    with:
+      channel: stable
+      profile: release
+      build-run: ${{ github.run_id }}
+      build-sha: ${{ github.event.pull_request.head.sha }}
+      rehearse: true
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      id-token: write
+      attestations: write
+  prune_caches:
+    # Keeps Only the Newest Cache of Each Family, So the Storage Budget Never Turns the Cache Read Only and Strands Every Job Cold.
+    name: Check / CI / Caches
+    needs: [required]
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.event.action
+      == 'closed' && github.event.pull_request.head.repo.full_name == github.repository) && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - name: Prune Superseded Caches
+      continue-on-error: true
+      run: mise run ci -- prune-caches
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+concurrency:
+  # A Newer dev Commit Supersedes the Last dev Run, So Pushes Cancel Like Review Updates; the Run That Finishes Saves the Caches.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' && !(github.event.action == 'closed' && github.event.pull_request.merged
+    && startsWith(github.head_ref, 'release/v')) }}

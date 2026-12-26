@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Threading.Tasks;
+using System.Threading;
+using System;
+
+namespace Harmos.Tests.Support;
+
+internal static class ReferenceHost
+{
+  internal static string Artifact(string name)
+  {
+    var path = Environment.GetEnvironmentVariable(name);
+    if (string.IsNullOrEmpty(path))
+    {
+      var directory = new DirectoryInfo(AppContext.BaseDirectory);
+      while (directory is not null && !System.IO.File.Exists(Path.Combine(directory.FullName, "Harmos.slnx")))
+        directory = directory.Parent;
+      var sdk = directory?.FullName ?? throw new InvalidOperationException("Missing C# Solution");
+      var configuration = typeof(ReferenceHost).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
+      path = name == "HARMOS_CSHARP_PLUGIN"
+        ? Path.GetFullPath(System.IO.File.ReadAllText(Path.Combine(sdk, "artifacts", "paths", configuration, "Harmos.Conformance.txt")).Trim(), sdk)
+        : Path.GetFullPath(Path.Combine(sdk, "..", "..", "target", configuration == "Release" ? "release" : "debug", OperatingSystem.IsWindows() ? "harmos-conformance.exe" : "harmos-conformance"));
+    }
+    if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path))
+      throw new InvalidOperationException($"Missing Build Output: {name}; Run mise run build -- --language csharp");
+    return path;
+  }
+
+  internal static async Task<(int ExitCode, string Evidence)> RunAsync(string host, string plugin)
+  {
+    var start = new ProcessStartInfo(host) { RedirectStandardOutput = true, RedirectStandardError = true };
+    start.ArgumentList.Add("--plugin");
+    start.ArgumentList.Add(plugin);
+    // The Reference Host Owns Startup, Per-Case and Shutdown Transport Hang Guards.
+    using var process = Process.Start(start) ?? throw new InvalidOperationException("Reference Host Did Not Start");
+    var stdout = process.StandardOutput.ReadToEndAsync();
+    var stderr = process.StandardError.ReadToEndAsync();
+    await process.WaitForExitAsync();
+    return (process.ExitCode, await stdout + await stderr);
+  }
+
+  internal static async Task<(int ExitCode, string Evidence, bool StillServing)> RunRemoteAsync(string host, string plugin)
+  {
+    await using var bootstrap = await Bootstrap.StartAsync();
+    var start = bootstrap.Launch(plugin);
+    start.ArgumentList.Add("--remote");
+    using var server = Process.Start(start) ?? throw new InvalidOperationException("Remote Plugin Did Not Start");
+    var diagnostics = server.StandardError.ReadToEndAsync();
+    _ = server.StandardOutput.ReadToEndAsync();
+    (int ExitCode, string Evidence, bool StillServing) result;
+    try
+    {
+      // Guard Only Transport Setup; Scenario TimeGetResponse Still Comes Exclusively from the Reference Host.
+      using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+      var announce = await bootstrap.Announces.ReadAsync(startup.Token);
+      var request = new ProcessStartInfo(host) { RedirectStandardOutput = true, RedirectStandardError = true };
+      request.ArgumentList.Add("--address");
+      request.ArgumentList.Add(announce.Address);
+      using var process = Process.Start(request) ?? throw new InvalidOperationException("Reference Host Did Not Start");
+      var stdout = process.StandardOutput.ReadToEndAsync();
+      var stderr = process.StandardError.ReadToEndAsync();
+      await process.WaitForExitAsync();
+      result = (process.ExitCode, await stdout + await stderr, !server.HasExited);
+    }
+    finally
+    {
+      if (!server.HasExited)
+        server.Kill(entireProcessTree: true);
+      await server.WaitForExitAsync();
+      await diagnostics;
+    }
+    return (result.ExitCode, result.Evidence + await diagnostics, result.StillServing);
+  }
+}

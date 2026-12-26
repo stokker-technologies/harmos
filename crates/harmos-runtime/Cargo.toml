@@ -1,0 +1,305 @@
+# === Package === #
+
+[package]
+name = "harmos-runtime"
+description = "Harmos runtime: managed state, undo, recovery, background work and typed streams."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+publish.workspace = true
+autotests = false
+
+version = { workspace = true }
+
+# === Package Targets === #
+
+
+# === Features === #
+
+# Core Runtime and Authoring Are Always Available
+[features]
+default = ["grpc", "fs", "ftp"]
+# Source Transports of the Storage Crate; SSH Is Opt-In: Build the Host With `ssh` to Read SSH Sources.
+fs = ["harmos-storage/fs"]
+ftp = ["harmos-storage/ftp"]
+ssh = ["harmos-storage/ssh"]
+plugin-guest = ["dep:wasmtime", "grpc"]
+grpc = [
+  "dep:heck",
+  "harmos-operations/grpc",
+  "dep:tonic-reflection",
+  "dep:tonic-web",
+  "dep:tower-http",
+  "dep:http-body",
+  "dep:bytes",
+  "tonic/tls-aws-lc",
+  "dep:rustls",
+  "dep:rcgen",
+  "dep:tokio-rustls",
+]
+simulation = []
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+harmos-query = { workspace = true }
+harmos-domain = { workspace = true, features = ["derive"] }
+harmos-sdk-derive = { workspace = true, default-features = true }
+harmos-operations = { workspace = true, features = ["lifecycle", "streaming", "grpc"] }
+harmos-protocol = { workspace = true }
+harmos-storage = { workspace = true }
+
+# Git
+
+# Error Handling
+thiserror = { workspace = true, default-features = true }
+
+# Logging
+tracing = { workspace = true, default-features = true }
+tracing-subscriber = { workspace = true }
+
+# Utilities
+heck = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
+# Retry Windows Use Native Entropy Or Web Crypto On Browser WebAssembly.
+getrandom = { workspace = true, features = ["std", "wasm_js"] }
+semver = { workspace = true, default-features = true, features = ["serde"] }
+sha2 = { workspace = true, default-features = true }
+
+# Serialization
+prost = { workspace = true }
+prost-reflect = { workspace = true, features = ["serde"] }
+prost-types = { workspace = true }
+serde = { workspace = true, default-features = true }
+serde_json = { workspace = true, default-features = true, features = ["raw_value"] }
+
+# Configuration
+
+# Filesystem
+tar = { workspace = true }
+tempfile = { workspace = true, default-features = true }
+
+# Parsing
+
+# Concurrency
+
+# Async
+futures-core = { workspace = true, default-features = true }
+futures-util = { workspace = true }
+tokio = { workspace = true, default-features = true, features = ["rt", "sync", "time", "macros", "fs", "io-util", "net", "process"] }
+
+# Networking
+http-body = { workspace = true, optional = true }
+hyper-util = { workspace = true }
+rcgen = { workspace = true, features = ["pem", "aws_lc_rs"], optional = true }
+rustls = { workspace = true, features = ["aws_lc_rs", "std"], optional = true }
+tokio-rustls = { workspace = true, features = ["aws_lc_rs"], optional = true }
+tonic = { workspace = true, default-features = true }
+tonic-reflection = { workspace = true, features = ["server"], optional = true }
+tonic-web = { workspace = true, optional = true }
+tower = { workspace = true }
+tower-http = { workspace = true, features = ["cors"], optional = true }
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Build Dependencies === #
+
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+prost-build = { workspace = true }
+protoc-bin-vendored = { workspace = true }
+# Local
+harmos-conformance = { workspace = true }
+harmos = { workspace = true, features = ["wasm"] }
+harmos-packaging = { path = "../../tools/packaging", default-features = false, features = ["generate-proto", "guest"] }
+harmos-operations = { path = "../harmos-operations", default-features = false, features = ["grpc"] }
+schematic-domain = { path = "../../examples/schematic/domain" }
+schematic-operations = { path = "../../examples/schematic/operations" }
+
+# Git
+
+# Error Handling
+
+# Logging
+tracing-perfetto-file = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# Utilities
+rcgen = { workspace = true, features = ["pem", "aws_lc_rs"] }
+
+# Serialization
+arrow-array = { workspace = true }
+arrow-ipc = { workspace = true }
+arrow-schema = { workspace = true }
+prost = { workspace = true, features = ["derive"] }
+
+# Configuration
+
+# Filesystem
+tar = { workspace = true }
+tempfile = { workspace = true, default-features = true }
+
+# Parsing
+
+# Concurrency
+
+# Async
+futures-util = { workspace = true, features = ["async-await-macro"] }
+tokio = { workspace = true, default-features = true, features = [
+  "io-util",
+  "macros",
+  "process",
+  "rt",
+  "rt-multi-thread",
+  "test-util",
+  "time",
+] }
+
+# Networking
+http-body-util = { workspace = true }
+tonic-prost = { workspace = true }
+
+# Storage
+
+# UI
+
+# Testing
+gungraun = { workspace = true }
+
+# === Target Dependencies === #
+
+[target.'cfg(windows)'.dependencies]
+# Local
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+windows-sys = { workspace = true, features = [
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+  "Win32_System_WindowsProgramming",
+] }
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Local
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+wasmtime = { workspace = true, optional = true }
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+# The executable throughput fixture owns four native runtime workers.
+tokio = { workspace = true, default-features = true, features = ["rt-multi-thread"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Utilities
+libc = { workspace = true }
+
+[target.'cfg(unix)'.dev-dependencies]
+# Utilities
+libc = { workspace = true }
+
+[target.'cfg(windows)'.dev-dependencies]
+# Utilities
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Test Targets === #
+
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
+
+[[test]]
+name = "system"
+path = "tests/system/main.rs"
+
+# === Bench Targets === #
+
+[[bench]]
+name = "operations"
+path = "benches/operations/main.rs"
+harness = false
+
+[[bench]]
+name = "state"
+path = "benches/state/main.rs"
+harness = false
+
+[[bench]]
+name = "transforms"
+path = "benches/transforms/main.rs"
+harness = false
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

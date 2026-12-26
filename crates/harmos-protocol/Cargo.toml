@@ -1,0 +1,146 @@
+# ***
+#
+# Harmos
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Package === #
+
+[package]
+name = "harmos-protocol"
+description = "Harmos v1 plugin protobuf messages and gRPC client and server."
+autotests = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+publish.workspace = true
+
+# === Package Targets === #
+
+# === Features === #
+
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+
+# Git
+
+# Error Handling
+thiserror = { workspace = true }
+
+# Logging
+
+# Utilities
+sha2 = { workspace = true }
+
+# Serialization
+prost = { workspace = true, features = ["derive", "std"] }
+prost-reflect = { workspace = true }
+prost-types = { workspace = true, features = ["std"] }
+serde = { workspace = true, features = ["alloc", "derive"] }
+
+# Configuration
+
+# Filesystem
+globset = { workspace = true }
+
+# Parsing
+
+# Concurrency
+
+# Async
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Local
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+
+# Serialization
+prost-build = { workspace = true, features = ["format"] }
+protoc-bin-vendored = { workspace = true }
+serde_json = { workspace = true, features = ["std"] }
+
+# Configuration
+
+# Filesystem
+tempfile = { workspace = true, default-features = true }
+
+# Parsing
+quote = { workspace = true }
+syn = { workspace = true, features = ["parsing", "printing"] }
+
+# Concurrency
+
+# Async
+
+# Networking
+tonic-prost-build = { workspace = true, features = ["transport"] }
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Target Dependencies === #
+
+# Guest Consumers Need Messages and Fingerprints Without Native Networking.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tonic = { workspace = true, features = ["codegen", "transport"] }
+tonic-prost = { workspace = true }
+
+# Source File Identity Reads the Volume and File Index of an Opened Handle.
+[target.'cfg(windows)'.dependencies]
+winapi-util = { workspace = true }
+
+# === Test Targets === #
+
+[[test]]
+name = "integration"
+path = "integration.rs"
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+[[example]]
+name = "generate"
+path = "generate.rs"
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

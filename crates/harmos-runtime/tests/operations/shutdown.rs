@@ -1,0 +1,132 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+/* === Modules === */
+
+#[path = "shutdown/cancellation_observable_queued.rs"]
+mod cancellation_observable_queued;
+
+#[path = "shutdown/shutdown_cancels_attempts.rs"]
+mod shutdown_cancels_attempts;
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::time::Duration;
+
+// Third Party Imports
+use tokio::sync::Notify;
+
+// Local Imports
+use super::app::App;
+use harmos_runtime::operations::RetryPolicy;
+use harmos_runtime::{Error, Refusal, Runtime};
+
+/* === Structs === */
+
+#[derive(Default)]
+struct Trace {
+    started: Notify,
+    release: Notify,
+    counted: AtomicUsize,
+    dropped: AtomicUsize,
+}
+
+struct AttemptGuard(Arc<Trace>);
+
+/* === Enums === */
+
+#[derive(harmos_runtime::Message, Clone, Debug, Default)]
+enum Mode {
+    #[default]
+    Hold,
+    Count,
+}
+
+#[derive(harmos_runtime::Message, Debug)]
+#[harmos_path(harmos_runtime)]
+#[derive(harmos_runtime::Request)]
+#[request(response = ())]
+#[derive(Clone)]
+struct WaitContractDeclaration {
+    mode: Mode,
+}
+
+static WAIT_CONTRACT_DECLARATION_DESCRIPTION: harmos_runtime::operations::WireDeclaration =
+    harmos_runtime::operations::WireDeclaration::request::<WaitContractDeclaration>(
+        "shutdown.wait",
+        harmos_runtime::OperationPolicy {
+            timeout: Duration::from_secs(3),
+            attempt_timeout: Duration::from_secs(2),
+            cancellation_timeout: std::time::Duration::ZERO,
+            retries: RetryPolicy::Never,
+        },
+    );
+
+const WAIT_CONTRACT_DECLARATION_OPERATION: harmos_runtime::operations::OperationSpec<WaitContractDeclaration> =
+    harmos_runtime::operations::OperationSpec::<WaitContractDeclaration>::new(&WAIT_CONTRACT_DECLARATION_DESCRIPTION);
+
+fn operations_catalog() -> harmos_runtime::operations::Catalog {
+    harmos_runtime::operations::Catalog {
+        name: concat!(module_path!(), "::Operations"),
+        operations: vec![wait_contract_declaration_operation().expect("representable operation")],
+        ..Default::default()
+    }
+}
+
+/* === Implementations === */
+
+async fn wait_contract_declaration_handler(
+    request: WaitContractDeclaration, ctx: harmos_runtime::operations::FunctionContext<WaitContractDeclaration>,
+) -> Result<harmos_runtime::Response<()>, std::convert::Infallible> {
+    let trace = ctx.resource::<Trace>().expect("declared resource is registered");
+    let _guard = AttemptGuard(trace.clone());
+    match request.mode {
+        Mode::Hold => {
+            trace.started.notify_one();
+            trace.release.notified().await;
+        }
+        Mode::Count => {
+            trace.counted.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    Ok(().into())
+}
+
+fn wait_contract_declaration_operation()
+-> ::core::result::Result<harmos_runtime::operations::OperationFactory, harmos_runtime::operations::ServingError> {
+    harmos_runtime::operations::OperationFactory::function(
+        WAIT_CONTRACT_DECLARATION_OPERATION,
+        const { &[harmos_runtime::Resource::of::<Trace>()] },
+        wait_contract_declaration_handler,
+        |_| harmos_runtime::operations::FailureKind::Permanent,
+    )
+}
+impl Drop for AttemptGuard {
+    fn drop(&mut self) {
+        self.0.dropped.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/* === Private Functions === */
+
+async fn runtime() -> (Runtime<App>, Arc<Trace>) {
+    let trace = Arc::new(Trace::default());
+    let runtime = crate::support::app::start::<App>((), (), |setup| {
+        setup.resource::<Trace>(trace.clone());
+    })
+    .await
+    .unwrap();
+    crate::support::app::register(&runtime, operations_catalog(), crate::support::SERIAL).await.unwrap();
+    (runtime, trace)
+}

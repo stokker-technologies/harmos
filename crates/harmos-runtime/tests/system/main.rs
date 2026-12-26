@@ -1,0 +1,67 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// Walk the Host Alone, with the Stamped Guest, and with the Stamped Sidecar
+
+/* === Modules === */
+
+#[path = "../../../harmos-storage/tests/support/storage.rs"]
+mod backend;
+
+#[path = "../support/storage_fixture.rs"]
+mod fixture;
+
+#[cfg(feature = "plugin-guest")]
+mod guest;
+
+#[cfg(feature = "plugin-guest")]
+mod guest_contract;
+
+mod runtime;
+mod schematic;
+
+#[path = "../support/mod.rs"]
+mod support;
+
+/* === Private Functions === */
+
+// The Lanes the Storage Fixture Serves Its Operations On
+mod operations {
+    /* === Modules === */
+
+    /* === Re-Exports === */
+
+    /* === Imports === */
+
+    // Standard Library Imports
+
+    // Third Party Imports
+
+    // Local Imports
+
+    /* === Constants === */
+
+    /* === Macros === */
+
+    /* === Type Aliases === */
+
+    /* === Structs === */
+
+    /* === Enums === */
+
+    /* === Traits === */
+
+    /* === Implementations === */
+
+    /* === Public Functions === */
+
+    /* === Private Functions === */
+
+    /* === Tests === */
+}

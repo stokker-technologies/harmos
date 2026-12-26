@@ -1,0 +1,49 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+/* === Modules === */
+
+#[path = "../support/app/minimal.rs"]
+mod app;
+#[path = "../support/operations_fixture.rs"]
+mod fixture;
+use crate::support;
+use fixture::*;
+#[path = "../operations/admission.rs"]
+mod admission;
+pub(crate) mod cancellation;
+#[path = "../operations/causation.rs"]
+mod causation;
+#[path = "../operations/children.rs"]
+mod children;
+#[path = "../operations/clock.rs"]
+mod clock;
+#[path = "../operations/execution.rs"]
+mod execution;
+#[path = "../operations/host.rs"]
+mod host;
+#[path = "../operations/lane_validation_and_capacity_control_admission.rs"]
+mod lanes;
+#[path = "../operations/middleware.rs"]
+mod middleware;
+#[path = "../operations/outcomes.rs"]
+mod outcomes;
+#[path = "../operations/policy.rs"]
+mod policy;
+mod retries;
+mod virtual_clock;
+use crate::probe;
+#[path = "../operations/resources.rs"]
+mod resources;
+#[path = "../operations/scoped.rs"]
+mod scoped;
+#[path = "../operations/shutdown.rs"]
+mod shutdown;
+#[path = "../operations/wire/mod.rs"]
+mod wire;

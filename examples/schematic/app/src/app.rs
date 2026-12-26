@@ -1,0 +1,132 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::io;
+use std::num::NonZeroUsize;
+use std::ops::Deref;
+use std::result::Result;
+use std::sync::Arc;
+
+// Third Party Imports
+
+// Local Imports
+use crate::config::{Settings, StartConfig};
+use crate::document::Document;
+use crate::error::Error;
+use crate::records::{Records, records_registry};
+use crate::state::Schematic;
+use crate::streams;
+use crate::transactions::{Transactions, transactions_state_catalog};
+#[cfg(feature = "simulation")]
+use harmos_runtime::StartupError;
+use harmos_runtime::plugin::manager::Manager;
+use harmos_runtime::prelude::*;
+
+/* === Constants === */
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+pub type Origin = harmos_runtime::state::Origin<Schematic>;
+
+pub type Runtime = harmos_runtime::Runtime<SchematicEditor>;
+
+pub type StateManager = harmos_runtime::state::StateManager<SchematicEditor>;
+
+pub type StreamManager = harmos_runtime::streams::StreamManager<SchematicEditor>;
+
+#[cfg(feature = "simulation")]
+pub type Simulated = harmos_runtime::simulation::SimulatedRuntime<SchematicEditor>;
+
+/* === Structs === */
+
+pub struct SchematicEditor;
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+impl Lifecycle for SchematicEditor {
+    type Config = Option<StartConfig>;
+    type Error = io::Error;
+    type Context = Startup<Self>;
+
+    async fn prepare(config: Self::Config, setup: &mut Setup<Self>) -> Result<Self, Self::Error> {
+        if let Some(config) = config
+            && config.plugins
+        {
+            std::fs::create_dir_all(config.settings.recordings())?;
+            let root = std::fs::canonicalize(config.settings.recordings())?;
+            crate::services::queries::attach(setup, harmos_runtime::storage::ObjectCatalog::default(), config.settings.storage())
+                .map_err(io::Error::other)?;
+            let settings = config.settings.plugins(root.join("plugins"));
+            let manager = Manager::new(settings).map_err(io::Error::other)?;
+            setup.settings().plugins(manager.clone());
+        }
+
+        let settings = harmos_runtime::operations::Settings {
+            preparation_bytes: Some(NonZeroUsize::new(64 * 1024).unwrap()),
+            ..Default::default()
+        };
+        setup
+            .settings()
+            .operation_settings(settings)
+            .lanes(harmos_runtime::operations::LaneSet::new([crate::lanes::ANALYSIS]).map_err(io::Error::other)?);
+
+        setup.settings().register(transactions_state_catalog()).register(records_registry()).register(streams::stream_definitions());
+        setup.resource::<schematic_operations::schematic::upload::AnalysisResources>(Arc::new(Default::default()));
+        setup.resource::<schematic_operations::transfer::Store>(Arc::new(Default::default()));
+        Ok(Self)
+    }
+}
+
+impl Application for SchematicEditor {
+    type State = Schematic;
+    type Transaction = Transactions;
+    type Record = Records;
+}
+
+/* === Public Functions === */
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn start(document: Document, config: &Settings) -> Result<Arc<Runtime>, Error> {
+    let origin = document.clone().into_origin();
+    let config = StartConfig {
+        document,
+        settings: config.clone(),
+        plugins: true,
+    };
+    let runtime = Arc::new(Runtime::start(origin, Some(config)).await?);
+    let manager = runtime.operations.deref().context().resource::<Manager>().map_err(io::Error::other)?;
+    if let Err(error) = Box::pin(manager.start(&runtime)).await {
+        runtime.stop().await.map_err(io::Error::other)?;
+        return Err(io::Error::other(error).into());
+    }
+    Ok(runtime)
+}
+
+#[cfg(feature = "simulation")]
+#[tracing::instrument(level = "debug", skip_all, fields(seed))]
+pub fn simulate(origin: impl Into<Origin>, seed: u64) -> Result<Simulated, StartupError> {
+    Runtime::simulate(origin, None, seed)
+}
+
+/* === Private Functions === */
+
+/* === Tests === */

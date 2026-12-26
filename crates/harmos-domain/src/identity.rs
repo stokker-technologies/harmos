@@ -1,0 +1,248 @@
+/* ***
+ *
+ * Harmos
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+pub use crate::message::{Digest, Fingerprint};
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::fmt;
+
+// Third Party Imports
+use serde::{Deserialize, Serialize};
+
+// Local Imports
+
+/* === Constants === */
+
+// The Shared Owner And Local Operation Segment Alphabet.
+pub const SEGMENT_INITIAL: &str = "abcdefghijklmnopqrstuvwxyz";
+pub const SEGMENT_EXTRA: &str = "0123456789_";
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct QualifiedId(String);
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("identity `{value}` must be a lowercase portable owner segment followed by dotted local segments")]
+pub struct IdentityError {
+    pub value: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DefinitionId(String);
+
+/* === Enums === */
+
+/* === Traits === */
+
+// The Stable Identity And Opaque Shape Revision Of A Declared Definition.
+pub trait Identified: crate::schema::Described {
+    const ID: &'static str;
+
+    fn definition() -> (DefinitionId, u32) {
+        let schema = crate::schema::graph::Schema::from_declaration(Self::DEFINITION, &crate::config::SchemaSettings::default())
+            .expect("valid data shape");
+        let version = crate::schema::identity::revision(&schema).expect("valid data shape revision");
+        (DefinitionId::new(Self::ID), version)
+    }
+}
+
+/* === Implementations === */
+
+impl QualifiedId {
+    pub fn parse(value: &str) -> Result<Self, IdentityError> {
+        let Some((owner, local)) = value.split_once('.') else {
+            return Err(IdentityError { value: value.to_owned() });
+        };
+        Self::qualify(owner, local)
+    }
+
+    pub fn qualify(owner: &str, local: &str) -> Result<Self, IdentityError> {
+        if !segment(owner) || !dotted(local) {
+            return Err(IdentityError { value: format!("{owner}.{local}") });
+        }
+        Ok(Self(format!("{owner}.{local}")))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for QualifiedId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl TryFrom<String> for QualifiedId {
+    type Error = IdentityError;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value)
+    }
+}
+
+impl From<QualifiedId> for String {
+    fn from(value: QualifiedId) -> Self {
+        value.0
+    }
+}
+
+impl DefinitionId {
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+// The Unit Definition Of A Catalog That Declares Nothing.
+impl Identified for () {
+    const ID: &'static str = "harmos:unit";
+}
+
+impl fmt::Display for DefinitionId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/* === Public Functions === */
+
+pub const fn segment(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    segment_bytes(bytes, 0, bytes.len())
+}
+
+// One Or More Portable Segments Joined By Single Dots.
+pub const fn dotted(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let mut start = 0;
+    let mut index = 0;
+    while index <= bytes.len() {
+        if index == bytes.len() || bytes[index] == b'.' {
+            if !segment_bytes(bytes, start, index) {
+                return false;
+            }
+            start = index + 1;
+        }
+        index += 1;
+    }
+    true
+}
+
+pub const fn artifact_subset(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    if bytes.is_empty() || !contains(SEGMENT_INITIAL, bytes[0]) {
+        return false;
+    }
+
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if !(contains(SEGMENT_INITIAL, byte) || contains(SEGMENT_EXTRA, byte) || matches!(byte, b'-' | b'.')) {
+            return false;
+        }
+        index += 1;
+    }
+
+    true
+}
+
+pub const fn stream_subset(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let mut start = 0;
+    let mut index = 0;
+    while index <= bytes.len() {
+        if index == bytes.len() || bytes[index] == b'.' {
+            let valid = if start == 0 { segment_bytes(bytes, start, index) } else { stream_local_bytes(bytes, start, index) };
+            if !valid {
+                return false;
+            }
+            start = index + 1;
+        }
+        index += 1;
+    }
+    true
+}
+
+/* === Private Functions === */
+
+const fn contains(alphabet: &str, byte: u8) -> bool {
+    let bytes = alphabet.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == byte {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+const fn segment_bytes(bytes: &[u8], start: usize, end: usize) -> bool {
+    if start == end || !contains(SEGMENT_INITIAL, bytes[start]) {
+        return false;
+    }
+    let mut index = start + 1;
+    while index < end {
+        if !contains(SEGMENT_INITIAL, bytes[index]) && !contains(SEGMENT_EXTRA, bytes[index]) {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+const fn stream_local_bytes(bytes: &[u8], start: usize, end: usize) -> bool {
+    if start == end || !(bytes[start] == b'_' || bytes[start].is_ascii_alphabetic()) {
+        return false;
+    }
+    let mut index = start + 1;
+    while index < end {
+        if !(matches!(bytes[index], b'_' | b'-') || bytes[index].is_ascii_alphanumeric()) {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+/* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::QualifiedId;
+
+    #[test]
+    fn owner_parity() {
+        let cases: Vec<(String, bool)> = serde_json::from_str(include_str!("../tests/fixtures/owner-identities.json")).unwrap();
+        for (owner, valid) in cases {
+            assert_eq!(super::segment(&owner), valid, "owner {owner:?}");
+            assert_eq!(QualifiedId::qualify(&owner, "storage.read_file").is_ok(), valid, "qualified {owner:?}");
+            if !owner.contains('.') {
+                assert_eq!(super::stream_subset(&format!("{owner}.sample")), valid, "stream {owner:?}");
+            }
+        }
+    }
+}

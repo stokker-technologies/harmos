@@ -1,0 +1,174 @@
+# === Workspace === #
+
+[workspace]
+resolver = "3"
+members = ["benches", "crates/*", "tools/conformance", "tools/packaging", "sdk/rust", "sdk/rust/derive"]
+exclude = ["sdk/rust/tests/fixtures/sandbox", "examples/schematic"]
+
+# === Workspace Package === #
+
+[workspace.package]
+version = "0.1.45"
+edition = "2024"
+rust-version = "1.101"
+license = "Apache-2.0"
+repository = "https://github.com/stokker-technologies/harmos"
+readme = "README.md"
+publish = true
+
+# === Workspace Dependencies === #
+
+[workspace.dependencies]
+# Local
+harmos-conformance = { path = "tools/conformance" }
+harmos-domain = { path = "crates/harmos-domain", version = "=0.1.45", default-features = false }
+harmos-operations = { path = "crates/harmos-operations", version = "=0.1.45", default-features = false }
+harmos-query = { path = "crates/harmos-query", version = "=0.1.45", default-features = false }
+harmos-protocol = { path = "crates/harmos-protocol", version = "=0.1.45", default-features = false }
+harmos-runtime = { path = "crates/harmos-runtime", version = "=0.1.45", default-features = false }
+harmos = { path = "sdk/rust", version = "=0.1.45" }
+harmos-sdk-derive = { path = "sdk/rust/derive", version = "=0.1.45" }
+harmos-storage = { path = "crates/harmos-storage", version = "=0.1.45", default-features = false }
+
+# Git
+
+# Error Handling
+thiserror = { version = "2.0.21", default-features = false }
+
+# Logging
+tracing = { version = "0.1.45", default-features = false }
+tracing-perfetto-file = { version = "0.1.1", default-features = false }
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "registry", "std"] }
+
+# Utilities
+bytes = { version = "1.12.2", default-features = false }
+getrandom = { version = "0.4.4", default-features = false }
+heck = { version = "0.5.0", default-features = false }
+libc = { version = "0.2.191", default-features = false }
+semver = { version = "1.0.28", default-features = false }
+sha2 = { version = "0.11.3", default-features = false }
+# Rustls provider and digest/HMAC primitives; post-quantum key exchange, FIPS-capable.
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys"] }
+time = { version = "0.3.55", default-features = false, features = ["formatting", "parsing", "serde"] }
+wasmtime = { version = "=51.0.2", default-features = false, features = [
+  "async",
+  "component-model",
+  "component-model-async",
+  "cranelift",
+  "parallel-compilation",
+  "runtime",
+  "std",
+] }
+windows-sys = { version = "0.61.2", default-features = false, features = [
+  "Win32_Foundation",
+  "Win32_System_Environment",
+  "Win32_System_Pipes",
+  "Win32_System_SystemInformation",
+] }
+
+# Serialization
+arrow-array = { version = "=60.2.0", default-features = false }
+arrow-buffer = { version = "=60.2.0", default-features = false }
+arrow-data = { version = "=60.2.0", default-features = false }
+arrow-ipc = { version = "=60.2.0", default-features = false }
+arrow-schema = { version = "=60.2.0", default-features = false }
+arrow-select = { version = "=60.2.0", default-features = false }
+base64 = { version = "0.23.1", default-features = false, features = ["alloc"] }
+flatbuffers = { version = "=25.12.19", default-features = false }
+postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
+prost = { version = "0.14.6", default-features = false }
+prost-build = { version = "=0.14.4", default-features = false }
+prost-reflect = { version = "0.16.5", default-features = false }
+prost-types = { version = "0.14.6", default-features = false }
+protoc-bin-vendored = { version = "3.3.0", default-features = false }
+serde = { version = "1.0.230", default-features = false, features = ["derive"] }
+serde_json = { version = "1.0.157", default-features = false }
+wasm-encoder = { version = "=0.264.0", default-features = false }
+wasmparser = { version = "=0.264.0", default-features = false }
+wit-bindgen = { version = "=0.64.1", default-features = false }
+wit-component = { version = "=0.264.0", default-features = false }
+
+# Configuration
+clap = { version = "4.6.10", default-features = false }
+
+# Filesystem
+globset = { version = "0.4.22", default-features = false }
+notify = { version = "9.0.0", default-features = false, features = ["macos_fsevent"] }
+same-file = { version = "1.0.6", default-features = false }
+tar = { version = "0.4.47", default-features = false }
+tempfile = { version = "3.27.0", default-features = false }
+unftp-sbe-fs = { version = "0.4.2", default-features = false }
+winapi-util = { version = "0.1.11", default-features = false }
+
+# Parsing
+proc-macro-crate = { version = "3.5.0", default-features = false }
+proc-macro2 = { version = "1.0.107", default-features = false }
+quote = { version = "1.0.47", default-features = false }
+syn = { version = "3.0.10", default-features = false, features = ["full"] }
+
+# Concurrency
+process-wrap = { version = "11.1.0", default-features = false }
+
+# Async
+futures-core = { version = "0.3.34", default-features = false }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+tokio = { version = "1.54.2", default-features = false, features = ["sync"] }
+
+# Networking
+http-body = { version = "1.1.0", default-features = false }
+http-body-util = { version = "0.1.5", default-features = false }
+hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
+libunftp = { version = "0.27.1", default-features = false }
+rcgen = { version = "0.14.12", default-features = false }
+russh = { version = "0.66.2", default-features = false }
+russh-sftp = { version = "4.0.0", default-features = false }
+rustls = { version = "0.23.49", default-features = false }
+suppaftp = { version = "13.1.0", default-features = false }
+tokio-rustls = { version = "0.26.6", default-features = false }
+tonic = { version = "0.14.11", default-features = false }
+tonic-prost = { version = "0.14.11", default-features = false }
+tonic-prost-build = { version = "=0.14.8", default-features = false }
+tonic-reflection = { version = "0.14.11", default-features = false }
+tonic-web = { version = "0.14.11", default-features = false }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
+tower-http = { version = "0.7.1", default-features = false }
+
+# Storage
+
+# UI
+
+# Testing
+criterion = { version = "0.8.2", default-features = false, features = ["html_reports", "plotters"] }
+gungraun = "0.20.1"
+
+# === Workspace Lints === #
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+
+[workspace.lints.clippy]
+all = "warn"
+
+# === Lints === #
+
+# === Profiles === #
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# Installing a Managed Bundle Digests Every Byte of Its Executable Several Times; Unoptimized,
+# SHA-256 Runs Near 50 MB/s, Which Is Over a Second Per Pass of a Debug Linux Plugin.
+[profile.dev.package.sha2]
+opt-level = 3
+
+# Micro Benches Gate on Exact Instruction Counts. With Several Codegen Units, Code Added Anywhere in a
+# Crate Reshuffles Inlining Across Units and Moves Unrelated Counts by Up to 16x; One Unit Keeps Them Put.
+[profile.bench]
+codegen-units = 1
+
+# === Patches === #
+
+# === Other === #

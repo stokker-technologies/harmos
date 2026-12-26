@@ -1,0 +1,10 @@
+---
+// Harmos — SPDX-License-Identifier: Apache-2.0
+// The Benchmarks Page: the Results of the Build This Entry Ships.
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import Benchmarks from "../components/Benchmarks.astro";
+---
+
+<StarlightPage frontmatter={{ title: "Benchmarks", description: "Benchmark results of the build this documentation ships." }}>
+  <Benchmarks />
+</StarlightPage>
