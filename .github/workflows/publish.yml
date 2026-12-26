@@ -130,7 +130,8 @@ jobs:
       # PyPI Is Published Only By The Direct Job In release.yml.
       run: mise run release:publish -- --channel ${{ inputs.channel }}
       env:
-        GH_TOKEN: ${{ github.token }}
+        GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        GITHUB_TOKEN: ${{ github.token }}
         RELEASE_TARGET_SHA: ${{ github.sha }}
         CI_INPUT_ARCHIVES: '["target/ci/package-${{ inputs.profile }}-rust-unix.tar.zst","target/ci/package-${{ inputs.profile }}-rust-windows.tar.zst"]'
     # Credential-Free: Stage Every Target, Run The Native Download And Dry-Run crates.io And PyPI.

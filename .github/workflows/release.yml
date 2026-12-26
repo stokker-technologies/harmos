@@ -163,6 +163,7 @@ jobs:
     needs: [validated]
     if: always() && needs.validated.result == 'success' && startsWith(github.ref, 'refs/tags/v')
     uses: ./.github/workflows/publish.yml
+    secrets: inherit
     with:
       channel: stable
       profile: release
