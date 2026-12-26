@@ -278,6 +278,7 @@ jobs:
     - bench
     if: needs.publish.result == 'success' && !cancelled()
     uses: ./.github/workflows/publish.yml
+    secrets: inherit
     with:
       channel: nightly
       profile: release
