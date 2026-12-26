@@ -82,7 +82,7 @@ class PackagedCSharpConformance(unittest.TestCase):
             consumer.mkdir()
             project = consumer / "Consumer.csproj"
             project.write_text(
-                f'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup><ItemGroup><PackageReference Include="Harmos" Version="{version}" /><PackageReference Include="Grpc.Tools" Version="{grpc_tools}" PrivateAssets="All" /><Protobuf Include="proto/conformance/model/v1/fixture.proto" ProtoRoot="proto" GrpcServices="None" /></ItemGroup></Project>',
+                f'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><RollForward>Major</RollForward><ImplicitUsings>enable</ImplicitUsings><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup><ItemGroup><PackageReference Include="Harmos" Version="{version}" /><PackageReference Include="Grpc.Tools" Version="{grpc_tools}" PrivateAssets="All" /><Protobuf Include="proto/conformance/model/v1/fixture.proto" ProtoRoot="proto" GrpcServices="None" /></ItemGroup></Project>',
                 encoding="utf-8",
             )
             shutil.copyfile(root / "sdk/csharp/tests/Harmos.Conformance/Fixture.cs", consumer / "Fixture.cs")
