@@ -134,7 +134,7 @@ fn generated_code_matches_proto() -> Result<(), Box<dyn Error>> {
     }
     for entry in fs::read_dir(output.path().join("context-types"))? {
         let path = entry?.path();
-        let committed = root.join("sdk/rust/src/context/types").join(path.file_name().unwrap());
+        let committed = root.join("sdk/rust/src/sdk/context/types").join(path.file_name().unwrap());
         assert!(fs::read(&path)? == fs::read(committed)?, "Generated Context Types Differ: {}; Regenerate the Rust SDK", path.display());
     }
     assert!(

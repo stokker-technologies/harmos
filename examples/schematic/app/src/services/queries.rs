@@ -12,9 +12,9 @@
 /* === Imports === */
 
 use crate::app::SchematicEditor;
-use harmos_runtime::catalog;
-use harmos_runtime::operations::Lane;
-use harmos_runtime::{
+use harmos::catalog;
+use harmos::operations::Lane;
+use harmos::{
     Result, Setup,
     storage::{ObjectCatalog, StorageManager, StorageSettings},
 };

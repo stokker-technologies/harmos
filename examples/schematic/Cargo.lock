@@ -1096,6 +1096,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "harmos-protocol",
+ "harmos-runtime",
  "harmos-sdk-derive",
  "prost",
  "prost-reflect",
@@ -2450,7 +2451,6 @@ dependencies = [
  "harmos-packaging",
  "harmos-protocol",
  "harmos-query",
- "harmos-runtime",
  "harmos-storage",
  "schematic-domain",
  "schematic-operations",
@@ -2469,9 +2469,9 @@ name = "schematic-cli"
 version = "0.1.45"
 dependencies = [
  "clap",
+ "harmos",
  "harmos-domain",
  "harmos-packaging",
- "harmos-runtime",
  "schematic-app",
  "schematic-domain",
  "schematic-operations",

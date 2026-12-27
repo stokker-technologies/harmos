@@ -68,38 +68,38 @@ impl From<net::ApplyRoute> for Transactions {
         Self::ApplyRoute(value)
     }
 }
-impl harmos_runtime::state::Transaction<Schematic> for Transactions {
+impl harmos::state::Transaction<Schematic> for Transactions {
     type Error = SchematicError;
     fn check(&self, state: &Schematic) -> std::result::Result<(), Self::Error> {
         match self {
-            Self::PlaceSymbol(value) => harmos_runtime::state::Transaction::check(value, state),
-            Self::MoveSymbol(value) => harmos_runtime::state::Transaction::check(value, state),
-            Self::ConnectPins(value) => harmos_runtime::state::Transaction::check(value, state),
-            Self::RenameNet(value) => harmos_runtime::state::Transaction::check(value, state),
-            Self::ApplyRoute(value) => harmos_runtime::state::Transaction::check(value, state),
+            Self::PlaceSymbol(value) => harmos::state::Transaction::check(value, state),
+            Self::MoveSymbol(value) => harmos::state::Transaction::check(value, state),
+            Self::ConnectPins(value) => harmos::state::Transaction::check(value, state),
+            Self::RenameNet(value) => harmos::state::Transaction::check(value, state),
+            Self::ApplyRoute(value) => harmos::state::Transaction::check(value, state),
         }
     }
     fn apply(&self, state: &mut Schematic) {
         match self {
-            Self::PlaceSymbol(value) => harmos_runtime::state::Transaction::apply(value, state),
-            Self::MoveSymbol(value) => harmos_runtime::state::Transaction::apply(value, state),
-            Self::ConnectPins(value) => harmos_runtime::state::Transaction::apply(value, state),
-            Self::RenameNet(value) => harmos_runtime::state::Transaction::apply(value, state),
-            Self::ApplyRoute(value) => harmos_runtime::state::Transaction::apply(value, state),
+            Self::PlaceSymbol(value) => harmos::state::Transaction::apply(value, state),
+            Self::MoveSymbol(value) => harmos::state::Transaction::apply(value, state),
+            Self::ConnectPins(value) => harmos::state::Transaction::apply(value, state),
+            Self::RenameNet(value) => harmos::state::Transaction::apply(value, state),
+            Self::ApplyRoute(value) => harmos::state::Transaction::apply(value, state),
         }
     }
-    fn records(&self, state: &Schematic, records: &mut harmos_runtime::state::Records) {
+    fn records(&self, state: &Schematic, records: &mut harmos::state::Records) {
         match self {
-            Self::PlaceSymbol(value) => harmos_runtime::state::Transaction::records(value, state, records),
-            Self::MoveSymbol(value) => harmos_runtime::state::Transaction::records(value, state, records),
-            Self::ConnectPins(value) => harmos_runtime::state::Transaction::records(value, state, records),
-            Self::RenameNet(value) => harmos_runtime::state::Transaction::records(value, state, records),
-            Self::ApplyRoute(value) => harmos_runtime::state::Transaction::records(value, state, records),
+            Self::PlaceSymbol(value) => harmos::state::Transaction::records(value, state, records),
+            Self::MoveSymbol(value) => harmos::state::Transaction::records(value, state, records),
+            Self::ConnectPins(value) => harmos::state::Transaction::records(value, state, records),
+            Self::RenameNet(value) => harmos::state::Transaction::records(value, state, records),
+            Self::ApplyRoute(value) => harmos::state::Transaction::records(value, state, records),
         }
     }
 }
-impl harmos_runtime::state::CatalogCodec for Transactions {
-    fn identify(&self) -> (harmos_runtime::DefinitionId, u32) {
+impl harmos::state::CatalogCodec for Transactions {
+    fn identify(&self) -> (harmos::DefinitionId, u32) {
         match self {
             Self::PlaceSymbol(_) => symbol::PlaceSymbol::ENTRY.definition(),
             Self::MoveSymbol(_) => symbol::MoveSymbol::ENTRY.definition(),
@@ -118,26 +118,26 @@ impl harmos_runtime::state::CatalogCodec for Transactions {
         }
     }
 }
-pub fn transactions_state_catalog() -> harmos_runtime::state::StateCatalog<Schematic, Transactions> {
-    harmos_runtime::state::StateCatalog {
+pub fn transactions_state_catalog() -> harmos::state::StateCatalog<Schematic, Transactions> {
+    harmos::state::StateCatalog {
         entries: vec![
-            harmos_runtime::state::StateEntry::of(symbol::PlaceSymbol::ENTRY, Transactions::PlaceSymbol, |value| match value {
+            harmos::state::StateEntry::of(symbol::PlaceSymbol::ENTRY, Transactions::PlaceSymbol, |value| match value {
                 Transactions::PlaceSymbol(value) => Some(value),
                 _ => None,
             }),
-            harmos_runtime::state::StateEntry::of(symbol::MoveSymbol::ENTRY, Transactions::MoveSymbol, |value| match value {
+            harmos::state::StateEntry::of(symbol::MoveSymbol::ENTRY, Transactions::MoveSymbol, |value| match value {
                 Transactions::MoveSymbol(value) => Some(value),
                 _ => None,
             }),
-            harmos_runtime::state::StateEntry::of(net::ConnectPins::ENTRY, Transactions::ConnectPins, |value| match value {
+            harmos::state::StateEntry::of(net::ConnectPins::ENTRY, Transactions::ConnectPins, |value| match value {
                 Transactions::ConnectPins(value) => Some(value),
                 _ => None,
             }),
-            harmos_runtime::state::StateEntry::of(net::RenameNet::ENTRY, Transactions::RenameNet, |value| match value {
+            harmos::state::StateEntry::of(net::RenameNet::ENTRY, Transactions::RenameNet, |value| match value {
                 Transactions::RenameNet(value) => Some(value),
                 _ => None,
             }),
-            harmos_runtime::state::StateEntry::of(net::ApplyRoute::ENTRY, Transactions::ApplyRoute, |value| match value {
+            harmos::state::StateEntry::of(net::ApplyRoute::ENTRY, Transactions::ApplyRoute, |value| match value {
                 Transactions::ApplyRoute(value) => Some(value),
                 _ => None,
             }),

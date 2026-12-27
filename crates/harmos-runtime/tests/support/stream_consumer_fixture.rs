@@ -13,6 +13,6 @@ mod stream_consumer;
 
 /* === Public Functions === */
 
-fn main() -> harmos::Result<()> {
+fn main() -> harmos::sdk::Result<()> {
     stream_consumer::plugin().run()
 }

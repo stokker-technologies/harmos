@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 // Third Party Imports
-use harmos::encoding::Message;
+use harmos::sdk::encoding::Message;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 

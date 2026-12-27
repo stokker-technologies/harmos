@@ -35,7 +35,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
-    Incompatible(#[from] harmos_runtime::runtime::Incompatible),
+    Incompatible(#[from] harmos::runtime::Incompatible),
 
     #[error(transparent)]
     Document(#[from] DocumentError),
@@ -47,13 +47,13 @@ pub enum Error {
     Io(#[from] std::io::Error),
 
     #[error(transparent)]
-    Guest(#[from] harmos_runtime::guest::Error),
+    Guest(#[from] harmos::guest::Error),
 
     #[error(transparent)]
-    Edit(#[from] harmos_runtime::Error<SchematicError>),
+    Edit(#[from] harmos::Error<SchematicError>),
 
     #[error(transparent)]
-    State(#[from] harmos_runtime::Error),
+    State(#[from] harmos::Error),
 }
 
 /* === Traits === */

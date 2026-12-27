@@ -36,9 +36,9 @@ use super::{
     client::{JobsProgressWatchOptions, Root},
     host,
 };
-use harmos::client::{CallOptions, ClientTransport, Input, Method, NoItems, Running};
-use harmos::{Client, ClientSettings};
-use harmos::{client, plugin};
+use harmos::sdk::client::{CallOptions, ClientTransport, Input, Method, NoItems, Running};
+use harmos::sdk::{Client, ClientSettings};
+use harmos::sdk::{client, plugin};
 use harmos_protocol::host::InvocationsWatchRequest;
 
 /* === Constants === */

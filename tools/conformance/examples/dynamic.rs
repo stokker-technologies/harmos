@@ -23,7 +23,7 @@ use std::error;
 use std::{env, num::NonZeroUsize};
 
 // Third Party Imports
-use harmos::{Client, ClientSettings, StorageTransferSettings};
+use harmos::sdk::{Client, ClientSettings, StorageTransferSettings};
 use harmos_conformance::product::client::Root;
 
 // Local Imports

@@ -26,7 +26,7 @@ harmos-operations = { path = "crates/harmos-operations", version = "=0.1.45", de
 harmos-query = { path = "crates/harmos-query", version = "=0.1.45", default-features = false }
 harmos-protocol = { path = "crates/harmos-protocol", version = "=0.1.45", default-features = false }
 harmos-runtime = { path = "crates/harmos-runtime", version = "=0.1.45", default-features = false }
-harmos = { path = "sdk/rust", version = "=0.1.45" }
+harmos = { path = "sdk/rust", version = "=0.1.45", default-features = false }
 harmos-sdk-derive = { path = "sdk/rust/derive", version = "=0.1.45" }
 harmos-storage = { path = "crates/harmos-storage", version = "=0.1.45", default-features = false }
 

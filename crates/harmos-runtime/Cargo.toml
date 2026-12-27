@@ -119,7 +119,8 @@ prost-build = { workspace = true }
 protoc-bin-vendored = { workspace = true }
 # Local
 harmos-conformance = { workspace = true }
-harmos = { workspace = true, features = ["wasm"] }
+# Path-Only: `harmos` Depends on This Crate, So a Published Version Here Would Be a Cycle
+harmos = { path = "../../sdk/rust", default-features = false, features = ["wasm"] }
 harmos-packaging = { path = "../../tools/packaging", default-features = false, features = ["generate-proto", "guest"] }
 harmos-operations = { path = "../harmos-operations", default-features = false, features = ["grpc"] }
 schematic-domain = { path = "../../examples/schematic/domain" }

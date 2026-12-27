@@ -343,7 +343,7 @@ mod tests {
     use crate::state::plugin::tests::{backends, start, storage};
     extern crate harmos;
 
-    use self::harmos::plugin::{Context, HostOperation, Operation, Plugin};
+    use self::harmos::sdk::plugin::{Context, HostOperation, Operation, Plugin};
     use prost_types::Timestamp;
     use std::env;
     use std::num::NonZeroUsize;
@@ -396,16 +396,19 @@ mod tests {
     #[tokio::test]
     async fn initialize_reads_state_after_plugin_and_host_restart() {
         let (observed, mut observations) = mpsc::unbounded_channel();
-        let initialize =
-            Operation::new("example.initialize", harmos::Visibility::Protected, async move |ctx: &Context, _: ()| -> harmos::Result<()> {
+        let initialize = Operation::new(
+            "example.initialize",
+            harmos::sdk::Visibility::Protected,
+            async move |ctx: &Context, _: ()| -> harmos::sdk::Result<()> {
                 let state = ctx.state();
                 let previous = state.get::<Timestamp>().await?;
                 state.put(&Timestamp { seconds: previous.seconds + 1, nanos: 0 }).await?;
                 observed
                     .send(previous.seconds)
-                    .map_err(|_| harmos::Error::Invalid("Initialize Plugin State: retain the observation receiver".into()))?;
+                    .map_err(|_| harmos::sdk::Error::Invalid("Initialize Plugin State: retain the observation receiver".into()))?;
                 Ok(())
-            });
+            },
+        );
         let mut listener = Plugin {
             remote: true,
             ..Plugin::new("example", "1.0.0", |ctx| {

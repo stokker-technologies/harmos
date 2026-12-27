@@ -22,7 +22,7 @@ mod story;
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 // Third Party Imports
-use harmos::plugin::Plugin;
+use harmos::sdk::plugin::Plugin;
 
 // Local Imports
 use super::{invoke_support::*, support};

@@ -96,7 +96,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let world = destination.join("../../harmos-runtime/wit/harmos.wit");
     fs::create_dir_all(world.parent().ok_or("missing component world parent")?)?;
     fs::copy(destination.join("../../../sdk/rust/wit/harmos.wit"), world)?;
-    let destination = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/rust/src/context/types");
+    let destination = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/rust/src/sdk/context/types");
     fs::create_dir_all(&destination)?;
     for entry in fs::read_dir(&destination)? {
         let path = entry?.path();

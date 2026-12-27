@@ -73,7 +73,7 @@ async fn main() -> ExitCode {
     let mut status = match dispatch(args).instrument(story).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("schematic: {}", harmos_runtime::failure::Report(&error));
+            eprintln!("schematic: {}", harmos::failure::Report(&error));
             ExitCode::FAILURE
         }
     };

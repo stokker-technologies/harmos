@@ -75,13 +75,13 @@ pub fn generate(root: &Path, compiler: &Path, includes: &Path, output: &Path) ->
             reflection.push_str(&format!("impl ReflectMessage for {location} {{\n    fn descriptor(&self) -> MessageDescriptor {{\n        super::pool().get_message_by_name(\"{package}.{name}\").expect(\"generated example message\")\n    }}\n}}\n"));
             let types = harmos_protocol::schema::operation_types(&descriptors, &[&format!("{package}.{name}")])?;
             let encoded = Message::encode_to_vec(&types).iter().map(|byte| format!("\\x{byte:02x}")).collect::<String>();
-            reflection.push_str(&format!("#[cfg(feature = \"sdk\")]\nimpl harmos::Message for {location} {{\n    fn name() -> String {{ \"{package}.{name}\".into() }}\n    fn types() -> FileDescriptorSet {{\n        Message::decode(&b\"{encoded}\"[..]).expect(\"generated example graph\")\n    }}\n}}\n"));
+            reflection.push_str(&format!("#[cfg(feature = \"sdk\")]\nimpl harmos::sdk::Message for {location} {{\n    fn name() -> String {{ \"{package}.{name}\".into() }}\n    fn types() -> FileDescriptorSet {{\n        Message::decode(&b\"{encoded}\"[..]).expect(\"generated example graph\")\n    }}\n}}\n"));
         }
     }
     fs::write(output.join("schematic.reflection.rs"), reflection)?;
     // Generate the Application's Unary Advice Client From Its Declared Service.
     let mut client = String::from(
-        "// @generated from schematic protocol descriptors; do not edit.\nuse harmos::client::{CallOptions, ClientTransport, action_error};\nuse prost_reflect::ReflectMessage;\nuse tonic::{Status, codegen::http::uri::PathAndQuery};\n#[derive(Clone)]\npub struct Client { pub schematic: Schematic }\nimpl Client { pub fn new(transport: ClientTransport) -> Self { Self { schematic: Schematic { transport } } } }\n#[derive(Clone)]\npub struct Schematic { transport: ClientTransport }\n",
+        "// @generated from schematic protocol descriptors; do not edit.\nuse harmos::sdk::client::{CallOptions, ClientTransport, action_error};\nuse prost_reflect::ReflectMessage;\nuse tonic::{Status, codegen::http::uri::PathAndQuery};\n#[derive(Clone)]\npub struct Client { pub schematic: Schematic }\nimpl Client { pub fn new(transport: ClientTransport) -> Self { Self { schematic: Schematic { transport } } } }\n#[derive(Clone)]\npub struct Schematic { transport: ClientTransport }\n",
     );
     let pool = DescriptorPool::decode(descriptor_bytes.as_slice())?;
     let reflected_service = pool.get_service_by_name("schematic.host.v1.Schematic").ok_or("Generate Schematic Client: Missing Service")?;

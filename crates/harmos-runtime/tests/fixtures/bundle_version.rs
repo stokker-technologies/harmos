@@ -20,8 +20,8 @@
 // Third Party Imports
 
 // Local Imports
-use harmos::Result;
-use harmos::plugin::Plugin;
+use harmos::sdk::Result;
+use harmos::sdk::plugin::Plugin;
 
 /* === Constants === */
 

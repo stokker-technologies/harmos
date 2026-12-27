@@ -20,8 +20,8 @@
 // Third Party Imports
 
 // Local Imports
-use harmos::plugin::{Context, Operation, Plugin};
-use harmos::{Message, Result, Visibility};
+use harmos::sdk::plugin::{Context, Operation, Plugin};
+use harmos::sdk::{Message, Result, Visibility};
 
 /* === Constants === */
 

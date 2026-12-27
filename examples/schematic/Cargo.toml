@@ -16,12 +16,11 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 # Local
-harmos-runtime = { path = "../../crates/harmos-runtime", default-features = false }
 harmos-operations = { path = "../../crates/harmos-operations", default-features = false }
 harmos-protocol = { path = "../../crates/harmos-protocol" }
 harmos-domain = { path = "../../crates/harmos-domain", default-features = false }
 harmos-packaging = { path = "../../tools/packaging", default-features = false }
-harmos = { path = "../../sdk/rust" }
+harmos = { path = "../../sdk/rust", default-features = false }
 harmos-storage = { path = "../../crates/harmos-storage" }
 harmos-query = { path = "../../crates/harmos-query" }
 

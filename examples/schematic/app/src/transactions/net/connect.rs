@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 // Local Imports
 use crate::error::SchematicError;
 use crate::state::{Net, NetId, NetName, PinRef, Schematic};
-use harmos_runtime::state::Transaction;
+use harmos::state::Transaction;
 
 /* === Constants === */
 
@@ -32,16 +32,16 @@ use harmos_runtime::state::Transaction;
 
 /* === Structs === */
 
-#[derive(harmos_runtime::Described, Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(harmos::Described, Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct ConnectPins {
     pub net: NetId,
     pub name: NetName,
     pub pins: BTreeSet<PinRef>,
 }
 impl ConnectPins {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<Schematic, Self> = harmos_runtime::state::TransactionEntry {
-        undo: harmos_runtime::state::Undo::Barrier,
-        ..harmos_runtime::state::TransactionEntry::new("net.connect")
+    pub const ENTRY: harmos::state::TransactionEntry<Schematic, Self> = harmos::state::TransactionEntry {
+        undo: harmos::state::Undo::Barrier,
+        ..harmos::state::TransactionEntry::new("net.connect")
     };
 }
 

@@ -38,10 +38,12 @@ use prost_reflect::{DescriptorPool, ReflectMessage};
 use prost_types::{FileDescriptorSet, Timestamp};
 
 // Local Imports
-use harmos::plugin::HostOperation;
-use harmos::plugin::TimeGetResponse;
-use harmos::plugin::{Context, Contribution, Dependency, Descriptor, Observer, Operation, Plugin, Producer, Publisher, Stream, Window};
-use harmos::{OperationRequest, Result, Visibility};
+use harmos::sdk::plugin::HostOperation;
+use harmos::sdk::plugin::TimeGetResponse;
+use harmos::sdk::plugin::{
+    Context, Contribution, Dependency, Descriptor, Observer, Operation, Plugin, Producer, Publisher, Stream, Window,
+};
+use harmos::sdk::{OperationRequest, Result, Visibility};
 use harmos_protocol::host::{StatusGetRequest, StatusGetResponse};
 use harmos_protocol::model::Classification;
 use harmos_protocol::model::Failure;
@@ -92,26 +94,26 @@ host_message!(HostOutput, 4);
 
 /* === Structs === */
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "fixture", file = "fixture.proto")]
 struct Value {
     value: Vec<u8>,
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "fixture", file = "fixture.proto")]
 struct Reading {
     value: f64,
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "fixture", file = "fixture.proto")]
 struct OptionalReading {
     value: Option<f64>,
 }
 
 /// The Columns of `Reading`.
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "fixture", file = "fixture.proto")]
 struct Readings {
     value: Vec<f64>,
@@ -159,7 +161,7 @@ impl Drop for DeviceDemand {
 
 /* === Implementations === */
 
-impl harmos::Message for HostInput {
+impl harmos::sdk::Message for HostInput {
     fn name() -> String {
         HOST.get().unwrap().1.clone()
     }
@@ -168,7 +170,7 @@ impl harmos::Message for HostInput {
         harmos_protocol::schema::message_types(types, request).expect("projected host request descriptors")
     }
 }
-impl harmos::Message for HostOutput {
+impl harmos::sdk::Message for HostOutput {
     fn name() -> String {
         HOST.get().unwrap().2.clone()
     }
@@ -177,7 +179,7 @@ impl harmos::Message for HostOutput {
         harmos_protocol::schema::message_types(types, response).expect("projected host response descriptors")
     }
 }
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "harmos.host.v1", file = "harmos/host/v1/time.proto", name = "TimeGetRequest")]
 struct HostControl {}
 impl OperationRequest for HostControl {
@@ -204,7 +206,7 @@ impl<T: prost::Message + Default> prost::Message for CallerProbe<T> {
     }
 }
 
-impl<T: ReflectMessage + Default + 'static> harmos::Message for CallerProbe<T> {
+impl<T: ReflectMessage + Default + 'static> harmos::sdk::Message for CallerProbe<T> {
     fn name() -> String {
         T::default().descriptor().full_name().into()
     }
@@ -221,7 +223,7 @@ impl OperationRequest for CallerProbe<StatusGetRequest> {
     const ID: &'static str = "harmos.host.v1.Status/Get";
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "harmos.host.v1", file = "harmos/host/v1/time.proto", name = "TimeGetRequest")]
 struct ApplicationContext {}
 impl OperationRequest for ApplicationContext {
@@ -229,7 +231,7 @@ impl OperationRequest for ApplicationContext {
     const ID: &'static str = "example.host.v1.Prompts/Create";
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "harmos.host.v1", file = "harmos/host/v1/time.proto", name = "TimeGetRequest")]
 struct ApplicationClient {}
 impl OperationRequest for ApplicationClient {
@@ -237,7 +239,7 @@ impl OperationRequest for ApplicationClient {
     const ID: &'static str = "example.host.v1.Steps/Execute";
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "harmos.host.v1", file = "harmos/host/v1/time.proto", name = "TimeGetRequest")]
 struct ApplicationInstance {}
 impl OperationRequest for ApplicationInstance {
@@ -249,7 +251,7 @@ impl OperationRequest for HostInput {
     type Response = HostOutput;
     const ID: &'static str = "fixture.host";
 }
-impl harmos::Message for PublicInput {
+impl harmos::sdk::Message for PublicInput {
     fn name() -> String {
         Value::name()
     }
@@ -261,7 +263,7 @@ impl OperationRequest for PublicInput {
     type Response = Value;
     const ID: &'static str = "fixture.plugin.v1.Steps/Execute";
 }
-impl harmos::Message for ProtectedInput {
+impl harmos::sdk::Message for ProtectedInput {
     fn name() -> String {
         Value::name()
     }
@@ -273,7 +275,7 @@ impl OperationRequest for ProtectedInput {
     type Response = Value;
     const ID: &'static str = "fixture.plugin.v1.Lifecycle/Initialize";
 }
-impl harmos::Message for MissingInput {
+impl harmos::sdk::Message for MissingInput {
     fn name() -> String {
         Value::name()
     }
@@ -286,7 +288,7 @@ struct PeerInput {
     #[prost(bytes = "vec", tag = "1")]
     value: Vec<u8>,
 }
-impl harmos::Message for PeerInput {
+impl harmos::sdk::Message for PeerInput {
     fn name() -> String {
         Value::name()
     }
@@ -309,7 +311,7 @@ struct PrivateInput {
     #[prost(bytes = "vec", tag = "1")]
     value: Vec<u8>,
 }
-impl harmos::Message for PrivateInput {
+impl harmos::sdk::Message for PrivateInput {
     fn name() -> String {
         Value::name()
     }
@@ -329,8 +331,8 @@ impl OperationRequest for PrivateInput {
 fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     let mode = args.next().unwrap();
-    let types =
-        FileDescriptorSet::decode(fs::read(args.next().unwrap())?.as_slice()).map_err(|error| harmos::Error::Invalid(error.to_string()))?;
+    let types = FileDescriptorSet::decode(fs::read(args.next().unwrap())?.as_slice())
+        .map_err(|error| harmos::sdk::Error::Invalid(error.to_string()))?;
     let request = args.next().unwrap();
     let response = args.next().unwrap();
     let pool = DescriptorPool::from_file_descriptor_set(types.clone()).unwrap();
@@ -423,7 +425,7 @@ fn main() -> Result<()> {
         })
         .expect("Register Plugin Declarations")
     } else if mode == "split" {
-        // Two-Second Windows of One-Microsecond Samples Outgrow One harmos::Message.
+        // Two-Second Windows of One-Microsecond Samples Outgrow One harmos::sdk::Message.
         let stream = Stream::<Reading>::new("fixture.split");
         let observer = Observer {
             interval: Some(prost_types::Duration { seconds: 0, nanos: 1_000 }),
@@ -456,7 +458,7 @@ fn main() -> Result<()> {
         let observer = Observer {
             interval: second,
             strict: true,
-            ..Observer::new(&stream, async |_: &Context| -> Result<Value> { Err(harmos::Error::Invalid("Sensor Offline".into())) })
+            ..Observer::new(&stream, async |_: &Context| -> Result<Value> { Err(harmos::sdk::Error::Invalid("Sensor Offline".into())) })
         };
         Plugin::new("fixture", "1.0.0", |ctx| {
             ctx.register(stream)?;
@@ -470,7 +472,7 @@ fn main() -> Result<()> {
         let observer = Observer {
             interval: second,
             ..Observer::new(&stream, async |context: &Context| match context.sequence() {
-                2 | 3 => Err(harmos::Error::Invalid("Sensor Offline".into())),
+                2 | 3 => Err(harmos::sdk::Error::Invalid("Sensor Offline".into())),
                 _ => observe(context).await,
             })
         };
@@ -537,10 +539,9 @@ fn main() -> Result<()> {
     } else if mode == "error-kinds" {
         Plugin {
             failure_mapper: Some(Arc::new(|error| {
-                error
-                    .downcast_ref::<io::Error>()
-                    .filter(|error| error.to_string() == "Source Unavailable")
-                    .map(|_| harmos::Error::failure(Classification::Refused, "source_missing", "Source Unavailable", "Select a Source"))
+                error.downcast_ref::<io::Error>().filter(|error| error.to_string() == "Source Unavailable").map(|_| {
+                    harmos::sdk::Error::failure(Classification::Refused, "source_missing", "Source Unavailable", "Select a Source")
+                })
             })),
             ..Plugin::new("fixture", "1.0.0", |ctx| {
                 ctx.register(Operation {
@@ -559,11 +560,11 @@ fn main() -> Result<()> {
                             b"refused" => Classification::Refused,
                             b"invalid" => Classification::Invalid,
                             b"cancelled" => Classification::Cancelled,
-                            b"mapped" => return Err(harmos::Error::other(io::Error::other("Source Unavailable"))),
-                            b"unmapped" => return Err(harmos::Error::other(io::Error::other("Unmapped Failure"))),
+                            b"mapped" => return Err(harmos::sdk::Error::other(io::Error::other("Source Unavailable"))),
+                            b"unmapped" => return Err(harmos::sdk::Error::other(io::Error::other("Unmapped Failure"))),
                             _ => Classification::Permanent,
                         };
-                        Err(harmos::Error::failure(classification, "fixture_failure", "Apply Failed", "Choose Another Input"))
+                        Err(harmos::sdk::Error::failure(classification, "fixture_failure", "Apply Failed", "Choose Another Input"))
                     })
                 })?;
                 ctx.register(Operation::new("fixture.error_report", Visibility::Protected, async |context: &Context, request: Value| {
@@ -688,7 +689,7 @@ fn main() -> Result<()> {
         Plugin {
             on_stop: vec![Box::new(|| {
                 if DEVICE_ACTIVE.load(Ordering::SeqCst) {
-                    return Err(harmos::Error::Invalid("Device Demand Still Active".into()));
+                    return Err(harmos::sdk::Error::Invalid("Device Demand Still Active".into()));
                 }
                 Ok(())
             })],
@@ -868,8 +869,9 @@ async fn counted_observe(context: &Context) -> Result<Value> {
 
 /// Sleep the Requested Seconds Once, Then Report the Scoped Samples Observed So Far.
 async fn count_after(context: &Context, request: Value) -> Result<Value> {
-    let seconds =
-        u64::from_le_bytes(request.value.as_slice().try_into().map_err(|_| harmos::Error::Invalid("Count After: eight bytes".into()))?);
+    let seconds = u64::from_le_bytes(
+        request.value.as_slice().try_into().map_err(|_| harmos::sdk::Error::Invalid("Count After: eight bytes".into()))?,
+    );
     context.sleep(Duration::from_secs(seconds)).await?;
     Ok(Value {
         value: SCOPED_SAMPLES.load(Ordering::SeqCst).to_le_bytes().to_vec(),
@@ -921,7 +923,7 @@ async fn scope_identity(context: &Context, _: Value) -> Result<Value> {
 async fn scoped(context: &Context, input: Value) -> Result<Value> {
     let scope = context.scope()?;
     if input.value != scope.as_bytes() {
-        return Err(harmos::Error::Invalid("Payload Differs From Invocation Scope".into()));
+        return Err(harmos::sdk::Error::Invalid("Payload Differs From Invocation Scope".into()));
     }
     let host = context.operation(HostInput { value: b"scope".to_vec() }).await?;
     let plugin = context.operation(PublicInput { value: Vec::new() }).await?;
@@ -943,7 +945,7 @@ async fn call_private(context: &Context, request: Value) -> Result<Value> {
 
 async fn retry(context: &Context, input: Value) -> Result<Value> {
     if context.attempt < 3 {
-        return Err(harmos::Error::failure(Classification::Transient, "retry", "Retry", "Try Again"));
+        return Err(harmos::sdk::Error::failure(Classification::Transient, "retry", "Retry", "Try Again"));
     }
     Ok(input)
 }
@@ -1009,8 +1011,9 @@ async fn wait(context: &Context, input: Value) -> Result<Value> {
 /* === Tests === */
 
 async fn watch_invocation(context: &Context, request: Value) -> Result<Value> {
-    let instance =
-        u64::from_le_bytes(request.value.as_slice().try_into().map_err(|_| harmos::Error::Invalid("Watch: Instance Required".into()))?);
+    let instance = u64::from_le_bytes(
+        request.value.as_slice().try_into().map_err(|_| harmos::sdk::Error::Invalid("Watch: Instance Required".into()))?,
+    );
     let mut watch = context.host().invocations.watch(instance, NonZeroUsize::new(4096).unwrap()).await?;
     let mut phases = Vec::new();
     while let Some(state) = watch.next().await? {
@@ -1021,18 +1024,18 @@ async fn watch_invocation(context: &Context, request: Value) -> Result<Value> {
 }
 
 async fn setting_value(context: &Context, request: Value) -> Result<Value> {
-    let name = String::from_utf8(request.value).map_err(|error| harmos::Error::Invalid(format!("List Settings: {error}")))?;
+    let name = String::from_utf8(request.value).map_err(|error| harmos::sdk::Error::Invalid(format!("List Settings: {error}")))?;
     let response = context.settings().list().await?;
     let value = response
         .value
         .and_then(|settings| settings.values.get(&name).cloned())
-        .ok_or_else(|| harmos::Error::Invalid(format!("List Settings: Missing {name}")))?;
+        .ok_or_else(|| harmos::sdk::Error::Invalid(format!("List Settings: Missing {name}")))?;
     Ok(Value { value: value.encode_to_vec() })
 }
 
 async fn peer_forward(context: &Context, input: Value) -> Result<Value> {
     match context.operation(PeerInput { value: input.value.clone() }).await {
-        Err(harmos::Error::Failure(failure)) if failure.classification() == Classification::Cancelled => Ok(input),
+        Err(harmos::sdk::Error::Failure(failure)) if failure.classification() == Classification::Cancelled => Ok(input),
         result => result,
     }
 }

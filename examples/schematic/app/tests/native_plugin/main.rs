@@ -24,7 +24,7 @@ use std::fs;
 use futures_util::StreamExt;
 
 // Local Imports
-use harmos_runtime::streams::Item;
+use harmos::streams::Item;
 use {
     schematic_app::domain::model::schematic::progress::AnalysisProgress, schematic_app::operations, schematic_app::operations::transfer,
     schematic_app::protocol::Batch, schematic_app::protocol::Connection, schematic_app::protocol::Download, schematic_app::protocol::Point,
@@ -136,7 +136,7 @@ async fn native_advice_and_host_streaming_share_one_document() {
     let invalid = runtime.operations.upload_protobuf::<operations::AnalyzeUpload>(request, support::settings()).unwrap();
     invalid.finish_input().unwrap();
     let failure = invalid.join().await.unwrap_err();
-    let harmos_runtime::Error::OperationFailed { source, .. } = failure else { panic!("Expected Authored Input Failure: {failure:?}") };
+    let harmos::Error::OperationFailed { source, .. } = failure else { panic!("Expected Authored Input Failure: {failure:?}") };
     assert!(matches!(source.downcast_ref::<operations::Error>(), Some(operations::Error::InvalidInput)));
     let request = SchematicAnalyzeUploadHeader { title: "Cancelled".into() };
     let cancelled = runtime.operations.upload_protobuf::<operations::AnalyzeUpload>(request, support::settings()).unwrap();

@@ -20,8 +20,8 @@
 // Third Party Imports
 
 // Local Imports
-use harmos::plugin::{Context, HostOperation, Operation, Plugin};
-use harmos::{Error, Message, Result, SettingDeclaration, SettingValue, SettingsDeclarations, Visibility, setting_value};
+use harmos::sdk::plugin::{Context, HostOperation, Operation, Plugin};
+use harmos::sdk::{Error, Message, Result, SettingDeclaration, SettingValue, SettingsDeclarations, Visibility, setting_value};
 
 /* === Constants === */
 

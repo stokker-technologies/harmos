@@ -31,7 +31,7 @@ use super::{
     contract::{EchoOperation, FailOperation, SpinOperation, WaitOperation},
     support,
 };
-use harmos::OperationRequest;
+use harmos::sdk::OperationRequest;
 use harmos_runtime::{
     Error, Refusal,
     clock::Clock,

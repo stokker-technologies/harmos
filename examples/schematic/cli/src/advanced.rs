@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 // Local Imports
 use crate::Result;
-use harmos_runtime::operations::StreamSettings;
+use harmos::operations::StreamSettings;
 use schematic_app::app::Runtime;
 use schematic_app::domain::model::Snapshot;
 

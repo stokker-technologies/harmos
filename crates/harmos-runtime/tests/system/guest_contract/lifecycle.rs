@@ -16,7 +16,7 @@
 /* === Imports === */
 
 use super::{contract::*, support};
-use harmos::OperationRequest as _;
+use harmos::sdk::OperationRequest as _;
 use prost::Message as _;
 use std::{
     sync::Arc,

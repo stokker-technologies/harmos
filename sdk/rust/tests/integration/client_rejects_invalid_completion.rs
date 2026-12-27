@@ -26,7 +26,7 @@ use std::{
 // Third Party Imports
 use super::host::{JobsStartRequest, JobsStartResponse};
 use futures_core::Stream;
-use harmos::{Client, ClientSettings, client::Method};
+use harmos::sdk::{Client, ClientSettings, client::Method};
 use harmos_protocol::model::StorageTransferSettings;
 use harmos_protocol::schema;
 use prost_reflect::ReflectMessage;

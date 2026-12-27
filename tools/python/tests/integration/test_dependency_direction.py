@@ -42,7 +42,7 @@ class DependencyDirection(unittest.TestCase):
             "harmos-storage": {"harmos-query", "harmos-domain", "harmos-protocol"},
             "harmos-operations": {"harmos-storage", "harmos-query", "harmos-domain", "harmos-protocol"},
             "harmos-runtime": {"harmos-operations", "harmos-storage", "harmos-query", "harmos-domain", "harmos-protocol"},
-            "harmos": {"harmos-protocol"},
+            "harmos": {"harmos-runtime", "harmos-protocol"},
         }
         workspace = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]
         manifests = [directory / "Cargo.toml" for pattern in workspace["members"] for directory in root.glob(pattern)]
@@ -66,6 +66,10 @@ class DependencyDirection(unittest.TestCase):
                     continue
                 if dependency in local or path_dependency:
                     self.assertIn(dependency, owners[package], f"{manifest}: forbidden production dependency {dependency}")
+                if package == "harmos" and name == "harmos-runtime":
+                    self.assertTrue(
+                        data["dependencies"][name].get("optional"), f"{manifest}: plugins and clients build without the runtime"
+                    )
 
 
 # === Public Functions === #

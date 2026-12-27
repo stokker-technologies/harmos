@@ -15,8 +15,8 @@
 
 /* === Imports === */
 
-use harmos::plugin::{Context, Operation, Plugin};
-use harmos::{
+use harmos::sdk::plugin::{Context, Operation, Plugin};
+use harmos::sdk::{
     Result,
     wasm::{Initialize, Registration},
 };

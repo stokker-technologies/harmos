@@ -28,12 +28,12 @@ use prost_types::FileDescriptorSet;
 
 // Local Imports
 use graph::Nested;
-use harmos::model::Failure;
-use harmos::plugin::HostOperation;
-use harmos::plugin::TimeGetResponse;
-use harmos::plugin::{Context, Lane, Observer, Operation, Plugin, Producer, Publisher, Registrar, Registration, Stream, Window};
-use harmos::{Classification, OperationRequest, Result, Visibility};
-use harmos::{SettingDeclaration, SettingValue, SettingsDeclarations, setting_value};
+use harmos::sdk::model::Failure;
+use harmos::sdk::plugin::HostOperation;
+use harmos::sdk::plugin::TimeGetResponse;
+use harmos::sdk::plugin::{Context, Lane, Observer, Operation, Plugin, Producer, Publisher, Registrar, Registration, Stream, Window};
+use harmos::sdk::{Classification, OperationRequest, Result, Visibility};
+use harmos::sdk::{SettingDeclaration, SettingValue, SettingsDeclarations, setting_value};
 
 /* === Constants === */
 
@@ -43,13 +43,13 @@ use harmos::{SettingDeclaration, SettingValue, SettingsDeclarations, setting_val
 
 /* === Structs === */
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "conformance.model.v1", file = "conformance/model/v1/fixture.proto", name = "Value")]
 struct HostEcho {
     value: Vec<u8>,
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "harmos.host.v1", file = "harmos/host/v1/invocations.proto", name = "InvocationsCreateRequest")]
 struct CreateInvocation {
     operation: String,
@@ -57,31 +57,31 @@ struct CreateInvocation {
     payload: Vec<u8>,
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "harmos.host.v1", file = "harmos/host/v1/invocations.proto", name = "InvocationsCreateResponse")]
 struct CreatedInvocation {
     payload: Vec<u8>,
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "conformance.model.v1", file = "conformance/model/v1/fixture.proto", name = "Value")]
 struct HostPending {
     value: Vec<u8>,
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "conformance.model.v1", file = "conformance/model/v1/fixture.proto", name = "Value")]
 struct HostFail {
     value: Vec<u8>,
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "conformance.model.v1", file = "conformance/model/v1/fixture.proto", name = "Value")]
 struct HostWatch {
     value: Vec<u8>,
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "conformance.model.v1", file = "conformance/model/v1/fixture.proto", name = "Value")]
 struct LocalInput {
     value: Vec<u8>,
@@ -89,7 +89,7 @@ struct LocalInput {
 
 macro_rules! peer_request {
     ($name:ident, $id:literal) => {
-        #[derive(harmos::Message)]
+        #[derive(harmos::sdk::Message)]
         #[harmos(package = "conformance.model.v1", file = "conformance/model/v1/fixture.proto", name = "Value")]
         struct $name {
             value: Vec<u8>,
@@ -116,7 +116,7 @@ impl OperationRequest for CreateInvocation {
     const ID: &'static str = "application.host.v1.Invocations/Create";
 }
 
-impl harmos::Message for Value {
+impl harmos::sdk::Message for Value {
     fn name() -> String {
         "conformance.model.v1.Value".into()
     }
@@ -124,7 +124,7 @@ impl harmos::Message for Value {
         wire::types()
     }
 }
-impl harmos::Message for Values {
+impl harmos::sdk::Message for Values {
     fn name() -> String {
         "conformance.model.v1.Values".into()
     }
@@ -132,7 +132,7 @@ impl harmos::Message for Values {
         wire::types()
     }
 }
-impl harmos::Message for PayloadOnly {
+impl harmos::sdk::Message for PayloadOnly {
     fn name() -> String {
         "conformance.model.v1.PayloadOnly".into()
     }
@@ -140,7 +140,7 @@ impl harmos::Message for PayloadOnly {
         wire::types()
     }
 }
-impl harmos::Message for Graph {
+impl harmos::sdk::Message for Graph {
     fn name() -> String {
         "conformance.model.v1.Graph".into()
     }
@@ -148,7 +148,7 @@ impl harmos::Message for Graph {
         wire::types()
     }
 }
-impl harmos::Message for Nested {
+impl harmos::sdk::Message for Nested {
     fn name() -> String {
         "conformance.model.v1.Graph.Nested".into()
     }
@@ -193,8 +193,8 @@ impl OperationRequest for HostFail {
 pub fn plugin() -> Plugin {
     Plugin {
         lanes: vec![Lane::serial("instrument"), Lane::concurrent("parallel", 2), Lane::unbounded("open"), Lane::serial("other")],
-        failure_mapper: Some(Arc::new(|error| match error.downcast_ref::<harmos::Error>() {
-            Some(harmos::Error::Io(error)) if error.to_string() == "Fixture Failure" => Some(fixture_failure().into()),
+        failure_mapper: Some(Arc::new(|error| match error.downcast_ref::<harmos::sdk::Error>() {
+            Some(harmos::sdk::Error::Io(error)) if error.to_string() == "Fixture Failure" => Some(fixture_failure().into()),
             _ => None,
         })),
         ..Plugin::new("conformance", "1.0.0", |ctx| ctx.register(catalog())).expect("Register Plugin Declarations")
@@ -326,7 +326,7 @@ pub fn catalog() -> impl Registration {
                 },
             ],
         })?;
-        ctx.register(harmos::plugin::Descriptor::<PayloadOnly>::new())?;
+        ctx.register(harmos::sdk::plugin::Descriptor::<PayloadOnly>::new())?;
         ctx.register(Operation {
             replay_safe: true,
             ..Operation::new("conformance.local", Visibility::Private, local)
@@ -343,7 +343,7 @@ pub fn catalog() -> impl Registration {
         ctx.register(Operation::new("conformance.nested", Visibility::Public, nested))?;
         ctx.register(Operation::new("conformance.projected", Visibility::Public, projected))?;
         ctx.register(Operation::new("conformance.clock", Visibility::Public, clock))?;
-        ctx.register(Operation::new("conformance.plugin.v1.Lifecycle/Initialize", harmos::Visibility::Protected, echo))?;
+        ctx.register(Operation::new("conformance.plugin.v1.Lifecycle/Initialize", harmos::sdk::Visibility::Protected, echo))?;
         ctx.register(Operation {
             replay_safe: true,
             ..Operation::new("conformance.plugin.v1.Steps/Execute", Visibility::Public, resources)
@@ -371,16 +371,16 @@ pub fn catalog() -> impl Registration {
             ..Operation::new("conformance.lane.other", Visibility::Public, cancel)
         })?;
         ctx.register(Operation::new("conformance.lane.open", Visibility::Public, cancel))?;
-        ctx.register(harmos::plugin::Dependency::<CreateInvocation>::new())?;
-        ctx.register(harmos::plugin::Dependency::<PeerPublic>::new())?;
-        ctx.register(harmos::plugin::Dependency::<PeerProtected>::new())?;
-        ctx.register(harmos::plugin::Dependency::<OwnProtected>::new())?;
-        ctx.register(harmos::plugin::Dependency::<PeerLocal>::new())?;
-        ctx.register(harmos::plugin::Dependency::<HostWatch>::new())?;
-        ctx.register(harmos::plugin::Dependency::<HostEcho>::new())?;
-        ctx.register(harmos::plugin::Dependency::<HostPending>::new())?;
-        ctx.register(harmos::plugin::Dependency::<HostFail>::new())?;
-        ctx.register(harmos::plugin::Dependency::<Graph>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<CreateInvocation>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<PeerPublic>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<PeerProtected>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<OwnProtected>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<PeerLocal>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<HostWatch>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<HostEcho>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<HostPending>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<HostFail>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<Graph>::new())?;
         ctx.register(HostOperation::TimeSleep)?;
         ctx.register(HostOperation::TimeGet)?;
         ctx.register(HostOperation::PluginsSettingsList)?;
@@ -407,7 +407,7 @@ pub fn catalog() -> impl Registration {
         ctx.register(oversized_observer)?;
         ctx.register(observer)?;
         ctx.register(configured)?;
-        ctx.register(harmos::plugin::Contribution(Graph {
+        ctx.register(harmos::sdk::plugin::Contribution(Graph {
             interval: Some(prost_types::Duration { seconds: 2, nanos: 0 }),
             ..Default::default()
         }))?;
@@ -417,11 +417,11 @@ pub fn catalog() -> impl Registration {
 
 async fn caller_refusal(ctx: &Context, value: Value) -> Result<Value> {
     let request = <CreateInvocation as prost::Message>::decode(include_bytes!("caller-request.bin").as_slice())
-        .map_err(|error| harmos::Error::Invalid(format!("Create Invocation: {error}")))?;
+        .map_err(|error| harmos::sdk::Error::Invalid(format!("Create Invocation: {error}")))?;
     match ctx.operation(request).await {
-        Err(harmos::Error::Failure(failure)) if value.value != b"propagate" => Ok(Value { value: failure.encode_to_vec() }),
+        Err(harmos::sdk::Error::Failure(failure)) if value.value != b"propagate" => Ok(Value { value: failure.encode_to_vec() }),
         Err(error) => Err(error),
-        Ok(_) => Err(harmos::Error::Invalid("Create Invocation: Client-Only Operation Was Admitted".into())),
+        Ok(_) => Err(harmos::sdk::Error::Invalid("Create Invocation: Client-Only Operation Was Admitted".into())),
     }
 }
 
@@ -454,8 +454,8 @@ async fn policy(ctx: &Context, request: Value) -> Result<Value> {
     let first = ctx
         .operation_with(
             HostEcho { value: request.value },
-            Some(harmos::OperationPolicy {
-                retries: Some(harmos::RetryPolicy { total_attempts: 3, ..Default::default() }),
+            Some(harmos::sdk::OperationPolicy {
+                retries: Some(harmos::sdk::RetryPolicy { total_attempts: 3, ..Default::default() }),
                 ..Default::default()
             }),
         )
@@ -535,7 +535,7 @@ async fn sequence(ctx: &Context) -> Result<Value> {
     })
 }
 
-/// Each Sample Holds as Many Bytes as Its Sequence, So a Grant Can Exceed the harmos::Message Size.
+/// Each Sample Holds as Many Bytes as Its Sequence, So a Grant Can Exceed the harmos::sdk::Message Size.
 async fn oversized(ctx: &Context) -> Result<Value> {
     Ok(Value { value: vec![0; ctx.sequence() as usize] })
 }
@@ -600,7 +600,8 @@ async fn peer_call(context: &Context, request: Value) -> Result<Value> {
 }
 
 async fn settings_read(context: &Context, _: Value) -> Result<Value> {
-    let settings = context.settings().list().await?.value.ok_or_else(|| harmos::Error::Invalid("List Settings: Values Missing".into()))?;
+    let settings =
+        context.settings().list().await?.value.ok_or_else(|| harmos::sdk::Error::Invalid("List Settings: Values Missing".into()))?;
     Ok(Value { value: settings.encode_to_vec() })
 }
 
@@ -613,16 +614,16 @@ async fn discover(context: &Context, _: Value) -> Result<Value> {
         .into_iter()
         .next()
         .and_then(|entry| entry.contract)
-        .ok_or_else(|| harmos::Error::Invalid("List Operations: Contract Missing".into()))?;
+        .ok_or_else(|| harmos::sdk::Error::Invalid("List Operations: Contract Missing".into()))?;
     let selected = context
         .host()
         .operations
         .get(first.id.clone())
         .await?
         .contract
-        .ok_or_else(|| harmos::Error::Invalid("Get Operation: Contract Missing".into()))?;
+        .ok_or_else(|| harmos::sdk::Error::Invalid("Get Operation: Contract Missing".into()))?;
     if first != selected {
-        return Err(harmos::Error::Invalid("Get Operation: Metadata Changed".into()));
+        return Err(harmos::sdk::Error::Invalid("Get Operation: Metadata Changed".into()));
     }
     Ok(Value { value: first.id.into_bytes() })
 }
@@ -648,7 +649,8 @@ async fn window_context(context: &Context) -> Result<Value> {
     let settings = context.settings().list().await?.encode_to_vec();
     let mut value = Vec::new();
     for payload in [echo, clock, settings] {
-        let length = u32::try_from(payload.len()).map_err(|error| harmos::Error::Invalid(format!("Encode Window Context: {error}")))?;
+        let length =
+            u32::try_from(payload.len()).map_err(|error| harmos::sdk::Error::Invalid(format!("Encode Window Context: {error}")))?;
         value.extend(length.to_le_bytes());
         value.extend(payload);
     }
@@ -657,9 +659,9 @@ async fn window_context(context: &Context) -> Result<Value> {
 
 async fn window_failure(context: &Context) -> Result<Value> {
     match context.operation(HostFail { value: Vec::new() }).await {
-        Err(harmos::Error::Failure(failure)) => Ok(Value { value: failure.encode_to_vec() }),
+        Err(harmos::sdk::Error::Failure(failure)) => Ok(Value { value: failure.encode_to_vec() }),
         Err(error) => Err(error),
-        Ok(_) => Err(harmos::Error::Invalid("Call Failure Fixture: Expected Failure".into())),
+        Ok(_) => Err(harmos::sdk::Error::Invalid("Call Failure Fixture: Expected Failure".into())),
     }
 }
 
@@ -686,7 +688,7 @@ async fn window_cancel(context: &Context) -> Result<Value> {
         tokio::pin!(pending, release);
         tokio::select! {
             biased;
-            result = &mut pending => { result?; return Err(harmos::Error::Invalid("Cancel Window Child: Pending Child Answered".into())); },
+            result = &mut pending => { result?; return Err(harmos::sdk::Error::Invalid("Cancel Window Child: Pending Child Answered".into())); },
             result = &mut release => { result?; },
         }
     }
@@ -703,11 +705,11 @@ async fn window_cancel(context: &Context) -> Result<Value> {
 async fn untyped_call(context: &Context, request: Value) -> Result<Value> {
     let request: serde_json::Value = serde_json::from_slice(&request.value).expect("Conformance JSON Request");
     let operation = request["operation"].as_str().expect("Conformance Operation Identifier");
-    match context.operation(harmos::untyped(operation, request["payload"].clone())).await {
+    match context.operation(harmos::sdk::untyped(operation, request["payload"].clone())).await {
         Ok(reply) => Ok(Value {
             value: serde_json::to_vec(&reply).expect("Conformance JSON Reply"),
         }),
-        Err(harmos::Error::Failure(failure)) => Ok(Value { value: failure.encode_to_vec() }),
+        Err(harmos::sdk::Error::Failure(failure)) => Ok(Value { value: failure.encode_to_vec() }),
         Err(error) => Err(error),
     }
 }

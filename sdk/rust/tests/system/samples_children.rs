@@ -24,7 +24,7 @@ use prost_types::Timestamp;
 
 // Local Imports
 use super::support;
-use harmos::InstanceState;
+use harmos::sdk::InstanceState;
 use harmos_protocol::host::plugins::SettingsListResponse;
 use harmos_protocol::host::{InvocationsWatchResponse, TimeGetResponse};
 use harmos_protocol::model::Classification;

@@ -24,12 +24,12 @@ use tokio::runtime::Builder;
 
 // Local Imports
 use crate::conformance::Value;
-use harmos::client::plugin_change;
-use harmos::client::plugin_placement;
-use harmos::client::plugins_watch_response::Event;
-use harmos::client::{PluginChange, PluginPlacement, PluginRemote, PluginState, PluginValue};
-use harmos::plugin::{Context, Operation, Plugin};
-use harmos::{Client, ClientSettings, Error, Result, StorageTransferSettings, Visibility};
+use harmos::sdk::client::plugin_change;
+use harmos::sdk::client::plugin_placement;
+use harmos::sdk::client::plugins_watch_response::Event;
+use harmos::sdk::client::{PluginChange, PluginPlacement, PluginRemote, PluginState, PluginValue};
+use harmos::sdk::plugin::{Context, Operation, Plugin};
+use harmos::sdk::{Client, ClientSettings, Error, Result, StorageTransferSettings, Visibility};
 use harmos_conformance::product::client::{PluginsWatchOptions, Root};
 
 /* === Constants === */

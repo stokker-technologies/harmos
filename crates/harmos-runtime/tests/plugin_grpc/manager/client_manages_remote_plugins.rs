@@ -19,7 +19,7 @@ use std::num::NonZeroUsize;
 // Local Imports
 use super::support::{self, Backends, Host, Peer};
 use crate::plugin_grpc::invoke_support::payload;
-use harmos::{Client, ClientSettings, StorageTransferSettings};
+use harmos::sdk::{Client, ClientSettings, StorageTransferSettings};
 use harmos_conformance::product::client::{PluginsGetOptions, Root};
 use harmos_protocol::host::PluginState;
 use harmos_protocol::host::PluginValue;

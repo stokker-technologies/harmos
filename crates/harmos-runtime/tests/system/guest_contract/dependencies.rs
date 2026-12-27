@@ -26,7 +26,7 @@ use prost::Message;
 
 // Local Imports
 use super::{contract::*, support};
-use harmos::OperationRequest;
+use harmos::sdk::OperationRequest;
 
 /* === Constants === */
 

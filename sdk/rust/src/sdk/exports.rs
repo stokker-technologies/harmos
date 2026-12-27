@@ -1,0 +1,48 @@
+// @generated from protocol descriptors; do not edit.
+pub use crate::sdk::wire::shared::Callers;
+pub use crate::sdk::wire::shared::Classification;
+pub use crate::sdk::wire::shared::Declarations;
+pub use crate::sdk::wire::shared::DiscoveredContract;
+pub use crate::sdk::wire::shared::DiscoveredOperation;
+pub use crate::sdk::wire::shared::File;
+pub use crate::sdk::wire::shared::FileMetadata;
+pub use crate::sdk::wire::shared::FileReference;
+pub use crate::sdk::wire::shared::Grant;
+pub use crate::sdk::wire::shared::Grpc;
+pub use crate::sdk::wire::shared::History;
+pub use crate::sdk::wire::shared::InstanceState;
+pub use crate::sdk::wire::shared::LaneDeclaration;
+pub use crate::sdk::wire::shared::ListFileProductionsRequest;
+pub use crate::sdk::wire::shared::ListFileProductionsResponse;
+pub use crate::sdk::wire::shared::MessageSettings;
+pub use crate::sdk::wire::shared::OperationContract;
+pub use crate::sdk::wire::shared::OperationPolicy;
+pub use crate::sdk::wire::shared::OperationRetry;
+pub use crate::sdk::wire::shared::PageRequest;
+pub use crate::sdk::wire::shared::Position;
+pub use crate::sdk::wire::shared::Protobuf;
+pub use crate::sdk::wire::shared::ReadCut;
+pub use crate::sdk::wire::shared::Receipt;
+pub use crate::sdk::wire::shared::Requirement;
+pub use crate::sdk::wire::shared::ResourceRevision;
+pub use crate::sdk::wire::shared::RetryPolicy;
+pub use crate::sdk::wire::shared::Section;
+pub use crate::sdk::wire::shared::SettingDeclaration;
+pub use crate::sdk::wire::shared::SettingValue;
+pub use crate::sdk::wire::shared::SettingValues;
+pub use crate::sdk::wire::shared::SettingsDeclarations;
+pub use crate::sdk::wire::shared::Source;
+pub use crate::sdk::wire::shared::SourceFile;
+pub use crate::sdk::wire::shared::SshLocation;
+pub use crate::sdk::wire::shared::StorageTransferSettings;
+pub use crate::sdk::wire::shared::StreamDeclaration;
+pub use crate::sdk::wire::shared::TransferFraming;
+pub use crate::sdk::wire::shared::Upload;
+pub use crate::sdk::wire::shared::UploadState;
+pub use crate::sdk::wire::shared::Visibility;
+pub use crate::sdk::wire::shared::lane_declaration;
+pub use crate::sdk::wire::shared::setting_value;
+pub use crate::sdk::wire::shared::source;
+pub mod model {
+    pub use crate::sdk::wire::shared::Failure;
+}

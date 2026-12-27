@@ -92,10 +92,10 @@ pub fn stored_message_derive(item: TokenStream) -> TokenStream {
 fn sdk_path() -> Option<proc_macro2::TokenStream> {
     use proc_macro_crate::{FoundCrate, crate_name};
     match crate_name("harmos").ok()? {
-        FoundCrate::Itself => Some(quote!(::harmos)),
+        FoundCrate::Itself => Some(quote!(::harmos::sdk)),
         FoundCrate::Name(name) => {
             let name = quote::format_ident!("{}", name.replace('-', "_"));
-            Some(quote!(::#name))
+            Some(quote!(::#name::sdk))
         }
     }
 }

@@ -31,9 +31,9 @@ use crate::state::Schematic;
 use crate::streams;
 use crate::transactions::{Transactions, transactions_state_catalog};
 #[cfg(feature = "simulation")]
-use harmos_runtime::StartupError;
-use harmos_runtime::plugin::manager::Manager;
-use harmos_runtime::prelude::*;
+use harmos::StartupError;
+use harmos::plugin::manager::Manager;
+use harmos::prelude::*;
 
 /* === Constants === */
 
@@ -41,16 +41,16 @@ use harmos_runtime::prelude::*;
 
 /* === Type Aliases === */
 
-pub type Origin = harmos_runtime::state::Origin<Schematic>;
+pub type Origin = harmos::state::Origin<Schematic>;
 
-pub type Runtime = harmos_runtime::Runtime<SchematicEditor>;
+pub type Runtime = harmos::Runtime<SchematicEditor>;
 
-pub type StateManager = harmos_runtime::state::StateManager<SchematicEditor>;
+pub type StateManager = harmos::state::StateManager<SchematicEditor>;
 
-pub type StreamManager = harmos_runtime::streams::StreamManager<SchematicEditor>;
+pub type StreamManager = harmos::streams::StreamManager<SchematicEditor>;
 
 #[cfg(feature = "simulation")]
-pub type Simulated = harmos_runtime::simulation::SimulatedRuntime<SchematicEditor>;
+pub type Simulated = harmos::simulation::SimulatedRuntime<SchematicEditor>;
 
 /* === Structs === */
 
@@ -73,21 +73,21 @@ impl Lifecycle for SchematicEditor {
         {
             std::fs::create_dir_all(config.settings.recordings())?;
             let root = std::fs::canonicalize(config.settings.recordings())?;
-            crate::services::queries::attach(setup, harmos_runtime::storage::ObjectCatalog::default(), config.settings.storage())
+            crate::services::queries::attach(setup, harmos::storage::ObjectCatalog::default(), config.settings.storage())
                 .map_err(io::Error::other)?;
             let settings = config.settings.plugins(root.join("plugins"));
             let manager = Manager::new(settings).map_err(io::Error::other)?;
             setup.settings().plugins(manager.clone());
         }
 
-        let settings = harmos_runtime::operations::Settings {
+        let settings = harmos::operations::Settings {
             preparation_bytes: Some(NonZeroUsize::new(64 * 1024).unwrap()),
             ..Default::default()
         };
         setup
             .settings()
             .operation_settings(settings)
-            .lanes(harmos_runtime::operations::LaneSet::new([crate::lanes::ANALYSIS]).map_err(io::Error::other)?);
+            .lanes(harmos::operations::LaneSet::new([crate::lanes::ANALYSIS]).map_err(io::Error::other)?);
 
         setup.settings().register(transactions_state_catalog()).register(records_registry()).register(streams::stream_definitions());
         setup.resource::<schematic_operations::schematic::upload::AnalysisResources>(Arc::new(Default::default()));

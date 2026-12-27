@@ -10,16 +10,16 @@
 /* === Imports === */
 
 use crate::{app::SchematicEditor, streams::NetVoltage};
-use harmos_runtime::storage::{Batch, Cursor, PayloadEncoding, RecordInput, SchemaKey, StorageManager, StreamConsumer, StreamInput};
-use harmos_runtime::streams::{Definition, StreamRow};
-use harmos_runtime::{Identifier, Message, Setup, schema::Described};
+use harmos::storage::{Batch, Cursor, PayloadEncoding, RecordInput, SchemaKey, StorageManager, StreamConsumer, StreamInput};
+use harmos::streams::{Definition, StreamRow};
+use harmos::{Identifier, Message, Setup, schema::Described};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 /* === Structs === */
 
-#[derive(harmos_runtime::Message, Clone)]
+#[derive(harmos::Message, Clone)]
 pub(crate) struct SavedVoltage {
     pub position: u64,
     pub gap_missed: Option<u64>,
@@ -77,11 +77,11 @@ impl StreamConsumer<SchematicEditor> for Recordings {
         if !values.is_empty() {
             let result = async {
                 if !self.schema_written {
-                    let schema = harmos_runtime::schema::graph::Schema::from_declaration(
+                    let schema = harmos::schema::graph::Schema::from_declaration(
                         SavedVoltage::DEFINITION,
                         &harmos_domain::config::SchemaSettings::default(),
                     )
-                    .map_err(|source| harmos_runtime::Error::OperationFailed {
+                    .map_err(|source| harmos::Error::OperationFailed {
                         operation: "declare recorded voltage schema".into(),
                         source: Arc::new(source),
                     })?;
@@ -94,7 +94,7 @@ impl StreamConsumer<SchematicEditor> for Recordings {
                 let batch = harmos_storage::writes::convert::samples(&schema, values)?;
                 self.storage.append_sample_batch(None, None, &batch).await?;
                 self.storage.flush().await?;
-                Ok::<(), harmos_runtime::Error>(())
+                Ok::<(), harmos::Error>(())
             }
             .await;
             if let Err(error) = result {

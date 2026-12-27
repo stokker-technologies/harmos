@@ -17,7 +17,7 @@
 
 [workspace.dependencies]
 # Local
-harmos = { path = "../../..", features = ["wasm"] }
+harmos = { path = "../../..", default-features = false, features = ["wasm"] }
 harmos-protocol = { path = "../../../../../crates/harmos-protocol" }
 
 # Serialization

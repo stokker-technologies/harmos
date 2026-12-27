@@ -21,7 +21,7 @@
 use prost_types::Duration;
 
 // Local Imports
-use harmos::plugin::{Context, Observer, Plugin, Stream, Window};
+use harmos::sdk::plugin::{Context, Observer, Plugin, Stream, Window};
 
 /* === Constants === */
 
@@ -33,13 +33,13 @@ pub const MODE: &str = "--window-plugin";
 
 /* === Structs === */
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 struct Reading {
     value: f64,
 }
 
 /// The Columns of `Reading`.
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 struct Readings {
     value: Vec<f64>,
 }

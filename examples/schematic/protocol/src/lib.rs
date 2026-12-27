@@ -48,17 +48,17 @@ fn pool() -> &'static DescriptorPool {
 }
 
 #[cfg(feature = "sdk")]
-impl harmos::OperationRequest for plugin::SchematicValidateRequest {
+impl harmos::sdk::OperationRequest for plugin::SchematicValidateRequest {
     type Response = plugin::SchematicValidateResponse;
     const ID: &'static str = "schematic.plugin.v1.Schematic/Validate";
 }
 #[cfg(feature = "sdk")]
-impl harmos::OperationRequest for plugin::SchematicProposeRouteRequest {
+impl harmos::sdk::OperationRequest for plugin::SchematicProposeRouteRequest {
     type Response = plugin::SchematicProposeRouteResponse;
     const ID: &'static str = "schematic.plugin.v1.Schematic/ProposeRoute";
 }
 #[cfg(feature = "sdk")]
-impl harmos::OperationRequest for plugin::SchematicListDirectoriesRequest {
+impl harmos::sdk::OperationRequest for plugin::SchematicListDirectoriesRequest {
     type Response = plugin::SchematicListDirectoriesResponse;
     const ID: &'static str = "schematic.plugin.v1.Schematic/ListDirectories";
 }
@@ -81,49 +81,49 @@ pub fn settings_declarations() -> SettingsDeclarations {
 }
 
 #[cfg(feature = "sdk")]
-impl harmos::OperationRequest for FilesHashRequest {
+impl harmos::sdk::OperationRequest for FilesHashRequest {
     type Response = FilesHashResponse;
     const ID: &'static str = "schematic.host.v1.Files/Hash";
 }
 
 #[cfg(feature = "sdk")]
-impl harmos::OperationRequest for FilesReadRequest {
+impl harmos::sdk::OperationRequest for FilesReadRequest {
     type Response = FilesReadResponse;
     const ID: &'static str = "schematic.host.v1.Files/Read";
 }
 
 #[cfg(feature = "sdk")]
-impl harmos::OperationRequest for UploadsCreateRequest {
+impl harmos::sdk::OperationRequest for UploadsCreateRequest {
     type Response = UploadsCreateResponse;
     const ID: &'static str = "schematic.host.v1.Uploads/Create";
 }
 
 #[cfg(feature = "sdk")]
-impl harmos::OperationRequest for UploadsGetRequest {
+impl harmos::sdk::OperationRequest for UploadsGetRequest {
     type Response = UploadsGetResponse;
     const ID: &'static str = "schematic.host.v1.Uploads/Get";
 }
 
 #[cfg(feature = "sdk")]
-impl harmos::OperationRequest for UploadsResumeRequest {
+impl harmos::sdk::OperationRequest for UploadsResumeRequest {
     type Response = UploadsResumeResponse;
     const ID: &'static str = "schematic.host.v1.Uploads/Resume";
 }
 
 #[cfg(feature = "sdk")]
-impl harmos::OperationRequest for UploadsAppendRequest {
+impl harmos::sdk::OperationRequest for UploadsAppendRequest {
     type Response = UploadsAppendResponse;
     const ID: &'static str = "schematic.host.v1.Uploads/Append";
 }
 
 #[cfg(feature = "sdk")]
-impl harmos::OperationRequest for UploadsPublishRequest {
+impl harmos::sdk::OperationRequest for UploadsPublishRequest {
     type Response = UploadsPublishResponse;
     const ID: &'static str = "schematic.host.v1.Uploads/Publish";
 }
 
 #[cfg(feature = "sdk")]
-impl harmos::OperationRequest for UploadsDeleteRequest {
+impl harmos::sdk::OperationRequest for UploadsDeleteRequest {
     type Response = UploadsDeleteResponse;
     const ID: &'static str = "schematic.host.v1.Uploads/Delete";
 }

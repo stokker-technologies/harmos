@@ -43,10 +43,10 @@ impl From<ExportCompleted> for Records {
         Self::ExportCompleted(value)
     }
 }
-impl harmos_runtime::state::CatalogCodec for Records {
-    fn identify(&self) -> (harmos_runtime::DefinitionId, u32) {
+impl harmos::state::CatalogCodec for Records {
+    fn identify(&self) -> (harmos::DefinitionId, u32) {
         match self {
-            Self::ExportCompleted(_) => <ExportCompleted as harmos_runtime::state::Record>::ENTRY.definition(),
+            Self::ExportCompleted(_) => <ExportCompleted as harmos::state::Record>::ENTRY.definition(),
         }
     }
     fn encode<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
@@ -55,10 +55,10 @@ impl harmos_runtime::state::CatalogCodec for Records {
         }
     }
 }
-pub fn records_registry() -> harmos_runtime::state::RecordRegistry<Records> {
-    harmos_runtime::state::RecordRegistry {
-        entries: vec![harmos_runtime::state::RegistryEntry::of(
-            <ExportCompleted as harmos_runtime::state::Record>::ENTRY,
+pub fn records_registry() -> harmos::state::RecordRegistry<Records> {
+    harmos::state::RecordRegistry {
+        entries: vec![harmos::state::RegistryEntry::of(
+            <ExportCompleted as harmos::state::Record>::ENTRY,
             Records::ExportCompleted,
             |value| {
                 let Records::ExportCompleted(value) = value;

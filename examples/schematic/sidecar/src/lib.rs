@@ -21,7 +21,7 @@ use std::path::PathBuf;
 // Third Party Imports
 
 // Local Imports
-use harmos::plugin::Plugin;
+use harmos::sdk::plugin::Plugin;
 
 /* === Constants === */
 

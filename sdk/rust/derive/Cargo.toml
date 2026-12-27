@@ -26,6 +26,11 @@ proc-macro = true
 
 # === Features === #
 
+[features]
+default = []
+# Set by `harmos/runtime`: the `harmos` Crate Root Then Holds the Framework
+runtime = []
+
 # === Dependencies === #
 
 [dependencies]

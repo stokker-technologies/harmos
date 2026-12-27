@@ -70,10 +70,10 @@ pub enum Error {
     Io(#[from] std::io::Error),
 
     #[error(transparent)]
-    Incompatible(#[from] harmos_runtime::runtime::Incompatible),
+    Incompatible(#[from] harmos::runtime::Incompatible),
 
     #[error(transparent)]
-    Startup(#[from] harmos_runtime::StartupError),
+    Startup(#[from] harmos::StartupError),
 }
 
 /* === Traits === */

@@ -18,7 +18,7 @@ mod install_itself;
 /* === Imports === */
 
 // Local Imports
-use harmos::plugin::Plugin;
+use harmos::sdk::plugin::Plugin;
 
 /* === Constants === */
 
@@ -38,7 +38,7 @@ use harmos::plugin::Plugin;
 
 /* === Private Functions === */
 
-fn main() -> harmos::Result<()> {
+fn main() -> harmos::sdk::Result<()> {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     if arguments.first().is_some_and(|argument| argument == "--install-itself") {
         return install_itself::run(&arguments[1..]);

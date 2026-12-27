@@ -22,13 +22,13 @@ use std::{env, error, fs, io};
 
 // Local Imports
 use crate::app::Runtime;
+use harmos::operations::{Catalog, Lane, OperationFactory};
+use harmos::plugin::manager::{Install, InstallSource, Management, Manager};
+use harmos::{Error, Result};
 use harmos_packaging::bundle::{self, Identity, Source};
 use harmos_protocol::host::{
     PluginState, PluginsDeleteRequest, PluginsGetRequest, PluginsWatchRequest, plugin_change::Kind, plugins_watch_response::Event,
 };
-use harmos_runtime::operations::{Catalog, Lane, OperationFactory};
-use harmos_runtime::plugin::manager::{Install, InstallSource, Management, Manager};
-use harmos_runtime::{Error, Result};
 use schematic_operations::schematic::upload::AnalysisResources;
 use schematic_operations::{AnalyzeExchange, AnalyzeSchematic, AnalyzeUpload, transfer};
 

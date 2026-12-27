@@ -32,8 +32,8 @@ use tokio::{
 
 // Local Imports
 use super::{invoke_support, support};
-use harmos::Visibility;
-use harmos::plugin::{Context, Lane, Operation, Plugin, Registrar};
+use harmos::sdk::Visibility;
+use harmos::sdk::plugin::{Context, Lane, Operation, Plugin, Registrar};
 use harmos_protocol::{
     model::{LaneDeclaration, lane_declaration},
     schema,
@@ -51,7 +51,7 @@ use harmos_runtime::{
 
 /* === Structs === */
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 struct Marker {
     value: Vec<u8>,
 }
@@ -66,7 +66,7 @@ struct Fixture {
     id: String,
     address: String,
     python: Option<(Child, Lines<BufReader<ChildStdout>>)>,
-    listener: Option<harmos::plugin::Listener>,
+    listener: Option<harmos::sdk::plugin::Listener>,
     signals: Arc<Mutex<Signals>>,
     events: mpsc::UnboundedReceiver<String>,
 }
