@@ -21,6 +21,9 @@
 		# Astro Names These Files by Their Content.
 		@hashed path /_astro/*
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		# Everything Else Keeps Its Name Across Deployments, So Browsers Ask Whether It Changed.
+		@named not path /_astro/*
+		header @named Cache-Control "no-cache"
 		file_server
 	}
 
@@ -29,6 +32,7 @@
 	}
 
 	handle_errors 404 {
+		header Cache-Control "no-cache"
 		root * /srv
 		rewrite * /404.html
 		file_server

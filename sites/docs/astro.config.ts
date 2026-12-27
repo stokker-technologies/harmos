@@ -31,9 +31,6 @@ export default defineConfig({
         replacesTitle: false,
       },
       customCss: ["./src/theme.css"],
-      components: {
-        ThemeProvider: "./src/components/ThemeProvider.astro",
-      },
       expressiveCode: {
         customizeTheme(theme) {
           theme.fg = "var(--foreground)";
