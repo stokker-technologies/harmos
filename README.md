@@ -7,7 +7,10 @@
 [![PyPI](https://img.shields.io/pypi/v/harmos-sdk)](https://pypi.org/project/harmos-sdk/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-<img src="https://stokkertechnologies.ch/logo.svg" height="256" alt="Stokker Technologies Mark">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/stokker-technologies/harmos/dev/assets/organization/logos/transparent-on-dark.svg">
+  <img src="https://raw.githubusercontent.com/stokker-technologies/harmos/dev/assets/organization/logos/transparent-on-light.svg" height="256" alt="Harmos Logo">
+</picture>
 
 [Install](#install) · [Quick Start](#quick-start) · [SDKs](#sdks) · [Examples](docs/examples.md) · [Documentation](docs/index.md) · [Releases](https://github.com/stokker-technologies/harmos/releases)
 
