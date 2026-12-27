@@ -1,7 +1,11 @@
 # Harmos — SPDX-License-Identifier: Apache-2.0
-# Serve the Assembled Current Entry and Published Release Lines.
-FROM nginx:alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7
+# Serve One Version of the Documentation Site; the `site` Build Context Is sites/docs.
+FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 ARG REVISION
 LABEL org.opencontainers.image.source="https://github.com/stokker-technologies/harmos" \
       org.opencontainers.image.revision="${REVISION}"
-COPY . /usr/share/nginx/html/
+COPY --from=site Caddyfile /etc/caddy/Caddyfile
+COPY . /srv/
+USER 65532:65532
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s CMD ["wget", "--quiet", "--spider", "http://127.0.0.1:8080/healthz"]
