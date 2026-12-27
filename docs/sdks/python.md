@@ -128,6 +128,12 @@ No handwritten attribute grafting is needed. Commit and regenerate these outputs
 when adopting a new contract pin. The shared fixture lives under
 `sdk/python/tests/fixtures/client/`.
 
+## Applications
+
+Install `harmos-sdk` (import `harmos`) for plugin carrier helpers. Applications
+generate their own protobuf messages and own connection and authentication. Keep
+generated clients matched to the application revision that produced them.
+
 ## Runnable Examples
 
 ```sh

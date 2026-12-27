@@ -16,6 +16,19 @@ mise run prepare
 Windows and Linux are supported. The [Schematic example](schematic.md)
 is a complete application for understanding composition, plugins and storage.
 
+The C++ SDK tasks are opt-in and need a C++20 compiler
+and CMake:
+
+```sh
+mise run build -- --language cpp
+mise run build -- --package harmos-conformance
+mise run test -- --language cpp
+```
+
+The conformance tool lives in `tools/conformance`, build and generation tooling in
+`tools/packaging` and tool configuration in `tools/config/`; see
+[Repository Tooling](project/tooling.md).
+
 ## Development Workflow
 
 Preserve clear boundaries between domain contracts, runtime resources and
