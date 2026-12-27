@@ -66,7 +66,8 @@ export default defineConfig({
         },
       },
       social: [{ icon: "github", label: "Source", href: "https://github.com/stokker-technologies/harmos" }],
-      // Every Product Site Shares These Top Groups; a Group Without Content Is Left Out.
+      // Every Product Site Uses These Top Groups in This Order: Overview, Getting Started, Tutorials, Guides, Reference, Roadmap, Changelog.
+      // A Group Without Content Is Left Out.
       sidebar: [
         { label: "Overview", items: ["index"] },
         { label: "Getting Started", items: ["examples", "schematic"] },
