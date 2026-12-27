@@ -45,7 +45,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "Diagram Fixtures",
-      customCss: [fileURLToPath(new URL("../src/theme.css", import.meta.url))],
+      customCss: ["../src/theme.css", "../src/diagrams.css"].map((path) => fileURLToPath(new URL(path, import.meta.url))),
     }),
   ],
 });

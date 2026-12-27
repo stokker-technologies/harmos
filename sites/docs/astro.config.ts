@@ -30,7 +30,7 @@ export default defineConfig({
         dark: "./assets/logos/transparent-on-dark.svg",
         replacesTitle: false,
       },
-      customCss: ["./src/theme.css"],
+      customCss: ["./src/theme.css", "./src/diagrams.css"],
       expressiveCode: {
         customizeTheme(theme) {
           theme.fg = "var(--foreground)";
