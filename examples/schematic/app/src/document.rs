@@ -13,7 +13,7 @@
 
 /* === Imports === */
 
-use harmos_runtime::state::At;
+use harmos::state::At;
 
 // Standard Library Imports
 use std::io;
@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::Origin;
 use crate::error::DocumentError;
 use crate::state::Schematic;
-use harmos_runtime::state::Position;
+use harmos::state::Position;
 
 /* === Constants === */
 

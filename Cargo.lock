@@ -1583,6 +1583,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "harmos-protocol",
+ "harmos-runtime",
  "harmos-sdk-derive",
  "prost",
  "prost-reflect",

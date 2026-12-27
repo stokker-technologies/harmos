@@ -19,13 +19,13 @@ pub mod contract;
 
 /* === Imports === */
 
-use harmos::encoding::Message;
+use harmos::sdk::encoding::Message;
 use harmos_protocol::model::RetryPolicy;
 
 use contract::*;
-use harmos::plugin::{Context, Hook, Operation, Plugin, Stream};
-use harmos::wasm::{Initialize, Registration};
-use harmos::{Classification, Error, OperationPolicy, OperationRequest, Result, Visibility};
+use harmos::sdk::plugin::{Context, Hook, Operation, Plugin, Stream};
+use harmos::sdk::wasm::{Initialize, Registration};
+use harmos::sdk::{Classification, Error, OperationPolicy, OperationRequest, Result, Visibility};
 use std::{
     collections::HashMap,
     sync::{
@@ -72,23 +72,23 @@ pub fn harmos_register() -> Registration {
     let cleanup_owner = Arc::clone(&owner);
     let ordinary = policy(1, 0);
     let retried = OperationPolicy {
-        attempt_timeout: Some(harmos::encoding::Duration { seconds: 0, nanos: 500_000_000 }),
+        attempt_timeout: Some(harmos::sdk::encoding::Duration { seconds: 0, nanos: 500_000_000 }),
         ..policy(2, 1)
     };
     let finish = OperationPolicy {
-        timeout: Some(harmos::encoding::Duration { seconds: 5, nanos: 0 }),
-        attempt_timeout: Some(harmos::encoding::Duration { seconds: 5, nanos: 0 }),
-        cancellation_timeout: Some(harmos::encoding::Duration { seconds: 0, nanos: 100_000_000 }),
+        timeout: Some(harmos::sdk::encoding::Duration { seconds: 5, nanos: 0 }),
+        attempt_timeout: Some(harmos::sdk::encoding::Duration { seconds: 5, nanos: 0 }),
+        cancellation_timeout: Some(harmos::sdk::encoding::Duration { seconds: 0, nanos: 100_000_000 }),
         ..ordinary
     };
     let wait = OperationPolicy {
-        timeout: Some(harmos::encoding::Duration { seconds: 0, nanos: 5_000_000 }),
-        attempt_timeout: Some(harmos::encoding::Duration { seconds: 0, nanos: 5_000_000 }),
+        timeout: Some(harmos::sdk::encoding::Duration { seconds: 0, nanos: 5_000_000 }),
+        attempt_timeout: Some(harmos::sdk::encoding::Duration { seconds: 0, nanos: 5_000_000 }),
         ..ordinary
     };
     let spin = OperationPolicy {
-        timeout: Some(harmos::encoding::Duration { seconds: 600, nanos: 0 }),
-        attempt_timeout: Some(harmos::encoding::Duration { seconds: 600, nanos: 0 }),
+        timeout: Some(harmos::sdk::encoding::Duration { seconds: 600, nanos: 0 }),
+        attempt_timeout: Some(harmos::sdk::encoding::Duration { seconds: 600, nanos: 0 }),
         ..ordinary
     };
     let plugin = Plugin::new("sandbox_guest", env!("CARGO_PKG_VERSION"), |ctx| {
@@ -156,10 +156,10 @@ pub fn harmos_register() -> Registration {
                 Ok(Value { value: "42".into() })
             })
         })?;
-        ctx.register(harmos::plugin::Dependency::<ProviderEchoOperation>::new())?;
-        ctx.register(harmos::plugin::Dependency::<ReadOperation>::new())?;
-        ctx.register(harmos::plugin::Dependency::<PublishProgress>::new())?;
-        ctx.register(harmos::plugin::Dependency::<ClientEchoOperation>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<ProviderEchoOperation>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<ReadOperation>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<PublishProgress>::new())?;
+        ctx.register(harmos::sdk::plugin::Dependency::<ClientEchoOperation>::new())?;
         ctx.register(Stream::<Echoed>::new("progress"))?;
         Ok(())
     })
@@ -216,13 +216,13 @@ pub fn harmos_register() -> Registration {
 /* === Private Functions === */
 
 fn policy(attempts: u32, delay_millis: i32) -> OperationPolicy {
-    let deadline = Some(harmos::encoding::Duration { seconds: 2, nanos: 0 });
+    let deadline = Some(harmos::sdk::encoding::Duration { seconds: 2, nanos: 0 });
     OperationPolicy {
         timeout: deadline,
         attempt_timeout: deadline,
         retries: Some(RetryPolicy {
             total_attempts: u64::from(attempts.max(1)),
-            initial: (delay_millis > 0).then_some(harmos::encoding::Duration {
+            initial: (delay_millis > 0).then_some(harmos::sdk::encoding::Duration {
                 seconds: 0,
                 nanos: delay_millis * 1_000_000,
             }),

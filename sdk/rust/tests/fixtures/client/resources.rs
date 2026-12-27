@@ -5,7 +5,7 @@ use application_protocol::host::jobs::ProgressWatchRequest;
 use application_protocol::host::jobs::ProgressWatchResponse;
 use application_protocol::host::plugins::AnnotationsGetRequest;
 use application_protocol::host::plugins::AnnotationsGetResponse;
-use harmos::client::{CallOptions, ClientTransport, Watching, action_error};
+use harmos::sdk::client::{CallOptions, ClientTransport, Watching, action_error};
 use harmos_protocol::host::InvocationsCancelRequest;
 use harmos_protocol::host::InvocationsCancelResponse;
 use harmos_protocol::host::InvocationsCreateRequest;

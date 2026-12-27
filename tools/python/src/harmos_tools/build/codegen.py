@@ -67,7 +67,7 @@ PLACEMENTS = {
     "rust": (
         Placement(
             "sdk",
-            ROOT / "sdk/rust/src",
+            ROOT / "sdk/rust/src/sdk",
             (
                 "exports.rs",
                 "client/types.rs",

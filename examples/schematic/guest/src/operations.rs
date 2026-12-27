@@ -20,9 +20,9 @@
 // Third Party Imports
 
 // Local Imports
-use harmos::plugin::{Context, HostOperation, Operation, Registrar, Registration};
-use harmos::setting_value::Value;
-use harmos::{Error, OperationRequest, Result, Visibility};
+use harmos::sdk::plugin::{Context, HostOperation, Operation, Registrar, Registration};
+use harmos::sdk::setting_value::Value;
+use harmos::sdk::{Error, OperationRequest, Result, Visibility};
 use schematic_protocol::Point;
 use schematic_protocol::plugin::{
     SchematicProposeRouteRequest, SchematicProposeRouteResponse, SchematicValidateRequest, SchematicValidateResponse,

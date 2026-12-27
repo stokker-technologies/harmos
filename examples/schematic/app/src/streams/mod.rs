@@ -39,10 +39,10 @@ pub use voltage::NetVoltage;
 
 /* === Public Functions === */
 
-pub fn stream_definitions() -> Vec<harmos_runtime::streams::Definition> {
+pub fn stream_definitions() -> Vec<harmos::streams::Definition> {
     vec![
-        <NetVoltage as harmos_runtime::streams::StreamRow>::ENTRY.build().unwrap(),
-        <schematic_domain::model::schematic::progress::AnalysisProgress as harmos_runtime::streams::StreamRow>::ENTRY.build().unwrap(),
+        <NetVoltage as harmos::streams::StreamRow>::ENTRY.build().unwrap(),
+        <schematic_domain::model::schematic::progress::AnalysisProgress as harmos::streams::StreamRow>::ENTRY.build().unwrap(),
     ]
 }
 

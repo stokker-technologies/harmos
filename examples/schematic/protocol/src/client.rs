@@ -1,5 +1,5 @@
 // @generated from schematic protocol descriptors; do not edit.
-use harmos::client::{CallOptions, ClientTransport, action_error};
+use harmos::sdk::client::{CallOptions, ClientTransport, action_error};
 use prost_reflect::ReflectMessage;
 use tonic::{Status, codegen::http::uri::PathAndQuery};
 #[derive(Clone)]

@@ -26,15 +26,15 @@ pub(crate) use transfer::catalog;
 
 /* === Imports === */
 
-use harmos::OperationPolicy;
-use harmos::plugin::{Context, Plugin};
-use harmos::wasm::{Initialize, Registration};
+use harmos::sdk::OperationPolicy;
+use harmos::sdk::plugin::{Context, Plugin};
+use harmos::sdk::wasm::{Initialize, Registration};
 
 /* === Constants === */
 
 const POLICY: OperationPolicy = OperationPolicy {
-    timeout: Some(harmos::encoding::Duration { seconds: 10, nanos: 0 }),
-    attempt_timeout: Some(harmos::encoding::Duration { seconds: 10, nanos: 0 }),
+    timeout: Some(harmos::sdk::encoding::Duration { seconds: 10, nanos: 0 }),
+    attempt_timeout: Some(harmos::sdk::encoding::Duration { seconds: 10, nanos: 0 }),
     cancellation_timeout: None,
     retries: None,
 };
@@ -61,7 +61,7 @@ pub fn harmos_register() -> Registration {
         initialization_policy: Some(POLICY),
         shutdown_policy: Some(POLICY),
         on_initialize: Some(Initialize::new(async |_: &Context, configuration: Vec<u8>| {
-            serde_json::from_slice::<()>(&configuration).map_err(|error| harmos::Error::Invalid(error.to_string()))?;
+            serde_json::from_slice::<()>(&configuration).map_err(|error| harmos::sdk::Error::Invalid(error.to_string()))?;
             Ok(())
         })),
         ..Registration::new(plugin)

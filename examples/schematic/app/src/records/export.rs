@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 /* === Structs === */
 
-#[derive(harmos_runtime::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(harmos::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct ExportCompleted {
     pub format: ExportFormat,
     pub symbols: u32,
@@ -37,7 +37,7 @@ pub struct ExportCompleted {
 
 /* === Enums === */
 
-#[derive(harmos_runtime::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(harmos::Described, Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub enum ExportFormat {
     Svg,
     Netlist,
@@ -47,8 +47,8 @@ pub enum ExportFormat {
 
 /* === Implementations === */
 
-impl harmos_runtime::state::Record for ExportCompleted {
-    const ENTRY: harmos_runtime::state::RecordEntry<Self> = harmos_runtime::state::RecordEntry::new("export.completed");
+impl harmos::state::Record for ExportCompleted {
+    const ENTRY: harmos::state::RecordEntry<Self> = harmos::state::RecordEntry::new("export.completed");
 }
 
 impl fmt::Display for ExportFormat {

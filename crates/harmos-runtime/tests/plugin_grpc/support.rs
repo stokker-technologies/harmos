@@ -61,7 +61,7 @@ type WithheldSamples = (oneshot::Sender<()>, oneshot::Sender<()>);
 
 /* === Structs === */
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "fixture", file = "fixture/clock.proto")]
 pub struct ClockRow {
     pub now: Option<prost_types::Timestamp>,
@@ -405,7 +405,7 @@ pub fn clock_types() -> prost_types::FileDescriptorSet {
     let mut types = prost_types::FileDescriptorSet {
         file: descriptor.parent_pool().files().map(|file| file.file_descriptor_proto().clone()).collect(),
     };
-    for file in <ClockRow as harmos::Message>::types().file {
+    for file in <ClockRow as harmos::sdk::Message>::types().file {
         if !types.file.iter().any(|existing| existing.name == file.name) {
             types.file.push(file);
         }

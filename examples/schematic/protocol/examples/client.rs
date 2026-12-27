@@ -21,7 +21,7 @@ use std::{env, error::Error, num::NonZeroUsize};
 // Third Party Imports
 
 // Local Imports
-use harmos::{Client, ClientSettings, StorageTransferSettings};
+use harmos::sdk::{Client, ClientSettings, StorageTransferSettings};
 use schematic_protocol::{Connection, Snapshot, client::Client as SchematicClient};
 
 /* === Constants === */

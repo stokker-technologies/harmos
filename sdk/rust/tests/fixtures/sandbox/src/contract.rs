@@ -25,103 +25,103 @@
 
 /* === Structs === */
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct Echoed {
     pub said: String,
 }
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct Value {
     pub value: String,
 }
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct Stage {
     pub id: String,
 }
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct RetryChoice {
     pub retries: u32,
     pub delay_millis: u64,
 }
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct EchoOperation {
     pub say: String,
 }
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct ProviderEchoOperation {
     pub say: String,
 }
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "example.host.v1", file = "example/host/v1/client.proto")]
 pub struct ClientEchoOperation {
     pub say: String,
 }
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.local", file = "harmos/sandbox/local.proto")]
 pub struct LocalEcho {
     pub say: String,
 }
 
-impl harmos::OperationRequest for LocalEcho {
+impl harmos::sdk::OperationRequest for LocalEcho {
     type Response = Echoed;
     const ID: &'static str = "probe.local";
 }
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct ReadOperation {
     pub value: String,
 }
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct CountsOperation {
     pub value: String,
 }
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct DeclineOperation {}
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct FailOperation {}
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct SpinOperation {}
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct WaitOperation {}
 
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "harmos.sandbox.v1", file = "harmos/sandbox/v1/probes.proto")]
 pub struct FinishOperation {
     pub mode: u32,
 }
 
 /// Product-owned publication request; the SDK supplies no library publication wire operation.
-#[derive(harmos::Message, Debug, Clone, PartialEq)]
+#[derive(harmos::sdk::Message, Debug, Clone, PartialEq)]
 #[harmos(package = "example.host.v1", file = "example/host/v1/progress.proto")]
 pub struct PublishProgress {
     pub stream: String,
     pub payload: Vec<u8>,
 }
 
-impl harmos::OperationRequest for PublishProgress {
+impl harmos::sdk::OperationRequest for PublishProgress {
     type Response = ();
     const ID: &'static str = "example.host.v1.Progress/Publish";
 }
@@ -132,43 +132,43 @@ impl harmos::OperationRequest for PublishProgress {
 
 /* === Implementations === */
 
-impl harmos::OperationRequest for EchoOperation {
+impl harmos::sdk::OperationRequest for EchoOperation {
     type Response = Echoed;
     const ID: &'static str = "probe.echo";
 }
-impl harmos::OperationRequest for ProviderEchoOperation {
+impl harmos::sdk::OperationRequest for ProviderEchoOperation {
     type Response = Echoed;
     const ID: &'static str = "provider.echo";
 }
-impl harmos::OperationRequest for ClientEchoOperation {
+impl harmos::sdk::OperationRequest for ClientEchoOperation {
     type Response = Echoed;
     const ID: &'static str = "example.host.v1.Client/Echo";
 }
-impl harmos::OperationRequest for ReadOperation {
+impl harmos::sdk::OperationRequest for ReadOperation {
     type Response = Value;
     const ID: &'static str = "fixture.read";
 }
-impl harmos::OperationRequest for CountsOperation {
+impl harmos::sdk::OperationRequest for CountsOperation {
     type Response = Value;
     const ID: &'static str = "fixture.counts";
 }
-impl harmos::OperationRequest for DeclineOperation {
+impl harmos::sdk::OperationRequest for DeclineOperation {
     type Response = Echoed;
     const ID: &'static str = "probe.decline";
 }
-impl harmos::OperationRequest for FailOperation {
+impl harmos::sdk::OperationRequest for FailOperation {
     type Response = Echoed;
     const ID: &'static str = "probe.fail";
 }
-impl harmos::OperationRequest for SpinOperation {
+impl harmos::sdk::OperationRequest for SpinOperation {
     type Response = Echoed;
     const ID: &'static str = "probe.spin";
 }
-impl harmos::OperationRequest for WaitOperation {
+impl harmos::sdk::OperationRequest for WaitOperation {
     type Response = Echoed;
     const ID: &'static str = "probe.wait";
 }
-impl harmos::OperationRequest for FinishOperation {
+impl harmos::sdk::OperationRequest for FinishOperation {
     type Response = Value;
     const ID: &'static str = "fixture.finish";
 }

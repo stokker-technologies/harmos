@@ -27,7 +27,7 @@ use tonic::Code;
 
 // Local Imports
 use super::support;
-use harmos::plugin::{Context, Plugin, Producer, Publisher, Stream};
+use harmos::sdk::plugin::{Context, Plugin, Producer, Publisher, Stream};
 use harmos_protocol::plugin::instance_client::InstanceClient;
 
 /* === Constants === */
@@ -38,7 +38,7 @@ use harmos_protocol::plugin::instance_client::InstanceClient;
 
 /* === Structs === */
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "listener", file = "listener.proto")]
 struct Reading {
     value: u64,

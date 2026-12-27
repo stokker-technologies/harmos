@@ -34,7 +34,7 @@ import unittest
 
 
 class SdkDependencyClosure(unittest.TestCase):
-    def test_plugin_and_client_compile_without_host_packages(self):
+    def test_plugin_and_client_compile_without_default_features_or_host_packages(self):
         root = Path(__file__).resolve().parents[3]
         result = subprocess.run(
             [
@@ -66,6 +66,9 @@ class SdkDependencyClosure(unittest.TestCase):
                 visited.add(name)
                 self.assertNotIn(name, forbidden, f"SDK or client-example dependency reaches {name}")
                 for dependency in packages.get(name, {}).get("dependencies", []):
+                    # Without the Default Features, `harmos` Leaves Out Its Optional Runtime.
+                    if dependency["optional"]:
+                        continue
                     if dependency["kind"] != "dev" or (name == "harmos" and include_development):
                         pending.append(dependency["name"])
             self.assertIn("harmos-protocol", visited)

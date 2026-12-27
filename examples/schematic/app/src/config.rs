@@ -23,9 +23,9 @@ use serde::Deserialize;
 
 // Local Imports
 use crate::document::Document;
-use harmos_runtime::plugin::grpc::PlacementSettings;
-use harmos_runtime::plugin::manager::{PluginManagerSettings, PluginStateSettings};
-use harmos_runtime::storage::config::{StorageFilesystemSettings, StorageRequestSettings, StorageResponseSettings, StorageSettings};
+use harmos::plugin::grpc::PlacementSettings;
+use harmos::plugin::manager::{PluginManagerSettings, PluginStateSettings};
+use harmos::storage::config::{StorageFilesystemSettings, StorageRequestSettings, StorageResponseSettings, StorageSettings};
 
 /* === Constants === */
 

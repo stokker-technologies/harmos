@@ -24,7 +24,7 @@ use tonic::{Request, Response, Status};
 
 // Local Imports
 use super::client::{AnnotationsGetResponse, JobsStartResponse, ProgressWatchResponse, Root};
-use harmos::{Client, ClientSettings, SettingValues};
+use harmos::sdk::{Client, ClientSettings, SettingValues};
 use harmos_protocol::{host, model::StorageTransferSettings};
 
 /* === Constants === */

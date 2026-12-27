@@ -62,8 +62,11 @@ class PackagedRustConformance(unittest.TestCase):
                 "harmos-sdk-derive": root / "sdk/rust/derive",
                 "harmos": root / "sdk/rust",
             }
+            # The Published SDK Manifest Names the Optional Runtime, Which Packaging Resolves and the Consumer Leaves Out.
+            libraries = ("harmos-domain", "harmos-query", "harmos-storage", "harmos-operations", "harmos-runtime")
+            resolved = packages | {library: root / "crates" / library for library in libraries}
             patches = []
-            for package, path in packages.items():
+            for package, path in resolved.items():
                 patches += ["--config", f'patch.crates-io.{package}.path="{path.as_posix()}"']
             # Offline Packaging Reads Every Locked Crate, So Fetch Them Rather Than Rely on a Warm Cache.
             result = subprocess.run(
@@ -98,13 +101,13 @@ class PackagedRustConformance(unittest.TestCase):
             consumer = scratch / "consumer"
             (consumer / "src").mkdir(parents=True)
             shutil.copytree(root / "sdk/rust/tests/fixtures/conformance", consumer / "src/conformance")
-            manifest = f'[package]\nname = "packaged-conformance"\nversion = "0.0.0"\nedition = "2024"\n[dependencies]\nharmos = "={version}"\nharmos-protocol = "={version}"\ntokio = {{ version = "1", features = ["macros", "rt", "sync"] }}\nprost = "0.14"\nprost-types = "0.14"\nfutures-util = "0.3"\nserde_json = "1"\n[patch.crates-io]\n'
+            manifest = f'[package]\nname = "packaged-conformance"\nversion = "0.0.0"\nedition = "2024"\n[dependencies]\nharmos = {{ version = "={version}", default-features = false }}\nharmos-protocol = "={version}"\ntokio = {{ version = "1", features = ["macros", "rt", "sync"] }}\nprost = "0.14"\nprost-types = "0.14"\nfutures-util = "0.3"\nserde_json = "1"\n[patch.crates-io]\n'
             for package in packages:
                 manifest += f'{package} = {{ path = "../{package}-{version}" }}\n'
             manifest += '[profile.dev]\ndebug = "line-tables-only"\n[profile.dev.package."*"]\ndebug = false\n'
             (consumer / "Cargo.toml").write_text(manifest, encoding="utf-8")
             (consumer / "src/main.rs").write_text(
-                "mod conformance;\nfn main() -> harmos::Result<()> { conformance::plugin().run() }\n", encoding="utf-8"
+                "mod conformance;\nfn main() -> harmos::sdk::Result<()> { conformance::plugin().run() }\n", encoding="utf-8"
             )
             result = subprocess.run(
                 ["cargo", "build", "--offline", "--manifest-path", str(consumer / "Cargo.toml")],

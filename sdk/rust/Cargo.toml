@@ -10,7 +10,7 @@
 
 [package]
 name = "harmos"
-description = "Rust plugin authoring and generated-contract clients for Harmos."
+description = "Runtime for stateful applications with history, live data and plugins, and the SDK for its plugins and clients."
 autotests = false
 autobins = false
 exclude = ["src/bin/**", "tests/fixtures/conformance/**"]
@@ -28,8 +28,18 @@ name = "plugin"
 
 # === Features === #
 
+# Plugins and Clients Use Only `harmos::sdk`: They Disable the Default Features to Build Without the Runtime
 [features]
-default = []
+default = ["runtime", "grpc", "fs", "ftp"]
+runtime = ["dep:harmos-runtime", "harmos-sdk-derive/runtime"]
+# Runtime Features, Named as in `harmos-runtime`
+fs = ["runtime", "harmos-runtime/fs"]
+ftp = ["runtime", "harmos-runtime/ftp"]
+grpc = ["runtime", "harmos-runtime/grpc"]
+plugin-guest = ["runtime", "harmos-runtime/plugin-guest"]
+simulation = ["runtime", "harmos-runtime/simulation"]
+ssh = ["runtime", "harmos-runtime/ssh"]
+# WebAssembly Guest Plugins
 wasm = ["dep:wit-bindgen"]
 
 # === Dependencies === #
@@ -37,6 +47,7 @@ wasm = ["dep:wit-bindgen"]
 [dependencies]
 # Local
 harmos-protocol = { workspace = true }
+harmos-runtime = { workspace = true, optional = true }
 harmos-sdk-derive = { workspace = true }
 
 # Error Handling

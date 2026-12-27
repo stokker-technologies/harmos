@@ -103,6 +103,11 @@ pub(crate) fn run(args: Args) -> Result<()> {
     output.add_source("plugin/host_exports.rs", exports);
     if generation.namespace != "harmos" {
         output.add("host.rs", &bindings(&contexts));
+    } else {
+        // The Harmos SDK Is a Module of Its Crate, While Product SDKs Own Their Crate Root.
+        for (_, source) in &mut output.files {
+            *source = source.replace("crate::", "crate::sdk::");
+        }
     }
     output.write(args.inputs.out())
 }
@@ -263,7 +268,7 @@ fn client(methods: &[Method], application: bool) -> Result<(Vec<String>, Vec<Str
     let mut lines = vec![
         HEADER.to_owned(),
         format!(
-            "use harmos::client::{{CallOptions, ClientTransport, Watching, action_error{}}};",
+            "use harmos::sdk::client::{{CallOptions, ClientTransport, Watching, action_error{}}};",
             if identified { ", request_id" } else { "" }
         ),
         "use prost_reflect::ReflectMessage;".to_owned(),
@@ -510,12 +515,13 @@ fn application_host(methods: &[Method]) -> String {
     let start = source.find("impl Registration for HostOperation {").expect("host resources register their operations");
     let end = start + source[start..].find("#[derive(Clone)]").expect("host resources declare their root");
     let mut source = format!("{}{}", &source[..start], &source[end..]);
-    source = source.replace("use crate::{Context, Error, Result, OperationPolicy};", "use harmos::{Error, Result, OperationPolicy};");
+    source = source.replace("use crate::{Context, Error, Result, OperationPolicy};", "use harmos::sdk::{Error, Result, OperationPolicy};");
     source = source.replace("use crate::plugin::{Dependency, Registrar, Registration};", "");
-    source = replace_word(&source, "Context", "harmos::plugin::Context", |character| character == ':' || identifier_character(character));
-    source = source.replace("crate::context::Watching", "harmos::plugin::Watching");
+    source =
+        replace_word(&source, "Context", "harmos::sdk::plugin::Context", |character| character == ':' || identifier_character(character));
+    source = source.replace("crate::context::Watching", "harmos::sdk::plugin::Watching");
     source.push_str("\n#[derive(Clone)]\npub struct PluginContext { pub host: HostRoot }\nimpl PluginContext {\n");
-    source.push_str("pub fn new(context: harmos::plugin::Context) -> Self { Self { host: HostRoot::new(context) } }\n}\n");
+    source.push_str("pub fn new(context: harmos::sdk::plugin::Context) -> Self { Self { host: HostRoot::new(context) } }\n}\n");
     source.push('\n');
     source
 }
@@ -712,7 +718,7 @@ fn host_resources(methods: &[Method], application: bool) -> HostResources {
                     field.name.clone()
                 };
                 if field.name == "request_id" {
-                    value = "match options.request_id { Some(value) => value, None => harmos::client::request_id()?, }".to_owned();
+                    value = "match options.request_id { Some(value) => value, None => harmos::sdk::client::request_id()?, }".to_owned();
                 } else if field.optional && !field.wire_optional && (field.kind != 11 || field.repeated || field.map) {
                     value.push_str(".unwrap_or_default()");
                 }
@@ -756,7 +762,7 @@ fn bindings(methods: &[Method]) -> Vec<String> {
         "pub use crate::message::Wire;",
         "use prost_reflect::ReflectMessage;",
         "pub trait Request: ReflectMessage + Default + 'static {\n    type Response: ReflectMessage + Default + 'static;\n    const ID: &'static str;\n    const WATCH: bool;\n}",
-        "impl<T: Request> harmos::OperationRequest for Wire<T> { type Response = Wire<T::Response>; const ID: &'static str = T::ID; const WATCH: bool = T::WATCH; }",
+        "impl<T: Request> harmos::sdk::OperationRequest for Wire<T> { type Response = Wire<T::Response>; const ID: &'static str = T::ID; const WATCH: bool = T::WATCH; }",
     ]
     .map(str::to_owned)
     .to_vec();

@@ -21,8 +21,7 @@
 
 /* === Constants === */
 
-pub const ANALYSIS: harmos_runtime::operations::Lane =
-    harmos_runtime::operations::Lane::new("Analysis", harmos_runtime::operations::Capacity::serial());
+pub const ANALYSIS: harmos::operations::Lane = harmos::operations::Lane::new("Analysis", harmos::operations::Capacity::serial());
 
 /* === Macros === */
 

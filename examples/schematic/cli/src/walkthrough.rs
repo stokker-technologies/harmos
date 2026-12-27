@@ -25,7 +25,7 @@ use serde_json::json;
 
 // Local Imports
 use crate::Result;
-use harmos_runtime::{state::Focus, state::PrincipalId};
+use harmos::{state::Focus, state::PrincipalId};
 use schematic_app::domain::model;
 use schematic_app::protocol::plugin::{SchematicProposeRouteRequest, SchematicValidateRequest};
 use schematic_app::state::{NetId, NetName, PinRef, Point, Rotation, SymbolId};

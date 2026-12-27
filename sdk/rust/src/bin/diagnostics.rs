@@ -25,9 +25,9 @@ use tokio::sync::Notify;
 use tonic::Code;
 
 // Local Imports
-use harmos::plugin::{Context, Observer, Operation, Plugin, Producer, Publisher, Stream};
-use harmos::plugin::{HostInvocationsWatch, HostOperation};
-use harmos::{Error, Result, Visibility};
+use harmos::sdk::plugin::{Context, Observer, Operation, Plugin, Producer, Publisher, Stream};
+use harmos::sdk::plugin::{HostInvocationsWatch, HostOperation};
+use harmos::sdk::{Error, Result, Visibility};
 use harmos_protocol::model::setting_value;
 
 /* === Constants === */
@@ -42,16 +42,16 @@ static READING_RELEASED: Notify = Notify::const_new();
 
 /* === Structs === */
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 struct Input {}
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 struct Evidence {
     resource: u64,
     at: Option<Timestamp>,
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "execution", file = "execution.proto")]
 struct Isolation {
     absent: bool,
@@ -61,7 +61,7 @@ struct Reading {
     cleanup: PathBuf,
 }
 
-#[derive(harmos::Message)]
+#[derive(harmos::sdk::Message)]
 #[harmos(package = "execution", file = "execution.proto")]
 pub struct SampleReading {
     pub sequence: u64,

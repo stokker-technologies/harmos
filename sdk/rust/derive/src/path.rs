@@ -26,6 +26,13 @@ use syn::{Error, Meta, Path};
 
 pub(crate) const KEY: &str = "harmos_path";
 
+/// Crates That Export the Framework at Their Root, Most Complete First. `harmos` Does Once Its Runtime Is On;
+/// Without It, the Crate Holds Only `harmos::sdk`.
+#[cfg(feature = "runtime")]
+const PACKAGES: [&str; 4] = ["harmos-runtime", "harmos", "harmos-operations", "harmos-domain"];
+#[cfg(not(feature = "runtime"))]
+const PACKAGES: [&str; 3] = ["harmos-runtime", "harmos-operations", "harmos-domain"];
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -42,7 +49,7 @@ pub(crate) struct HarmosPath(Path);
 
 impl HarmosPath {
     pub(crate) fn catalog() -> Self {
-        for package in ["harmos-runtime", "harmos-operations", "harmos-domain", "harmos"] {
+        for package in PACKAGES {
             let Ok(found) = proc_macro_crate::crate_name(package) else {
                 continue;
             };

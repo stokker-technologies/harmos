@@ -1,5 +1,5 @@
 // @generated from protocol descriptors; do not edit.
-use harmos::{Error, OperationPolicy, Result};
+use harmos::sdk::{Error, OperationPolicy, Result};
 
 use harmos_protocol::host::InvocationsCancelRequest;
 use harmos_protocol::host::InvocationsCancelResponse;
@@ -63,7 +63,7 @@ pub struct HostRoot {
     pub time: HostTimeResource,
 }
 impl HostRoot {
-    fn new(context: harmos::plugin::Context) -> Self {
+    fn new(context: harmos::sdk::plugin::Context) -> Self {
         Self {
             invocations: HostInvocationsResource::new(context.clone()),
             operations: HostOperationsResource::new(context.clone()),
@@ -83,7 +83,7 @@ pub struct HostInvocationsCancelOptions {
 #[derive(Default)]
 pub struct HostInvocationsWatchOptions {}
 pub struct HostInvocationsWatch {
-    incoming: harmos::plugin::Watching<InvocationsWatchResponse>,
+    incoming: harmos::sdk::plugin::Watching<InvocationsWatchResponse>,
 }
 impl HostInvocationsWatch {
     pub async fn next(&mut self) -> Result<Option<InstanceState>> {
@@ -125,10 +125,10 @@ pub struct HostTimeSleepOptions {
 }
 #[derive(Clone)]
 pub struct HostInvocationsResource {
-    context: harmos::plugin::Context,
+    context: harmos::sdk::plugin::Context,
 }
 impl HostInvocationsResource {
-    fn new(context: harmos::plugin::Context) -> Self {
+    fn new(context: harmos::sdk::plugin::Context) -> Self {
         Self { context }
     }
     pub async fn get(&self, instance: u64) -> Result<InstanceState> {
@@ -162,10 +162,10 @@ impl HostInvocationsResource {
 }
 #[derive(Clone)]
 pub struct HostOperationsResource {
-    context: harmos::plugin::Context,
+    context: harmos::sdk::plugin::Context,
 }
 impl HostOperationsResource {
-    fn new(context: harmos::plugin::Context) -> Self {
+    fn new(context: harmos::sdk::plugin::Context) -> Self {
         Self { context }
     }
     pub async fn list(&self) -> Result<Vec<DiscoveredOperation>> {
@@ -191,7 +191,7 @@ pub struct HostPluginsResource {
     pub state: HostPluginsStateResource,
 }
 impl HostPluginsResource {
-    fn new(context: harmos::plugin::Context) -> Self {
+    fn new(context: harmos::sdk::plugin::Context) -> Self {
         Self {
             settings: HostPluginsSettingsResource::new(context.clone()),
             state: HostPluginsStateResource::new(context.clone()),
@@ -200,10 +200,10 @@ impl HostPluginsResource {
 }
 #[derive(Clone)]
 pub struct HostPluginsSettingsResource {
-    context: harmos::plugin::Context,
+    context: harmos::sdk::plugin::Context,
 }
 impl HostPluginsSettingsResource {
-    fn new(context: harmos::plugin::Context) -> Self {
+    fn new(context: harmos::sdk::plugin::Context) -> Self {
         Self { context }
     }
     pub async fn list(&self) -> Result<SettingsListResponse> {
@@ -217,10 +217,10 @@ impl HostPluginsSettingsResource {
 }
 #[derive(Clone)]
 pub struct HostPluginsStateResource {
-    context: harmos::plugin::Context,
+    context: harmos::sdk::plugin::Context,
 }
 impl HostPluginsStateResource {
-    fn new(context: harmos::plugin::Context) -> Self {
+    fn new(context: harmos::sdk::plugin::Context) -> Self {
         Self { context }
     }
     pub async fn get(&self) -> Result<StateGetResponse> {
@@ -242,10 +242,10 @@ impl HostPluginsStateResource {
 }
 #[derive(Clone)]
 pub struct HostTimeResource {
-    context: harmos::plugin::Context,
+    context: harmos::sdk::plugin::Context,
 }
 impl HostTimeResource {
-    fn new(context: harmos::plugin::Context) -> Self {
+    fn new(context: harmos::sdk::plugin::Context) -> Self {
         Self { context }
     }
     pub async fn get(&self) -> Result<Timestamp> {
@@ -270,7 +270,7 @@ pub struct PluginContext {
     pub host: HostRoot,
 }
 impl PluginContext {
-    pub fn new(context: harmos::plugin::Context) -> Self {
+    pub fn new(context: harmos::sdk::plugin::Context) -> Self {
         Self { host: HostRoot::new(context) }
     }
 }

@@ -14,9 +14,9 @@
 /* === Imports === */
 
 // Standard Library Imports
+use harmos::{Message, storage::StorageManager};
 use harmos_domain::model::storage::query::StreamSelection;
 use harmos_query::typed::StreamRead;
-use harmos_runtime::{Message, storage::StorageManager};
 use std::io;
 
 // Third Party Imports

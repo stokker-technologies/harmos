@@ -25,7 +25,7 @@ use super::{
         messages::{Reply, Request},
     },
 };
-use harmos::{Client, ClientSettings, client::Method};
+use harmos::sdk::{Client, ClientSettings, client::Method};
 use harmos_conformance::product::client::Root;
 use harmos_protocol::model::StorageTransferSettings;
 use harmos_runtime::operations::{

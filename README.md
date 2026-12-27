@@ -66,13 +66,17 @@ the parts your application needs:
 
 | Use | Package | Install |
 | --- | --- | --- |
-| Host application | [`harmos-runtime`](https://crates.io/crates/harmos-runtime) | `cargo add harmos-runtime` |
-| Rust plugin or client | [`harmos`](https://crates.io/crates/harmos) | `cargo add harmos` |
+| Application | [`harmos`](https://crates.io/crates/harmos) | `cargo add harmos` |
+| Rust plugin or client | [`harmos`](https://crates.io/crates/harmos) | `cargo add harmos --no-default-features` |
 | Python plugin | [`harmos-sdk`](https://pypi.org/project/harmos-sdk/) | `uv add harmos-sdk` |
 | C# and C++ plugins | `Harmos`, `Harmos::Cpp` | Not published yet; build from a checkout |
 
+`harmos::Runtime`, `harmos::state` and the rest of the runtime sit at the top of
+the crate; `harmos::sdk` holds plugin authoring and clients. The SDK works without
+the runtime, so plugins and clients turn the default features off to leave it out.
 Runtime features such as `plugin-guest` and `simulation` are listed in the
-[product guide](docs/index.md#cargo-features).
+[product guide](docs/index.md#cargo-features). `harmos-runtime` is the same runtime
+as its own crate, and applications that already depend on it keep working.
 
 ### Command-Line Tool
 
@@ -123,7 +127,7 @@ each SDK includes an importable fixture for
 
 ### Rust
 
-Plugin carriers and generated product clients use `harmos` for shared messages,
+Plugin carriers and generated product clients use `harmos::sdk` for shared messages,
 connection plumbing and internal authoring helpers. Products generate client resources
 from their own descriptors; Harmos has no host-client resource root. See the
 [Schematic client](examples/schematic/protocol/examples/client.rs) and the
@@ -136,7 +140,7 @@ and reads its calling entry through `Context::settings`. With managed recovery s
 Put compares the observed revision and returns only after durable journal flush.
 After undoing the effect, `clear()` removes its stored intent while retaining the
 revision; entry removal retires the state. The host configures `PluginManagerSettings.state.max_bytes`.
-Host applications depend explicitly on `harmos-runtime` for state, storage,
+Host applications use the runtime at the root of `harmos` for state, storage,
 managed or remote gRPC placement and optional guest hosting.
 Assemble with `Builder::new(origin)`, register catalogs, then call `start()` and
 end with `Runtime::stop()`. `builder.run(stop_request)` starts, waits for the
@@ -207,7 +211,7 @@ reply = await ctx.operation("example.radio.set", {"radio": "wifi", "state": "off
 
 Python has one public generic operation call. Typed host resources remain available through
 `ctx.host`; `ctx.now()` and `ctx.sleep()` delegate to its generated `ctx.host.time` resource.
-Rust keeps typed request values and accepts `ctx.operation(harmos::untyped(id, payload))`
+Rust keeps typed request values and accepts `ctx.operation(harmos::sdk::untyped(id, payload))`
 for `serde_json::Value` replies. C# offers `ctx.Operation(id, payload)` returning `JsonNode`
 alongside typed declarations; the invocation's identifier is `OperationId`.
 C++ offers `ctx.operation(id, harmos::json(text))` with Protobuf `Struct` objects.
@@ -260,8 +264,8 @@ versions remain explicit.
 
 Built-in operation contracts live in `harmos-operations`. Hosts register the explicit
 `host_catalog()`, `lifecycle_catalog()`, `storage_catalog()`, `streams_catalog()` or
-`builtins_catalog()` exports under `harmos_runtime::catalog`. Native storage request
-and result types are exported under `harmos_runtime::facade::storage`.
+`builtins_catalog()` exports under `harmos::catalog`. Native storage request
+and result types are exported under `harmos::facade::storage`.
 
 ## Contributing
 

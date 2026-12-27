@@ -24,8 +24,8 @@ use std::{
 // Third Party Imports
 
 // Local Imports
-use harmos::plugin::{Context, Dependency, Operation, Registrar, Registration};
-use harmos::{Error, Visibility};
+use harmos::sdk::plugin::{Context, Dependency, Operation, Registrar, Registration};
+use harmos::sdk::{Error, Visibility};
 use schematic_protocol::{Batch, FileHash, FilesHashRequest, Hash, Put, Receipt, Record, Sample, Take};
 
 /* === Constants === */

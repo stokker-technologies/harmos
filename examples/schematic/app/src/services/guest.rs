@@ -20,10 +20,10 @@ use std::sync::Arc;
 
 // Local Imports
 use crate::app::{Runtime, SchematicEditor};
-use harmos_runtime::Identifier;
-use harmos_runtime::config::PluginSettings;
-use harmos_runtime::guest::{Host, Loaded};
-use harmos_runtime::operations::{Catalog, OperationFactory};
+use harmos::Identifier;
+use harmos::config::PluginSettings;
+use harmos::guest::{Host, Loaded};
+use harmos::operations::{Catalog, OperationFactory};
 
 /* === Constants === */
 
@@ -43,9 +43,9 @@ pub const NAME: &str = "schematic";
 
 /* === Public Functions === */
 
-pub async fn start(runtime: &Runtime, loaded: Loaded<SchematicEditor>) -> harmos_runtime::Result<()> {
+pub async fn start(runtime: &Runtime, loaded: Loaded<SchematicEditor>) -> harmos::Result<()> {
     if loaded.declaration().id != NAME {
-        return Err(harmos_runtime::Error::InvalidInput {
+        return Err(harmos::Error::InvalidInput {
             field: "schematic tools artifact",
             reason: "the inspected component has a different owner",
         });
@@ -68,7 +68,7 @@ pub async fn start(runtime: &Runtime, loaded: Loaded<SchematicEditor>) -> harmos
                 ],
                 ..Default::default()
             },
-            harmos_runtime::operations::Lane::default(),
+            harmos::operations::Lane::default(),
         )
         .await?;
 
@@ -81,13 +81,13 @@ pub async fn start(runtime: &Runtime, loaded: Loaded<SchematicEditor>) -> harmos
                 host_operations: [Identifier::new("harmos.plugin.v1.plugins.Settings/List").unwrap()].into_iter().collect(),
                 ..PluginSettings::default()
             },
-            harmos_runtime::operations::Lane::default(),
+            harmos::operations::Lane::default(),
         )
         .await?;
     runtime.plugin.initialize().await
 }
 
-pub fn load(runtime: &Runtime, component: &[u8]) -> Result<Loaded<SchematicEditor>, harmos_runtime::guest::Error> {
+pub fn load(runtime: &Runtime, component: &[u8]) -> Result<Loaded<SchematicEditor>, harmos::guest::Error> {
     let host = Host::new(runtime)?;
     host.load(component)
 }

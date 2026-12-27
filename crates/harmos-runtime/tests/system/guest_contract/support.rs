@@ -34,7 +34,7 @@ use tempfile::TempDir;
 use super::contract::{ClientEchoOperation, Echoed, ProviderEchoOperation, PublishProgress, RetryChoice, Stage};
 use crate::backend::{Backend, RecoveryBackend};
 use crate::support::Bank;
-use harmos::OperationRequest;
+use harmos::sdk::OperationRequest;
 use harmos_operations::plugin::Grant;
 use harmos_protocol::model::Callers;
 use harmos_protocol::schema::with_method_callers;
@@ -88,11 +88,11 @@ impl Drop for Cancelled {
 fn descriptors() -> &'static DescriptorPool {
     static POOL: OnceLock<DescriptorPool> = OnceLock::new();
     POOL.get_or_init(|| {
-        let mut types = <ProviderEchoOperation as harmos::Message>::types();
-        harmos::encoding::merge_descriptor_types(&mut types, <Echoed as harmos::Message>::types());
-        harmos::encoding::merge_descriptor_types(&mut types, <PublishProgress as harmos::Message>::types());
-        harmos::encoding::merge_descriptor_types(&mut types, <ClientEchoOperation as harmos::Message>::types());
-        harmos::encoding::merge_descriptor_types(&mut types, <() as harmos::Message>::types());
+        let mut types = <ProviderEchoOperation as harmos::sdk::Message>::types();
+        harmos::sdk::encoding::merge_descriptor_types(&mut types, <Echoed as harmos::sdk::Message>::types());
+        harmos::sdk::encoding::merge_descriptor_types(&mut types, <PublishProgress as harmos::sdk::Message>::types());
+        harmos::sdk::encoding::merge_descriptor_types(&mut types, <ClientEchoOperation as harmos::sdk::Message>::types());
+        harmos::sdk::encoding::merge_descriptor_types(&mut types, <() as harmos::sdk::Message>::types());
         let file = types.file.iter_mut().find(|file| file.name.as_deref() == Some("example/host/v1/progress.proto")).unwrap();
         file.dependency.push("google/protobuf/empty.proto".into());
         file.service.push(ServiceDescriptorProto {
@@ -128,7 +128,7 @@ fn descriptors() -> &'static DescriptorPool {
 }
 impl prost_reflect::ReflectMessage for ClientEchoOperation {
     fn descriptor(&self) -> MessageDescriptor {
-        descriptors().get_message_by_name(&<Self as harmos::Message>::name()).unwrap()
+        descriptors().get_message_by_name(&<Self as harmos::sdk::Message>::name()).unwrap()
     }
 }
 impl ProtobufOperation for ClientEcho {
@@ -144,12 +144,12 @@ impl ProtobufOperation for ClientEcho {
 }
 impl prost_reflect::ReflectMessage for ProviderEchoOperation {
     fn descriptor(&self) -> MessageDescriptor {
-        descriptors().get_message_by_name(&<Self as harmos::Message>::name()).unwrap()
+        descriptors().get_message_by_name(&<Self as harmos::sdk::Message>::name()).unwrap()
     }
 }
 impl prost_reflect::ReflectMessage for Echoed {
     fn descriptor(&self) -> MessageDescriptor {
-        descriptors().get_message_by_name(&<Self as harmos::Message>::name()).unwrap()
+        descriptors().get_message_by_name(&<Self as harmos::sdk::Message>::name()).unwrap()
     }
 }
 impl ProtobufOperation for Provider {
@@ -189,7 +189,7 @@ impl ProtobufOperation for Provider {
 }
 impl prost_reflect::ReflectMessage for PublishProgress {
     fn descriptor(&self) -> MessageDescriptor {
-        descriptors().get_message_by_name(&<Self as harmos::Message>::name()).unwrap()
+        descriptors().get_message_by_name(&<Self as harmos::sdk::Message>::name()).unwrap()
     }
 }
 impl ProtobufOperation for Publisher {

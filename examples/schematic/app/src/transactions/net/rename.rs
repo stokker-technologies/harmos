@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 // Local Imports
 use crate::error::SchematicError;
 use crate::state::{NetId, NetName, Schematic};
-use harmos_runtime::{state::Invertible, state::Transaction};
+use harmos::{state::Invertible, state::Transaction};
 
 /* === Constants === */
 
@@ -31,15 +31,15 @@ use harmos_runtime::{state::Invertible, state::Transaction};
 
 /* === Structs === */
 
-#[derive(harmos_runtime::Described, Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(harmos::Described, Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct RenameNet {
     pub net: NetId,
     pub to: NetName,
 }
 impl RenameNet {
-    pub const ENTRY: harmos_runtime::state::TransactionEntry<Schematic, Self> = harmos_runtime::state::TransactionEntry {
-        undo: harmos_runtime::state::Undo::inverse::<Self>(),
-        ..harmos_runtime::state::TransactionEntry::new("net.rename")
+    pub const ENTRY: harmos::state::TransactionEntry<Schematic, Self> = harmos::state::TransactionEntry {
+        undo: harmos::state::Undo::inverse::<Self>(),
+        ..harmos::state::TransactionEntry::new("net.rename")
     };
 }
 

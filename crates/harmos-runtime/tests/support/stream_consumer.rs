@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 // Third Party Imports
-use harmos::plugin::{Context, HostOperation, Operation, Plugin, SubscriptionItem};
-use harmos::{Message, Visibility};
+use harmos::sdk::plugin::{Context, HostOperation, Operation, Plugin, SubscriptionItem};
+use harmos::sdk::{Message, Visibility};
 use tokio::sync::Notify;
 
 // Local Imports

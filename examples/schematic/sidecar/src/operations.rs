@@ -15,9 +15,9 @@
 
 /* === Imports === */
 
-use harmos::plugin::{Registrar, Registration};
+use harmos::sdk::plugin::{Registrar, Registration};
 
-use harmos::plugin::HostOperation;
+use harmos::sdk::plugin::HostOperation;
 
 // Standard Library Imports
 use std::path::PathBuf;
@@ -25,11 +25,11 @@ use std::path::PathBuf;
 // Third Party Imports
 
 // Local Imports
-use harmos::plugin::{Context, Operation, Plugin};
-use harmos::{Error, OperationRequest, Result, Visibility};
+use harmos::sdk::plugin::{Context, Operation, Plugin};
+use harmos::sdk::{Error, OperationRequest, Result, Visibility};
 use schematic_protocol::Point;
 
-use harmos::setting_value::Value;
+use harmos::sdk::setting_value::Value;
 
 /* === Constants === */
 

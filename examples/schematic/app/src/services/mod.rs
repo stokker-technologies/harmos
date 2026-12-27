@@ -25,10 +25,10 @@ use std::path::Path;
 // Local Imports
 use self::sidecar::Running;
 use crate::app::{Runtime, SchematicEditor};
-use harmos::OperationRequest;
-use harmos::encoding::Message;
-use harmos_runtime::guest::{Loaded, PluginHost};
-use harmos_runtime::{Error, MessageError, Result};
+use harmos::guest::{Loaded, PluginHost};
+use harmos::sdk::OperationRequest;
+use harmos::sdk::encoding::Message;
+use harmos::{Error, MessageError, Result};
 
 /* === Constants === */
 
