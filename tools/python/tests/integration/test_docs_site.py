@@ -12,6 +12,7 @@
 # === Imports === #
 
 # Standard Library Imports
+import contextlib
 import json
 import tempfile
 import unittest
@@ -96,41 +97,73 @@ class DocumentationSiteTests(unittest.TestCase):
                 archive.writestr("../escape.html", "<!doctype html>")
             finally:
                 archive.close()
-            with self.assertRaises(policy.ToolError):
-                image.assemble([path], root / "image")
-            self.assertFalse((root / "image/escape.html").exists())
+            with self.checkout(), self.assertRaisesRegex(policy.ToolError, "Unsafe Archive Member"):
+                image.assemble(root, path, root / "image")
+            self.assertFalse((root / "escape.html").exists())
         finally:
             scratch.cleanup()
 
-    def test_each_entry_gets_the_benchmarks_of_the_build_it_ships(self) -> None:
+    def test_assembly_accepts_only_the_version_of_this_checkout(self) -> None:
         scratch = tempfile.TemporaryDirectory()
         try:
             root = Path(scratch.name)
             output = root / "image"
-            image.assemble([self.archive(root, "dev", "1.2.0-dev"), self.archive(root, "1.1", "1.1.0")], output)
-            releases = [
-                {"tag_name": "nightly", "assets": [{"name": "benchmarks.json"}]},
-                {"tag_name": "v1.1.0", "assets": [{"name": "harmos-docs-1.1.0.zip"}]},
-            ]
-            settings = {"provider": "github", "repository": "example/harmos"}
-            with (
-                mock.patch.object(image.policy, "policy", return_value=settings),
-                mock.patch.object(image.registry, "pages", return_value=releases),
-                mock.patch.object(image.notices, "download", return_value=b"{}") as download,
-            ):
-                image.benchmarks(root, output)
-            download.assert_called_once()
-            self.assertIn("/releases/download/nightly/benchmarks.json", download.call_args.args[0])
-            self.assertEqual((output / "dev/benchmarks.json").read_bytes(), b"{}")
-            self.assertFalse((output / "1.1/benchmarks.json").exists())
+            with self.checkout():
+                stamp = image.assemble(root, self.archive(root, "dev", "1.2.3"), output)
+                self.assertEqual(stamp["entry"], "dev")
+                self.assertTrue((output / "guide/index.html").is_file())
+                image.assemble(root, self.archive(root, "1.2", "1.2.3"), output, release=True)
+                cases = (
+                    (self.archive(root, "1.2", "1.2.2"), True),
+                    (self.archive(root, "dev", "1.2.3"), True),
+                    (self.archive(root, "1.2", "1.2.3"), False),
+                    (self.archive(root, "dev", "1.2.3", base="/dev/"), False),
+                )
+                for path, release in cases:
+                    with self.subTest(archive=path.name, release=release), self.assertRaises(policy.ToolError):
+                        image.assemble(root, path, output, release=release)
+            with self.checkout(revision="b" * 40), self.assertRaises(policy.ToolError):
+                image.assemble(root, self.archive(root, "dev", "1.2.3"), output)
         finally:
             scratch.cleanup()
 
-    def archive(self, root: Path, entry: str, version: str) -> Path:
+    def test_the_site_gets_the_benchmarks_of_the_build_it_ships(self) -> None:
+        releases = [
+            {"tag_name": "nightly", "assets": [{"name": "benchmarks.json"}]},
+            {"tag_name": "v1.1.0", "assets": [{"name": "harmos-docs-1.1.0.zip"}]},
+        ]
+        scratch = tempfile.TemporaryDirectory()
+        try:
+            output = Path(scratch.name)
+            with (
+                mock.patch.object(image.policy, "policy", return_value=SETTINGS),
+                mock.patch.object(image.registry, "pages", return_value=releases),
+                mock.patch.object(image.notices, "download", return_value=b"{}") as download,
+            ):
+                image.benchmarks(output, output, {"entry": "1.1", "version": "1.1.0"})
+                self.assertFalse((output / "benchmarks.json").exists())
+                image.benchmarks(output, output, {"entry": "dev", "version": "1.2.0"})
+            download.assert_called_once()
+            self.assertIn("/releases/download/nightly/benchmarks.json", download.call_args.args[0])
+            self.assertEqual((output / "benchmarks.json").read_bytes(), b"{}")
+        finally:
+            scratch.cleanup()
+
+    def test_the_image_serves_the_path_the_site_is_built_for(self) -> None:
+        root = Path(__file__).resolve().parents[4]
+        self.assertIn(f"handle_path {site.BASE}*", (root / "sites/docs/Caddyfile").read_text(encoding="utf-8"))
+
+    def checkout(self, *, revision: str = "a" * 40) -> contextlib.AbstractContextManager:
+        """A Checkout of Version 1.2.3 at One Revision."""
+        return mock.patch.multiple(
+            policy, policy=mock.Mock(return_value={"value": "1.2.3"}), execute=mock.Mock(return_value=f"{revision}\n")
+        )
+
+    def archive(self, root: Path, entry: str, version: str, *, base: str = site.BASE) -> Path:
         path = root / f"{entry}-{version}.zip"
         source = zipfile.ZipFile(path, "w")
         try:
-            source.writestr(site.STAMP, json.dumps({"entry": entry, "version": version, "revision": "a" * 40}))
+            source.writestr(site.STAMP, json.dumps({"entry": entry, "base": base, "version": version, "revision": "a" * 40}))
             source.writestr("index.html", "<!doctype html>")
             source.writestr("guide/index.html", "<!doctype html>")
         finally:
@@ -173,79 +206,6 @@ class DocumentationSiteTests(unittest.TestCase):
             broken = site.links(output, "/dev/")
             self.assertEqual(len(broken), 3)
             self.assertTrue(all(item.startswith("index.html: ") for item in broken))
-        finally:
-            directory_directory.cleanup()
-
-    def test_assembly_orders_entries_and_redirects_latest_to_the_newest_line(self) -> None:
-        directory_directory = tempfile.TemporaryDirectory()
-        directory = directory_directory.name
-        try:
-            root = Path(directory)
-            archives = [self.archive(root, "0.1", "0.1.4"), self.archive(root, "dev", "0.2.4"), self.archive(root, "0.2", "0.2.3")]
-            output = root / "image"
-            entries = image.assemble(archives, output)
-            self.assertEqual([item["entry"] for item in entries], ["latest", "0.2", "0.1", "dev"])
-            self.assertEqual(json.loads((output / "versions.json").read_text(encoding="utf-8")), entries)
-            for entry in ("0.1", "0.2", "dev"):
-                self.assertTrue((output / entry / "guide/index.html").is_file())
-            self.assertIn('url=/0.2/guide/"', (output / "latest/guide/index.html").read_text(encoding="utf-8"))
-            self.assertIn('url=/latest/"', (output / "index.html").read_text(encoding="utf-8"))
-        finally:
-            directory_directory.cleanup()
-
-    def test_assembly_without_releases_lands_on_development(self) -> None:
-        directory_directory = tempfile.TemporaryDirectory()
-        directory = directory_directory.name
-        try:
-            root = Path(directory)
-            entries = image.assemble([self.archive(root, "dev", "0.2.4")], root / "image")
-            self.assertEqual([item["entry"] for item in entries], ["dev"])
-            self.assertFalse((root / "image/latest").exists())
-            self.assertIn('url=/dev/"', (root / "image/index.html").read_text(encoding="utf-8"))
-        finally:
-            directory_directory.cleanup()
-
-    def test_assembly_refuses_duplicate_lines_and_foreign_entries(self) -> None:
-        directory_directory = tempfile.TemporaryDirectory()
-        directory = directory_directory.name
-        try:
-            root = Path(directory)
-            cases = (
-                [self.archive(root, "0.2", "0.2.3"), self.archive(root, "0.2", "0.2.2")],
-                [self.archive(root, "0.3", "0.2.3")],
-                [self.archive(root, "dev", "0.2.3"), self.archive(root, "dev", "0.2.4")],
-            )
-            for archives in cases:
-                with self.subTest(archives=[path.name for path in archives]), self.assertRaises(policy.ToolError):
-                    image.assemble(archives, root / "image")
-        finally:
-            directory_directory.cleanup()
-
-    def test_download_selects_the_newest_stable_patch_per_line(self) -> None:
-        def release(tag: str, *, prerelease: bool = False, draft: bool = False, name: str | None = None) -> dict:
-            asset = name or f"harmos-docs-{tag.removeprefix('v')}.zip"
-            return {"tag_name": tag, "prerelease": prerelease, "draft": draft, "assets": [{"name": asset}]}
-
-        releases = [
-            release("v0.2.3"),
-            release("v0.2.10"),
-            release("v0.3.0", prerelease=True),
-            release("v0.4.0", draft=True),
-            release("v0.1.7", name="harmos-0.1.7.zip"),
-            release("v0.1.6"),
-            release("nightly", prerelease=True, name="harmos-docs-nightly.zip"),
-        ]
-        directory_directory = tempfile.TemporaryDirectory()
-        directory = directory_directory.name
-        try:
-            with (
-                mock.patch.object(image.policy, "policy", return_value=SETTINGS),
-                mock.patch.object(image.registry, "pages", return_value=releases),
-                mock.patch.object(image.notices, "download", return_value=b"archive") as download,
-            ):
-                archives = image.download(Path(directory))
-                self.assertEqual(sorted(path.name for path in archives), ["harmos-docs-0.1.6.zip", "harmos-docs-0.2.10.zip"])
-                self.assertEqual(download.call_count, 2)
         finally:
             directory_directory.cleanup()
 

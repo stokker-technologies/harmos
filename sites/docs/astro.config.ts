@@ -1,5 +1,5 @@
 // Harmos — SPDX-License-Identifier: Apache-2.0
-// One Documentation Entry: the Guides and References of One Source, Served Under /<entry>/.
+// The Guides and References of One Version, Served Under the Product's Public Path.
 
 import { fileURLToPath } from "node:url";
 import { unified } from "@astrojs/markdown-remark";
@@ -8,15 +8,17 @@ import { defineConfig } from "astro/config";
 import { remarkDiagrams } from "./src/diagrams";
 import { remarkGuides } from "./src/guides";
 
-// The Docs Task Selects the Entry and Source Revision; Direct Runs Preview the Development Entry.
+// The Docs Task Selects the Path, Entry and Source Revision; Direct Runs Preview the Development Entry.
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const entry = process.env.DOCS_ENTRY ?? "dev";
-const base = `/${entry}/`;
+const base = process.env.DOCS_BASE ?? "/products/harmos/docs/";
 const source = process.env.DOCS_SOURCE ?? "https://github.com/stokker-technologies/harmos/blob/dev/";
 
 export default defineConfig({
   base,
   outDir: `../../target/docs/${entry}`,
+  // Product Pages Link Here; Remove This Once docs/getting-started.md Exists.
+  redirects: { "/getting-started": `${base}examples/` },
   markdown: {
     processor: unified({ remarkPlugins: [remarkGuides({ root, base, source }), remarkDiagrams()] }),
   },
@@ -31,7 +33,6 @@ export default defineConfig({
       customCss: ["./src/theme.css"],
       components: {
         ThemeProvider: "./src/components/ThemeProvider.astro",
-        ThemeSelect: "./src/components/ReleaseSelect.astro",
       },
       expressiveCode: {
         customizeTheme(theme) {
@@ -65,18 +66,27 @@ export default defineConfig({
         },
       },
       social: [{ icon: "github", label: "Source", href: "https://github.com/stokker-technologies/harmos" }],
+      // Every Product Site Uses These Top Groups in This Order: Overview, Getting Started, Tutorials, Guides, Reference, Roadmap, Changelog.
+      // A Group Without Content Is Left Out.
       sidebar: [
-        { label: "Start", items: ["index", "schematic", "examples"] },
+        { label: "Overview", items: ["index"] },
+        { label: "Getting Started", items: ["examples", "schematic"] },
         {
           label: "Guides",
-          items: [{ autogenerate: { directory: "../../docs/guides" } }],
+          items: [
+            { autogenerate: { directory: "../../docs/guides" } },
+            { label: "SDKs", items: [{ autogenerate: { directory: "../../docs/sdks" } }] },
+          ],
         },
-        { label: "SDKs", items: [{ autogenerate: { directory: "../../docs/sdks" } }] },
-        { label: "Operations Reference", items: [{ autogenerate: { directory: "../../target/docs/generated/reference/operations" } }] },
         {
-          label: "Project",
-          items: [{ autogenerate: { directory: "../../docs/project" } }, "contributing", { label: "Benchmarks", link: "/benchmarks/" }],
+          label: "Reference",
+          items: [
+            { label: "Operations", items: [{ autogenerate: { directory: "../../target/docs/generated/reference/operations" } }] },
+            { label: "Benchmarks", link: "/benchmarks/" },
+            { label: "Project", items: [{ autogenerate: { directory: "../../docs/project" } }, "contributing"] },
+          ],
         },
+        { label: "Changelog", items: [{ label: "Releases", link: "https://github.com/stokker-technologies/harmos/releases" }] },
       ],
     }),
   ],

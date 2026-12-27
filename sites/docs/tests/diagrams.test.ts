@@ -271,7 +271,7 @@ test("dev server reloads a referenced D2 edit without changing Markdown", async 
   });
   let socket: WebSocket | undefined;
   try {
-    const address = `http://127.0.0.1:${server.address.port}/dev/`;
+    const address = `http://127.0.0.1:${server.address.port}/products/harmos/docs/`;
     const first = await fetch(address);
     assert.equal(first.status, 200);
     const before = await first.text();

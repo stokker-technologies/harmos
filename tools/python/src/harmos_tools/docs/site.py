@@ -45,6 +45,8 @@ ARCHIVE = "harmos-docs.zip"
 STAMP = "docs.json"
 FAVICON = "sites/docs/assets/logos/mark.svg"
 DEVELOPMENT = "dev"
+# The Public Path of the Site; sites/docs/Caddyfile Serves the Image Under the Same Path.
+BASE = "/products/harmos/docs/"
 # Fixed Member Time Keeps Archives Of The Same Pages Byte-Identical.
 EPOCH = (1980, 1, 1, 0, 0, 0)
 
@@ -92,11 +94,12 @@ def build(directory: Path, *, release: bool = False, archive: bool = False) -> P
         shutil.rmtree(output)
     _astro(directory, selected, "build")
     shutil.copyfile(directory / FAVICON, output / "favicon.svg")
-    broken = links(output, f"/{selected}/")
+    broken = links(output, BASE)
     if broken:
         raise policy.ToolError("Build Documentation: Broken Links:\n" + "\n".join(broken))
     version = policy.policy(directory, "version")["value"]
-    policy.write_json(output / STAMP, {"entry": selected, "version": version, "revision": _revision(directory)})
+    stamp = {"entry": selected, "base": BASE, "version": version, "revision": _revision(directory)}
+    policy.write_json(output / STAMP, stamp)
     if archive:
         pack(output, policy.inside(directory, f"{OUTPUT}/{ARCHIVE}"))
     return output
@@ -200,6 +203,7 @@ def _astro(directory: Path, selected: str, *arguments: str) -> None:
     environment = {
         **os.environ,
         "ASTRO_TELEMETRY_DISABLED": "1",
+        "DOCS_BASE": BASE,
         "DOCS_ENTRY": selected,
         # A Release Line Links To Its Tag; Review Checkouts Are Merge Commits That Do Not Outlive The Review.
         "DOCS_SOURCE": f"https://github.com/{settings['repository']}/blob/{reference}/",

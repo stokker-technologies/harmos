@@ -94,39 +94,20 @@ jobs:
       channel: nightly
       profile: release
   docs_image:
-    name: Publish / Docs Image
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    # The Report Publishes This Run's benchmarks.json, Which The Image Places Beside The Development Entry.
+    name: Publish
+    # The Report Publishes This Run's benchmarks.json, Which The Image Places Beside The Pages.
     needs:
     - freshness
     - docs
     - report
     if: needs.freshness.outputs.build == 'true' && !cancelled() && needs.docs.result == 'success'
+    uses: ./.github/workflows/publish-docs.yml
+    with:
+      channel: nightly
     permissions:
+      actions: read
       contents: read
       packages: write
-    env:
-      MISE_ENABLE_TOOLS: python,uv
-      GH_TOKEN: ${{ github.token }}
-      IMAGE: ghcr.io/stokker-technologies/harmos-docs:nightly
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - uses: ./.github/actions/setup
-      with:
-        platform: unix
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      with:
-        name: build-docs-release-any
-        path: target/docs
-    - name: Assemble Current Entry and Published Release Lines
-      run: mise run docs:image
-    - name: Authenticate to the Registry
-      run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-    - name: Build and Publish the Documentation Image
-      run: |
-        docker build --file sites/docs/Dockerfile --build-arg "REVISION=$GITHUB_SHA" --tag "$IMAGE" target/docs/image
-        docker push "$IMAGE"
   check:
     name: Check
     needs:
