@@ -92,7 +92,8 @@ def build(directory: Path, *, release: bool = False, archive: bool = False) -> P
     output = policy.inside(directory, f"{OUTPUT}/{selected}")
     if output.exists():
         shutil.rmtree(output)
-    _astro(directory, selected, "build")
+    # The Content Cache Keeps Rendered Pages That Name Style Sheets of an Earlier Build.
+    _astro(directory, selected, "build", "--force")
     shutil.copyfile(directory / FAVICON, output / "favicon.svg")
     broken = links(output, BASE)
     if broken:

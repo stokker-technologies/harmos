@@ -46,7 +46,6 @@ export default defineConfig({
     starlight({
       title: "Diagram Fixtures",
       customCss: [fileURLToPath(new URL("../src/theme.css", import.meta.url))],
-      components: { ThemeProvider: fileURLToPath(new URL("../src/components/ThemeProvider.astro", import.meta.url)) },
     }),
   ],
 });
