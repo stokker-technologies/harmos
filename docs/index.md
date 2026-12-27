@@ -353,6 +353,25 @@ roots. Without a preparation failure, missing resources are roots themselves.
 This rule describes a failed pass, not a resource dependency graph; Display
 summarizes consequences as operations unavailable because startup failed.
 
+## Features
+
+- **Managed State**: Apply typed transactions, inspect history and scope undo or redo to selected changes.
+- **Operations and Services**: Define requests and streams with explicit timeout, retry and cancellation policies, including typed final responses from cooperative cancellation; keep resources with the work that owns them.
+- **Streams and Storage**: Capture bounded live measurements and supply adapters for history, snapshots and streams.
+  Query rows with [scale, offset and containment transforms](guides/storage.md#expression-transforms),
+  [shared percentiles, box summaries and bounded preview envelopes](guides/storage.md#statistics-transforms).
+  Retain [scope-qualified evidence cuts across restarts](guides/storage.md#object-and-scoped-deletion)
+  and observe compound writes and columnar sample appends at complete watch frontiers.
+  Run [storage operations during preparation](guides/storage.md#storage-before-full-startup) or offline maintenance before full startup.
+- **Crash Recovery**: Reconstruct host state and undo history from bounded snapshot segments and journal replay; retain plugin history with its written definitions.
+- **WebAssembly Guests** [`plugin-guest`]: Extend an application with grants, fuel and memory limits enforced by the Wasmtime boundary.
+- **gRPC Plugin Placement**: Invoke managed or remote gRPC plugins, capture their streams and drive plugin waits and observers from the host clock or [a scoped unit's clock](project/architecture.md#scoped-plugin-bindings).
+- **Explicit Visibility**: Every operation call is scheduled by the host. Private operations admit their owning plugin, Protected operations remain host/owner callable, and Public operations admit declared peers and clients.
+- **[Plugin Management](guides/plugin-manager.md)**: Persist settings and revisioned plugin recovery state, and manage native or WebAssembly plugin entries.
+- **Access and Host Status**: Compose library-owned TLS listeners, durable pairings, live trust rotation, contributed health and redacted diagnostics; see [Access and Host Status](guides/access-status.md).
+- **gRPC Interfaces** [`grpc`]: Declare product wrappers over native operations and generate product client contracts.
+- **Simulation** [`simulation`]: Exercise supported workflows with repeatable seeds.
+
 ## Carrier Registration
 
 Registration accumulates declaration values before serving. Its context has no
@@ -1509,6 +1528,7 @@ status payloads use `Harmos.V1.StatusResources` while `client.Status` retains it
 ## Documentation
 
 - [Plugin Management](guides/plugin-manager.md) — persistent managed and remote entries, verified bundles, client operations and host adoption.
+- [Plugin Contracts](guides/plugin-contracts.md) — identifier-based calls, failures, settings, sampling demand and capture identities.
 - [Architecture](project/architecture.md) — invariants, their purposes, current implementation and guarding proofs.
 - [Repository Tooling](project/tooling.md) — workstation builds, shared compiler cache and `tools/config/` configuration.
 - [Contributing](CONTRIBUTING.md) — development setup and validation.
@@ -1520,6 +1540,31 @@ status payloads use `Harmos.V1.StatusResources` while `client.Status` retains it
 - [Storage Interfaces](guides/storage.md) — saved Arrow reads, indexes, projections, conditional objects and backend registration.
 - [Document Serialization](../examples/schematic/app/src/document.rs) — explicit Save/Open.
 
+
+## Releases and Compatibility
+
+[Releases](https://github.com/stokker-technologies/harmos/releases) attach
+`harmos-proto-<version>.zip`, one `harmos-conformance-<version>-<platform>.zip|tar.gz`
+per platform, `harmos-compliance-<version>.zip`, `harmos-docs-<version>.zip`,
+`release.json` and `SHA256SUMS`.
+The changelog is the release body; crates and language SDKs use their registries.
+The mutable [Nightly](https://github.com/stokker-technologies/harmos/releases/tag/nightly)
+adds `harmos-reports-<version>.zip`, fixed-name `benchmarks.json` and the
+documentation archive when its independent build succeeds. Its notes record
+coverage, benchmark regressions, suite results and the workflow link; failed suites
+can accompany a published build.
+
+Harmos is pre-1.0; public APIs and plugin contracts can change. Keep application
+and plugin revisions aligned and review release notes before updating. Stored data
+formats have no migrations. Managed recovery refuses changed host state types;
+choose a fresh storage root for those product changes. Plugin history retains its
+written definitions across shape changes and plugin removal. Wire compatibility
+versions remain explicit.
+
+Built-in operation contracts live in `harmos-operations`. Hosts register the explicit
+`host_catalog()`, `lifecycle_catalog()`, `storage_catalog()`, `streams_catalog()` or
+`builtins_catalog()` exports under `harmos::catalog`. Native storage request
+and result types are exported under `harmos::facade::storage`.
 
 ## Built-In Operation Ownership
 

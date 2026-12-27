@@ -205,6 +205,13 @@ The reported message is `Declarations`; the SDK builder is
 Guest settings use the same library entry and settings services as other placements;
 see [WebAssembly Guests](../guides/plugin-manager.md#webassembly-guests).
 
+## Clients
+
+Clients take request content directly, own their transport context and project single-field
+responses. Products generate their own client roots and keep wire packages internal;
+Harmos retains the carrier and connection helpers used by those SDKs.
+See [SDK Call Contracts](../project/architecture.md#sdk-call-contracts).
+
 ## Formatting and Composition
 
 The format task runs the pinned clang-format. LLVM defaults disallow short guards,
