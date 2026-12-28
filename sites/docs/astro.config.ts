@@ -15,6 +15,8 @@ const base = process.env.DOCS_BASE ?? "/products/harmos/docs/";
 const source = process.env.DOCS_SOURCE ?? "https://github.com/stokker-technologies/harmos/blob/dev/";
 
 export default defineConfig({
+  // The Sitemap and Canonical Links Need the Full Public Address.
+  site: "https://stokkertechnologies.ch",
   base,
   outDir: `../../target/docs/${entry}`,
   // Product Pages Link Here; Remove This Once docs/getting-started.md Exists.
