@@ -54,7 +54,7 @@ See the [plugin](https://github.com/stokker-technologies/harmos/blob/dev/sdk/pyt
 
 ## Documentation
 
-- [Python SDK guide](https://github.com/stokker-technologies/harmos/blob/dev/docs/sdks/python.md)
+- [Python SDK guide](https://github.com/stokker-technologies/harmos/blob/dev/docs/guides/sdks/python.md)
 - [Product guide](https://github.com/stokker-technologies/harmos/blob/dev/docs/index.md)
 - [Releases](https://github.com/stokker-technologies/harmos/releases)
 

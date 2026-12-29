@@ -77,7 +77,7 @@ dependency to `harmos` and `harmos_runtime::` to `harmos::`.
 
 ## Documentation
 
-- [Rust SDK guide](https://github.com/stokker-technologies/harmos/blob/dev/docs/sdks/rust.md)
+- [Rust SDK guide](https://github.com/stokker-technologies/harmos/blob/dev/docs/guides/sdks/rust.md)
 - [Product guide](https://github.com/stokker-technologies/harmos/blob/dev/docs/index.md)
 - [Releases](https://github.com/stokker-technologies/harmos/releases)
 
