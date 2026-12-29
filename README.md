@@ -1,8 +1,5 @@
 <h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/stokker-technologies/harmos/dev/assets/organization/logos/transparent-on-dark.svg">
-    <img src="https://raw.githubusercontent.com/stokker-technologies/harmos/dev/assets/organization/logos/transparent-on-light.svg" width="140" alt="">
-  </picture>
+  <img src="https://raw.githubusercontent.com/stokker-technologies/harmos/dev/branding/detailed-tile-dark-edge.svg" width="140" alt="">
   <br>
   Harmos
 </h1>
