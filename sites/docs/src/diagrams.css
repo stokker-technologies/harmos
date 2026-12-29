@@ -1,5 +1,5 @@
 /* Harmos — SPDX-License-Identifier: Apache-2.0 */
-/* D2 Diagrams, Which Only This Site Has; theme.css Stays Identical Across the Product Sites. */
+/* D2 Diagrams; theme.css Stays Identical Across the Product Sites. */
 
 .d2-diagram {
   overflow-x: auto;
@@ -12,6 +12,31 @@
 
 .d2-diagram text {
   user-select: text;
+}
+
+/* Diagrams Take the Site's Colours Instead of D2's. */
+.d2-diagram svg .fill-N7 {
+  fill: transparent;
+}
+
+.d2-diagram svg :is(.fill-B4, .fill-AA5) {
+  fill: var(--muted);
+}
+
+.d2-diagram svg :is(.fill-B5, .fill-B6) {
+  fill: var(--background);
+}
+
+.d2-diagram svg .fill-B1 {
+  fill: var(--muted-foreground);
+}
+
+.d2-diagram svg :is(.fill-N1, .fill-N2) {
+  fill: var(--foreground);
+}
+
+.d2-diagram svg .stroke-B1 {
+  stroke: var(--muted-foreground);
 }
 
 [data-theme="light"] .d2-diagram > [data-d2-theme="dark"],
