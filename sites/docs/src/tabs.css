@@ -1,0 +1,49 @@
+/* Harmos — SPDX-License-Identifier: Apache-2.0 */
+/* The Language Tabs Around Code Blocks; Without JavaScript Every Language Shows. */
+
+.sdk-tabs > [role="tablist"] {
+  display: flex;
+  gap: 1.25rem;
+  margin: 0 0 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.sdk-tabs [role="tab"] {
+  margin: 0 0 -1px;
+  padding: 0.375rem 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: var(--sl-text-sm);
+  cursor: pointer;
+}
+
+.sdk-tabs [role="tab"]:hover {
+  color: var(--foreground);
+}
+
+.sdk-tabs [role="tab"][aria-selected="true"] {
+  border-bottom-color: var(--link);
+  color: var(--foreground);
+}
+
+.sdk-tabs > [role="tabpanel"] {
+  margin: 0;
+}
+
+.sdk-tabs .expressive-code {
+  margin: 0;
+}
+
+html:not([data-sdk]) .sdk-tabs > [role="tablist"] {
+  display: none;
+}
+
+html[data-sdk="rust"] .sdk-tabs > [role="tabpanel"]:not([data-for~="rust"]),
+html[data-sdk="python"] .sdk-tabs > [role="tabpanel"]:not([data-for~="python"]),
+html[data-sdk="csharp"] .sdk-tabs > [role="tabpanel"]:not([data-for~="csharp"]),
+html[data-sdk="cpp"] .sdk-tabs > [role="tabpanel"]:not([data-for~="cpp"]) {
+  display: none;
+}

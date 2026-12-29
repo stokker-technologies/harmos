@@ -21,7 +21,7 @@
   <a href="#install"><b>Install</b></a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#plugins">Plugins</a> ·
-  <a href="docs/examples.md">Examples</a> ·
+  <a href="docs/tutorials/first-application.md">Tutorial</a> ·
   <a href="docs/index.md">Documentation</a>
 </p>
 
@@ -134,18 +134,18 @@ asyncio.run(plugin.run("127.0.0.1:50051"))
 
 | Language | Guide | Example |
 | --- | --- | --- |
-| Rust | [Rust SDK](docs/sdks/rust.md) | [plugin.rs](sdk/rust/examples/plugin.rs) |
-| Python | [Python SDK](docs/sdks/python.md) | [plugin.py](sdk/python/examples/plugin.py) |
-| C# | [C# SDK](docs/sdks/csharp.md) | [Program.cs](sdk/csharp/examples/Plugin/Program.cs) |
-| C++ | [C++ SDK](docs/sdks/cpp.md) | [main.cpp](sdk/cpp/examples/plugin/main.cpp) |
+| Rust | [Rust SDK](docs/guides/sdks/rust.md) | [plugin.rs](sdk/rust/examples/plugin.rs) |
+| Python | [Python SDK](docs/guides/sdks/python.md) | [plugin.py](sdk/python/examples/plugin.py) |
+| C# | [C# SDK](docs/guides/sdks/csharp.md) | [Program.cs](sdk/csharp/examples/Plugin/Program.cs) |
+| C++ | [C++ SDK](docs/guides/sdks/cpp.md) | [main.cpp](sdk/cpp/examples/plugin/main.cpp) |
 
 ## And
 
-- **Recovery**: with durable storage, state and undo history come back after a crash. [→](docs/project/architecture.md)
-- **Storage**: save and query rows, objects and files. An in-memory backend is included; you bring the durable one. [→](docs/guides/storage.md)
-- **Plugin management**: install, configure, restart and remove plugins while the application runs. [→](docs/guides/plugin-manager.md)
-- **Remote access**: TLS, device pairing, health and diagnostics. [→](docs/guides/access-status.md)
-- **Simulation**: replay a workflow with the same seed and get the same run. [→](docs/index.md#cargo-features)
+- **Recovery**: with durable storage, state and undo history come back after a crash. [→](docs/guides/state/recover-after-a-crash.md)
+- **Storage**: save and query rows, objects and files. An in-memory backend is included; you bring the durable one. [→](docs/guides/storage/save-and-query.md)
+- **Plugin management**: install, configure, restart and remove plugins while the application runs. [→](docs/guides/host/manage-plugins.md)
+- **Remote access**: TLS, device pairing, health and diagnostics. [→](docs/guides/host/remote-access.md)
+- **Simulation**: replay a workflow with the same seed and get the same run. [→](docs/guides/host/simulate.md)
 
 ## Install
 
@@ -157,9 +157,9 @@ asyncio.run(plugin.run("127.0.0.1:50051"))
 | **C# or C++ plugin** | Not published yet; build from a checkout |
 
 The runtime sits at the root of the crate (`harmos::Runtime`), the plugin SDK in `harmos::sdk`.
-[Cargo features →](docs/index.md#cargo-features)
+[Cargo features →](docs/reference/cargo-features.md)
 
-Harmos is pre-1.0, so APIs, plugin contracts and stored data can change between releases. [Compatibility →](docs/index.md#releases-and-compatibility)
+Harmos is pre-1.0, so APIs, plugin contracts and stored data can change between releases. [Compatibility →](docs/reference/compatibility.md)
 
 ### Command-Line Tool
 
@@ -191,7 +191,7 @@ Undid and redid the route
 Reopened: 2 symbols, 1 net, 3 route points
 ```
 
-Read the [walkthrough](examples/schematic/cli/src/walkthrough.rs) next to the output. [About the example →](docs/schematic.md)
+Read the [walkthrough](examples/schematic/cli/src/walkthrough.rs) next to the output. [About the example →](docs/getting-started/quickstart.md)
 
 ## Build
 
@@ -204,6 +204,6 @@ mise run prepare
 mise run build
 ```
 
-[Contributing](docs/CONTRIBUTING.md) · [Architecture](docs/project/architecture.md) · [Releases](https://github.com/stokker-technologies/harmos/releases)
+[Contributing](docs/guides/contributing.md) · [Architecture](docs/explanation/architecture.md) · [Releases](https://github.com/stokker-technologies/harmos/releases)
 
 <sub>Built by [Stokker Technologies](https://stokkertechnologies.ch), [Apache-2.0](LICENSE).</sub>
