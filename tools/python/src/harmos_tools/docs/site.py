@@ -43,7 +43,7 @@ SITE = "sites/docs"
 OUTPUT = "target/docs"
 ARCHIVE = "harmos-docs.zip"
 STAMP = "docs.json"
-FAVICON = "sites/docs/assets/logos/mark.svg"
+FAVICON = "branding/favicon.svg"
 DEVELOPMENT = "dev"
 # The Public Path of the Site; sites/docs/Caddyfile Serves the Image Under the Same Path.
 BASE = "/products/harmos/docs/"

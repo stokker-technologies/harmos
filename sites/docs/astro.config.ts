@@ -28,8 +28,8 @@ export default defineConfig({
     starlight({
       title: "Harmos",
       logo: {
-        light: "./assets/logos/transparent-on-light.svg",
-        dark: "./assets/logos/transparent-on-dark.svg",
+        light: "../../branding/simplified-free-light-plain.svg",
+        dark: "../../branding/simplified-free-dark-plain.svg",
         replacesTitle: false,
       },
       customCss: ["./src/theme.css", "./src/diagrams.css"],

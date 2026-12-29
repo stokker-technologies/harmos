@@ -97,6 +97,10 @@ run = "{{vars.tools}} harmos_tools.ci.tasks bench"
 description = "Package Selected Languages"
 run = "{{vars.tools}} harmos_tools.ci.tasks package"
 
+[tasks."logo"]
+description = "Generate the Logo Files"
+run = "uv run --script tools/logo.py"
+
 [tasks."docs:build"]
 description = "Build the Documentation Site Entry"
 run = "{{vars.tools}} harmos_tools.docs.site build"
