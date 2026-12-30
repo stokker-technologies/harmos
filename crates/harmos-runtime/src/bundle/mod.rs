@@ -118,18 +118,24 @@ impl Bundle {
 
     pub fn extract(&self, parent: &Path) -> Result<tempfile::TempDir, Error> {
         let directory = archive::staging(parent)?;
+        self.write(directory.path())?;
+        Ok(directory)
+    }
+
+    /// Write Every File Into an Empty Directory, the Manifest Last.
+    pub(crate) fn write(&self, directory: &Path) -> Result<(), Error> {
         for file in &self.manifest.files {
-            let path = directory.path().join(&file.path);
+            let path = directory.join(&file.path);
             std::fs::create_dir_all(path.parent().expect("a file has a staging parent"))?;
             let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
             output.write_all(self.file(&file.path).expect("verified file exists"))?;
             archive::permissions(&output, self.manifest.is_executable(file))?;
         }
-        let path = directory.path().join("manifest.json");
+        let path = directory.join("manifest.json");
         let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
         serde_json::to_writer(&mut output, &self.manifest)?;
         archive::permissions(&output, false)?;
-        Ok(directory)
+        Ok(())
     }
 }
 

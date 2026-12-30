@@ -20,7 +20,8 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     fs,
     future::Future,
-    mem,
+    io, mem,
+    path::PathBuf,
     pin::Pin,
     sync::Arc,
     time::Duration,
@@ -29,8 +30,8 @@ use std::{
 use prost::Message;
 use sha2::{Digest, Sha256};
 use tokio::{
-    sync::{broadcast, mpsc, oneshot},
-    task::JoinHandle,
+    sync::{broadcast, mpsc, oneshot, watch},
+    task::{JoinHandle, JoinSet},
 };
 use tonic::transport::Endpoint;
 // Local Imports
@@ -78,6 +79,10 @@ const UNREAPED: &str = "plugin_unreaped";
 const FIRST_REVIVAL: Duration = Duration::from_secs(1);
 /// The Longest Wait Between Restarts of a Managed Process That Keeps Ending.
 const LONGEST_REVIVAL: Duration = Duration::from_secs(60);
+/// A Deleted Entry's Folder That Another Program Holds Is Tried Again After This Delay, Doubled for Each Refusal.
+const FIRST_REMOVAL: Duration = Duration::from_millis(100);
+/// The Longest Wait Between Attempts to Remove a Folder.
+const LONGEST_REMOVAL: Duration = Duration::from_secs(30);
 
 /* === Macros === */
 
@@ -107,6 +112,9 @@ pub(super) struct Actor {
     changes: broadcast::Sender<PluginsWatchResponse>,
     workers: BTreeMap<String, Worker>,
     revivals: BTreeMap<String, Revival>,
+    /// Folders of Deleted Entries Still Held by Another Program, Each Retried Until It Is Gone.
+    removals: JoinSet<()>,
+    closing: watch::Sender<bool>,
 }
 
 #[derive(Clone)]
@@ -128,6 +136,7 @@ struct Worker {
 pub(super) struct Unpacked {
     pub(super) installation: Installation,
     pub(super) sha256: [u8; 32],
+    pub(super) bytes: Vec<u8>,
 }
 
 /// Consecutive Ended Activations of a Managed Entry and the Restart Waiting for It.
@@ -198,7 +207,6 @@ impl Actor {
         mailboxes: (mpsc::Sender<Command>, mpsc::Receiver<Command>), participant: StopParticipant,
     ) -> Result<Self, Error> {
         let (commands, queries) = mailboxes;
-        super::content::sweep(&settings);
         let mut epoch = [0_u8; 16];
         getrandom::fill(&mut epoch).map_err(|error| problem("Create Plugin Read History", error))?;
         let history = model::History {
@@ -222,7 +230,14 @@ impl Actor {
             changes,
             workers: BTreeMap::new(),
             revivals: BTreeMap::new(),
+            removals: JoinSet::new(),
+            closing: watch::Sender::new(false),
         };
+        for folder in super::content::leftovers(&actor.settings) {
+            if let Err(error) = super::content::remove(&folder) {
+                actor.retry_removal(folder, &error);
+            }
+        }
         actor.publish(None)?;
         Ok(actor)
     }
@@ -318,6 +333,7 @@ impl Actor {
             }
         }
         receiver.close();
+        self.closing.send_replace(true);
         for (_, revival) in mem::take(&mut self.revivals) {
             if let Some((_, task)) = revival.pending {
                 task.abort();
@@ -337,6 +353,7 @@ impl Actor {
                 Err(error) => tracing::error!(%error, "plugin manager settlement task failed"),
             }
         }
+        while self.removals.join_next().await.is_some() {}
     }
 
     fn query(&mut self, command: Command) -> Option<Command> {
@@ -624,8 +641,14 @@ impl Actor {
         }
         let (placement, installation) = match &install.source {
             InstallSource::Bundle(_) => {
-                let Unpacked { installation, sha256 } = unpacked
+                let Unpacked { mut installation, sha256, bytes } = unpacked
                     .ok_or_else(|| Error::new("bundle_unpacked", "Install Plugin", "unpack the bundle through Manager::install"))?;
+                // The Folder Was Chosen Before This Command Ran, and a Delete That Ran in Between May Have Removed It.
+                if !installation.is_complete() {
+                    let (name, settings) = (install.name.clone(), self.settings.clone());
+                    let unpacking = tokio::task::spawn_blocking(move || Installation::unpack(&name, &bytes, &sha256, &settings));
+                    installation = self.wait(unpacking).await??;
+                }
                 let managed = host::PluginManaged { sha256: sha256.to_vec() };
                 (host::plugin_placement::Kind::Managed(managed), Some(installation))
             }
@@ -796,43 +819,54 @@ impl Actor {
         } else {
             self.stop(&entry.name).await?;
         }
-        // The Installation Leaves Before the Entry: a Folder Still in Use Keeps Both, and the Entry Serves Again.
-        let retired = match saved.executable.as_deref().map(|executable| super::content::retire(&entry.name, executable, &self.settings)) {
-            Some(Err(error)) => return Err(self.revive(entry, error).await),
-            Some(Ok(retired)) => retired,
-            None => None,
-        };
         let deleted = PluginChange {
             kind: Some(host::plugin_change::Kind::Deleted(entry.name.clone())),
         };
-        if let Err(error) = self.commit(registry, deleted).await {
-            let error = match retired.map_or(Ok(()), super::content::Retired::restore) {
-                Ok(()) => error,
-                Err(restore) => problem("Delete Plugin", format!("{error}; restoring its installation also failed: {restore}")),
-            };
-            return Err(self.revive(entry, error).await);
+        self.commit(registry, deleted).await?;
+        // The Entry Is Gone; Its Folder Follows Now, or in the Background Once No Other Program Holds It.
+        if let Some(executable) = &saved.executable {
+            self.discard(executable).await;
         }
         let key = format!("{}{}", super::state_prefix(&self.settings.namespace), saved.state_key);
         self.states.retire(key).await?;
-        if let Some(retired) = retired {
-            retired.purge();
-        }
         Ok(response)
     }
 
-    /// Serve an Entry Again After Its Delete Stopped It and Then Failed.
-    async fn revive(&mut self, entry: PluginEntry, error: Error) -> Error {
-        if !entry.value.as_ref().is_some_and(|value| value.enabled) {
-            return error;
-        }
-        let restart = PluginsRestartRequest {
-            name: entry.name,
-            expected_revision: entry.revision,
+    /// Remove the Folder of a Deleted Entry; Failing to Never Fails the Delete.
+    async fn discard(&mut self, executable: &str) {
+        let folder = match super::content::folder(executable, &self.settings) {
+            Ok(folder) => folder,
+            Err(error) => {
+                tracing::warn!(target: "harmos::plugin", executable, %error, "installation of a deleted plugin stays");
+                return;
+            }
         };
-        match self.restart(restart).await {
-            Ok(_) => error,
-            Err(restart) => problem("Delete Plugin", format!("{error}; restarting the plugin also failed: {restart}")),
+        let discarded = folder.clone();
+        match self.wait(tokio::task::spawn_blocking(move || super::content::discard(&discarded))).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => self.retry_removal(folder, &error),
+            Err(error) => tracing::error!(%error, "plugin installation removal task failed"),
         }
+    }
+
+    /// Keep Trying to Remove a Folder Until It Is Gone or the Manager Stops; the Next Open Continues.
+    fn retry_removal(&mut self, folder: PathBuf, error: &io::Error) {
+        tracing::warn!(target: "harmos::plugin", path = %folder.display(), %error, "installation of a deleted plugin is in use; removing it later");
+        while self.removals.try_join_next().is_some() {}
+        let mut closing = self.closing.subscribe();
+        self.removals.spawn(async move {
+            for failures in 0.. {
+                tokio::select! {
+                    biased;
+                    _ = closing.wait_for(|closing| *closing) => return,
+                    () = tokio::time::sleep(removal_delay(failures)) => {},
+                }
+                let removed = folder.clone();
+                if let Ok(Ok(())) = tokio::task::spawn_blocking(move || super::content::remove(&removed)).await {
+                    return;
+                }
+            }
+        });
     }
 
     fn start(&mut self, name: &str) {
@@ -1171,6 +1205,11 @@ fn revivable(entry: &PluginEntry) -> bool {
         && entry.value.as_ref().is_some_and(|value| value.enabled)
         && entry.state == PluginState::Unavailable as i32
         && entry.failure.is_some()
+}
+
+/// The Wait Before the Next Attempt to Remove a Folder After `failures` Refused Ones.
+fn removal_delay(failures: u32) -> Duration {
+    FIRST_REMOVAL.saturating_mul(2_u32.saturating_pow(failures)).min(LONGEST_REMOVAL)
 }
 
 /// The Wait Before the Next Restart After `failures` Consecutive Ended Activations.

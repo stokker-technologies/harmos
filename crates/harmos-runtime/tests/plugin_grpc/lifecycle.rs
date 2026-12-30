@@ -182,7 +182,7 @@ async fn managed_python_removal() {
     process.assert_exited().await;
     assert_eq!(fs::read_to_string(finalized).unwrap(), "1");
     assert!(host.client.list(manager::support::list()).await.unwrap().into_inner().entries.is_empty());
-    assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
+    manager::support::settled(root.path(), &[]).await;
     drop(watch);
     host.close().await;
 }
