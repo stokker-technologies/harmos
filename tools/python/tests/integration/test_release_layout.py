@@ -27,8 +27,7 @@ import harmos_tools.release.source
 
 # Third Party Imports
 # Local Imports
-from harmos_tools.docs import site
-from harmos_tools.release import assets, conformance, layout, nightly, policy, rehearse, reports, version
+from harmos_tools.release import assets, audit, compliance, conformance, layout, nightly, policy, rehearse, reports, version
 
 # Type Checking Imports
 
@@ -68,7 +67,7 @@ class ReleaseLayout(unittest.TestCase):
                 host = packaged / "rust" / layout.conformance_name(directory, settings, target, "1.2.3")
                 host.parent.mkdir(parents=True)
                 host.write_bytes(b"reference host archive")
-                for name in ("NOTICE", "THIRD-PARTY-NOTICES", f"crates/{abi}/workspace.cdx.json", "python/any/sdk.cdx.json"):
+                for name in ("THIRD-PARTY-NOTICES", f"crates/{abi}/workspace.cdx.json", "python/any/sdk.cdx.json"):
                     output = packaged / "compliance" / name
                     output.parent.mkdir(parents=True, exist_ok=True)
                     if name.startswith("python/"):
@@ -76,9 +75,12 @@ class ReleaseLayout(unittest.TestCase):
                         self.assertNotIn(b"\r", output.read_bytes())
                     else:
                         output.write_text("{}")
+            for name in ("LICENSE", "NOTICE", ".github/SECURITY.md", audit.EXCEPTIONS, audit.RESULT):
+                (directory / name).parent.mkdir(parents=True, exist_ok=True)
+                (directory / name).write_text("{}")
             shared = directory / assets.ASSETS / "any"
             core = {layout.conformance_name(directory, settings, target, "1.2.3") for target in targets}
-            core.update({"harmos-proto-1.2.3.zip", "harmos-compliance-1.2.3.zip", "release.json", "SHA256SUMS"})
+            core.update({"harmos-proto-1.2.3.zip", "harmos-compliance-1.2.3.zip", "benchmarks.json", "SHA256SUMS"})
             with (
                 patch.object(harmos_tools.release.source, "release_tag", return_value="v1.2.3"),
                 patch.object(version, "run"),
@@ -88,40 +90,13 @@ class ReleaseLayout(unittest.TestCase):
                 release_root = directory / assets.ASSETS
                 release_root.write_bytes(b"wrong shape")
                 with self.assertRaises(policy.ToolError):
-                    assets.stage(directory, settings, "v1.2.3", list(targets), "release", release_notes="Fixture Notes")
+                    assets.stage(directory, settings, "v1.2.3", list(targets), "release")
                 release_root.unlink()
                 # Rehearse Both Channels On An Initially Absent Output Tree.
                 for channel in ("stable", "nightly"):
-                    documentation = directory / site.OUTPUT / site.ARCHIVE
-                    documentation.parent.mkdir(parents=True, exist_ok=True)
-                    if channel == "stable":
-                        archive = zipfile.ZipFile(documentation, "w")
-                        try:
-                            archive.writestr(site.STAMP, json.dumps({"entry": "1.2", "version": "1.2.3", "revision": "a" * 40}))
-                            archive.writestr("index.html", "<!doctype html>")
-                        finally:
-                            archive.close()
-                    else:
-                        documentation.unlink()
-                    rehearse.stage(
-                        directory, settings, profile="release", targets=list(targets), release_notes="Fixture Notes", channel=channel
-                    )
+                    rehearse.stage(directory, settings, profile="release", targets=list(targets), channel=channel)
                     uploads = layout.uploads(directory, staged=True)
-                    expected = (
-                        core
-                        | {"harmos-reports-1.2.3.zip", "benchmarks.json"}
-                        | ({"harmos-docs-1.2.3.zip"} if channel == "stable" else set())
-                    )
-                    self.assertEqual({item["name"] for item in uploads}, expected)
-                    document = json.loads((shared / "release.json").read_text())
-                    manifest = document["downloads"]
-                    self.assertEqual(
-                        (manifest["version"], manifest["channel"], manifest["tag"]),
-                        ("1.2.3", channel, "v1.2.3" if channel == "stable" else "nightly"),
-                    )
-                    self.assertEqual({row["name"] for row in manifest["artifacts"]}, expected - {"release.json", "SHA256SUMS"})
-                    for row in manifest["artifacts"]:
-                        self.assertEqual(row["url"], f"https://github.com/owner/repo/releases/download/{manifest['tag']}/{row['name']}")
+                    self.assertEqual({item["name"] for item in uploads}, core)
                     assets.checksums(shared / "SHA256SUMS", {item["name"]: item for item in uploads})
                     archive = zipfile.ZipFile(shared / "harmos-proto-1.2.3.zip")
                     try:
@@ -138,28 +113,49 @@ class ReleaseLayout(unittest.TestCase):
                         archive.close()
                     archive = zipfile.ZipFile(shared / "harmos-compliance-1.2.3.zip")
                     try:
-                        self.assertEqual(len(archive.namelist()), 7)
+                        self.assertEqual(
+                            set(archive.namelist()),
+                            {
+                                "README.md",
+                                "licenses/LICENSE",
+                                "licenses/NOTICE",
+                                *(f"licenses/THIRD-PARTY-NOTICES-{abi}" for abi in targets.values()),
+                                *(f"components/harmos-conformance-{abi}.cdx.json" for abi in targets.values()),
+                                "components/harmos-python.cdx.json",
+                                "security/SECURITY.md",
+                                "security/audit.json",
+                                "security/exceptions.toml",
+                            },
+                        )
+                        self.assertIn("no test results were available", archive.read("README.md").decode())
                     finally:
                         archive.close()
+                # A Release Without an Audit Result Is Never Staged.
+                result = directory / audit.RESULT
+                recorded = result.read_bytes()
+                result.unlink()
+                with self.assertRaisesRegex(policy.ToolError, "mise run audit"):
+                    assets.stage(directory, settings, "v1.2.3", list(targets), "release")
+                result.write_bytes(recorded)
                 # A Real Dependency Difference Still Refuses Shared Compliance.
                 inventory = directory / "target/package/release/windows-x86_64/compliance/python/any/sdk.cdx.json"
                 original = inventory.read_bytes()
                 policy.write_json(inventory, {"components": [{"name": "fixture", "version": "2.0"}]})
                 with self.assertRaises(policy.ToolError):
-                    assets.stage(directory, settings, "v1.2.3", list(targets), "release", release_notes="Fixture Notes")
+                    assets.stage(directory, settings, "v1.2.3", list(targets), "release")
                 inventory.write_bytes(original)
                 # A File Occupying A Required Directory Fails Locally.
                 shutil.rmtree(shared)
                 shared.write_bytes(b"wrong shape")
                 with self.assertRaises(policy.ToolError):
-                    assets.stage(directory, settings, "v1.2.3", list(targets), "release", release_notes="Fixture Notes")
+                    assets.stage(directory, settings, "v1.2.3", list(targets), "release")
                 shared.unlink()
                 report_root = directory / "target/nightly-reports"
                 report_root.write_bytes(b"wrong shape")
                 with self.assertRaises((policy.ToolError, NotADirectoryError)):
                     reports.collect(directory)
                 report_root.unlink()
-                assets.stage(directory, settings, "v1.2.3", list(targets), "release", release_notes="Fixture Notes", channel="nightly")
+                assets.stage(directory, settings, "v1.2.3", list(targets), "release", channel="nightly")
             # Available Measurements And Failed Suites Update An Existing Publication.
             report_root = directory / "target/nightly-reports"
             coverage = report_root / "results-coverage-release-unix/rust/coverage.xml"
@@ -171,9 +167,14 @@ class ReleaseLayout(unittest.TestCase):
             ]
             measurements = reports.measurements(rows, "micro", "a" * 40, 10)
             policy.write_json(report_root / "results-bench_micro/benchmarks-micro.json", measurements)
-            junit = report_root / "results-test-unit-release-windows/junit.xml"
+            junit = report_root / "results-test_rust_unit-release-windows/tests/release/windows-x86_64/unit-rust/junit.xml"
             junit.parent.mkdir(parents=True)
-            junit.write_bytes(b"<testsuite tests='1' failures='1'/>")
+            junit.write_text(
+                "<testsuite name='x'><testcase name='a'/><testcase name='b'><failure/></testcase><testcase name='c'><skipped/></testcase></testsuite>"
+            )
+            # The Coverage Lane Repeats the Same Tests, So It Is Not Counted.
+            (coverage.parent.parent / "coverage/rust").mkdir(parents=True)
+            shutil.copyfile(junit, coverage.parent.parent / "coverage/rust/junit.xml")
             original_notes = "| CI Run | [7](https://example.test/runs/7) |\n\n<!-- original-notes -->"
             current = {
                 "id": 9,
@@ -187,13 +188,6 @@ class ReleaseLayout(unittest.TestCase):
             draft_assets = {}
             initial_manifest = (directory / assets.ASSETS / "upload.json").read_bytes()
             remote = {item["name"]: (directory / item["path"]).read_bytes() for item in layout.uploads(directory)}
-            # The Independent Documentation Build Finishes After Initial Publication.
-            archive = zipfile.ZipFile(documentation, "w")
-            try:
-                archive.writestr(site.STAMP, json.dumps({"entry": "dev", "version": "1.2.3", "revision": "a" * 40}))
-                archive.writestr("index.html", "<!doctype html>")
-            finally:
-                archive.close()
 
             def pages(settings: dict, endpoint: str, **kwargs: object) -> list[dict]:
                 if endpoint == "releases":
@@ -246,6 +240,7 @@ class ReleaseLayout(unittest.TestCase):
                 patch.object(nightly, "_upload", side_effect=upload),
                 patch.object(nightly, "_github_source", return_value=("a" * 40, "7", "https://example.test/runs/7")),
                 patch.object(harmos_tools.release.source, "revision", return_value="a" * 40),
+                patch.object(harmos_tools.release.source, "release_tag", return_value="v1.2.3"),
                 patch.object(nightly, "_workflows_moved", return_value=False),
             ):
                 for _ in range(2):
@@ -262,30 +257,35 @@ class ReleaseLayout(unittest.TestCase):
                             "benchmarks": sorted(measurements["benchmarks"], key=reports.identity),
                         },
                     )
-                    archive = zipfile.ZipFile(io.BytesIO(remote["harmos-reports-1.2.3.zip"]))
+                    archive = zipfile.ZipFile(io.BytesIO(remote["harmos-compliance-1.2.3.zip"]))
                     try:
-                        self.assertEqual(archive.read(coverage.relative_to(report_root).as_posix()), coverage.read_bytes())
-                        self.assertEqual(archive.read(junit.relative_to(report_root).as_posix()), junit.read_bytes())
-                        summary = json.loads(archive.read("summary.json"))
-                        self.assertEqual(summary["coverage"][0]["line_percent"], 75.0)
-                        self.assertEqual(summary["benchmarks"], measurements["benchmarks"])
+                        self.assertEqual(archive.namelist().count(compliance.SUMMARY), 1)
+                        summary = json.loads(archive.read(compliance.SUMMARY))
+                        self.assertIn("licenses/NOTICE", archive.namelist())
+                        self.assertNotIn("no test results", archive.read("README.md").decode())
                     finally:
                         archive.close()
-                    inventory = layout.uploads(directory, staged=True)
-                    self.assertEqual(remote["harmos-docs-nightly.zip"], documentation.read_bytes())
                     self.assertEqual(
-                        [
-                            item["kind"]
-                            for item in json.loads(remote["release.json"])["downloads"]["artifacts"]
-                            if item["name"] == "harmos-docs-nightly.zip"
-                        ],
-                        ["docs"],
+                        summary,
+                        {
+                            "suites": [
+                                {
+                                    "system": "windows-x86_64",
+                                    "language": "rust",
+                                    "layer": "unit",
+                                    "tests": 3,
+                                    "passed": 1,
+                                    "failed": 1,
+                                    "skipped": 1,
+                                }
+                            ],
+                            "coverage": [{"language": "rust", "line_percent": 75.0}],
+                        },
                     )
+                    inventory = layout.uploads(directory, staged=True)
+                    self.assertEqual({item["name"] for item in inventory}, core)
                     assets.checksums(shared / "SHA256SUMS", {item["name"]: item for item in inventory})
                 # Verification Also Works After Reports Replace Their Initial Digests.
-                original_inventory = json.loads(initial_manifest)
-                original_inventory["assets"].extend(item for item in inventory if item["name"] == "harmos-docs-nightly.zip")
-                initial_manifest = json.dumps(original_inventory).encode("utf-8")
                 (directory / assets.ASSETS / "upload.json").write_bytes(initial_manifest)
                 with (
                     patch.object(nightly, "_github_source", return_value=("a" * 40, "7", "https://example.test/runs/7")),

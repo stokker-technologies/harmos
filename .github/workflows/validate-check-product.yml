@@ -68,7 +68,7 @@ jobs:
         - suffix: ''
           arguments: --language python
           sdk-tools: python csharp
-          tools: python,uv,rust,dotnet,taplo,go,go:github.com/rhysd/actionlint/cmd/actionlint,aqua:koalaman/shellcheck,aqua:bufbuild/buf
+          tools: python,uv,rust,dotnet,git-cliff,minisign,taplo,go,go:github.com/rhysd/actionlint/cmd/actionlint,aqua:koalaman/shellcheck,aqua:bufbuild/buf
         - suffix: ' / Generated'
           arguments: --generated
           sdk-tools: ''

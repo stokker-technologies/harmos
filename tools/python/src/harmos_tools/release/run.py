@@ -22,7 +22,7 @@ from pathlib import Path
 import harmos_tools.release.crates
 import harmos_tools.release.python_registry
 
-from . import assets, finalize, identity, open_review, policy, prepare, publish, registry, rehearse, source, tag, verify
+from . import assets, finalize, identity, open_review, policy, prepare, publish, registry, rehearse, signing, source, tag, verify
 
 # Type Checking Imports
 
@@ -37,6 +37,9 @@ VERBS = [
     "identity",
     "tag",
     "crates",
+    "key",
+    "stage",
+    "sign",
     "publish",
     "python",
     "finalize",
@@ -107,6 +110,12 @@ def run(
             tag.run(directory, settings)
         case "crates":
             harmos_tools.release.crates.publish(directory)
+        case "key":
+            signing.check(directory, settings)
+        case "stage":
+            publish.stage(directory, settings)
+        case "sign":
+            signing.sign(directory, settings, source.release_tag(directory))
         case "publish":
             publish.run(directory, settings)
         case "python":

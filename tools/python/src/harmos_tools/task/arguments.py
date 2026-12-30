@@ -109,7 +109,7 @@ def parse(arguments: list[str] | None = None) -> tuple[argparse.ArgumentParser, 
         if name in ("rehearse", "publish", "verify"):
             release.add_argument("--channel", choices=("stable", "nightly"), default="stable")
         if name == "publish":
-            release.add_argument("--stage", choices=("assets", "rust", "finalize"))
+            release.add_argument("--stage", choices=("stage", "sign", "assets", "rust", "finalize"))
             release.add_argument("--registry", choices=("pypi",))
         if name == "prepare":
             release.add_argument("--review", action="store_true")

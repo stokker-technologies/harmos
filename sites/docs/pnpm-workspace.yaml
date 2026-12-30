@@ -1,0 +1,5 @@
+# svgo 4.1.0 Still Asks for Releases With Known Vulnerabilities; Remove This Once It Moves On.
+overrides:
+  css-select: 7.0.0
+  css-what: 8.1.0
+  domutils: 4.1.2

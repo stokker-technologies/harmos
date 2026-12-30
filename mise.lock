@@ -136,6 +136,39 @@ url = "https://github.com/d2lang/d2/releases/download/v0.12.0/d2-v0.12.0-windows
 url_api = "https://api.github.com/repos/d2lang/d2/releases/assets/908158186"
 provenance = "github-attestations"
 
+[[tools."aqua:google/osv-scanner"]]
+version = "2.8.1"
+backend = "aqua:google/osv-scanner"
+specifiers = ["2.8.1"]
+
+[tools."aqua:google/osv-scanner"."platforms.linux-arm64"]
+checksum = "sha256:883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_arm64"
+
+[tools."aqua:google/osv-scanner"."platforms.linux-arm64-musl"]
+checksum = "sha256:883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_arm64"
+
+[tools."aqua:google/osv-scanner"."platforms.linux-x64"]
+checksum = "sha256:57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64"
+
+[tools."aqua:google/osv-scanner"."platforms.linux-x64-musl"]
+checksum = "sha256:57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64"
+
+[tools."aqua:google/osv-scanner"."platforms.macos-arm64"]
+checksum = "sha256:93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_darwin_arm64"
+
+[tools."aqua:google/osv-scanner"."platforms.macos-x64"]
+checksum = "sha256:a4c9f489224ef5e0696fb7bb4d85bacdf24b668107af0c072f91298d68662c45"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_darwin_amd64"
+
+[tools."aqua:google/osv-scanner"."platforms.windows-x64"]
+checksum = "sha256:aa70d283726977941ff7a0f227601f763b359b68d81f24e8514e7fe7b90809af"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_windows_amd64.exe"
+
 [[tools."aqua:koalaman/shellcheck"]]
 version = "0.12.0"
 backend = "aqua:koalaman/shellcheck"
@@ -411,6 +444,48 @@ url = "https://dl.google.com/go/go1.27.5.windows-amd64.zip"
 version = "1.7.13-0.20260417151945-fd33e9f582a0"
 backend = "go:github.com/rhysd/actionlint/cmd/actionlint"
 specifiers = ["v1.7.13-0.20260417151945-fd33e9f582a0"]
+
+[[tools.minisign]]
+version = "2.0.1"
+backend = "aqua:jedisct1/minisign"
+specifiers = ["2.0.1"]
+unsupported_platforms = ["macos-x64"]
+
+[tools.minisign."platforms.linux-arm64"]
+checksum = "sha256:a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d"
+url = "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz"
+url_api = "https://api.github.com/repos/jedisct1/minisign/releases/assets/852230440"
+provenance = "minisign"
+
+[tools.minisign."platforms.linux-arm64-musl"]
+checksum = "sha256:a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d"
+url = "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz"
+url_api = "https://api.github.com/repos/jedisct1/minisign/releases/assets/852230440"
+provenance = "minisign"
+
+[tools.minisign."platforms.linux-x64"]
+checksum = "sha256:a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d"
+url = "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz"
+url_api = "https://api.github.com/repos/jedisct1/minisign/releases/assets/852230440"
+provenance = "minisign"
+
+[tools.minisign."platforms.linux-x64-musl"]
+checksum = "sha256:a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d"
+url = "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz"
+url_api = "https://api.github.com/repos/jedisct1/minisign/releases/assets/852230440"
+provenance = "minisign"
+
+[tools.minisign."platforms.macos-arm64"]
+checksum = "sha256:ee31659a00637be255009ebfe056a3cd99d7fce08bc4e48dfdabf7e89c95aea6"
+url = "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-macos.zip"
+url_api = "https://api.github.com/repos/jedisct1/minisign/releases/assets/852230531"
+provenance = "minisign"
+
+[tools.minisign."platforms.windows-x64"]
+checksum = "sha256:c96dba875b7b8ad9c0e5f1341182ee1854f03f8b0315dfd7faa39a9770297bf9"
+url = "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-win64.zip"
+url_api = "https://api.github.com/repos/jedisct1/minisign/releases/assets/852230552"
+provenance = "minisign"
 
 [[tools.node]]
 version = "26.15.1"

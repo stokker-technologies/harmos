@@ -416,25 +416,6 @@ def verify_download(settings: dict, endpoint: str, item: dict, *, channel: bool 
     return data
 
 
-def verify_signatures(directory: Path, settings: dict, root: Path, names: list[str]) -> None:
-    """Run Product-Owned Signature Checks Over Hash-Verified Bytes With RELEASE_ASSET_ROOT Pointing At Them."""
-    previous = os.environ.get("RELEASE_ASSET_ROOT")
-    os.environ["RELEASE_ASSET_ROOT"] = str(root)
-    try:
-        for name in names:
-            if not policy.inside(root, name).is_file():
-                raise policy.ToolError(
-                    f"signature check input missing: {name}; Stage the declared signature-check inputs before verification"
-                )
-        for command in settings.get("signature_checks", []):
-            policy.execute(directory, policy.command(command, "release.signature_checks"))
-    finally:
-        if previous is None:
-            os.environ.pop("RELEASE_ASSET_ROOT", None)
-        else:
-            os.environ["RELEASE_ASSET_ROOT"] = previous
-
-
 def release_review(settings: dict, sha: str, branch: str) -> dict | None:
     """The Merged Release Review Whose Merge Commit Is This Revision, If Any."""
     if settings["provider"] == "github":

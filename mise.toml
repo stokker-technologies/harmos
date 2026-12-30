@@ -36,6 +36,8 @@ taplo = "0.10.0"
 
 # Release and Signing
 git-cliff = "2.14.2"
+minisign = "2.0.1"
+"aqua:google/osv-scanner" = "2.8.1"
 
 # Project Statistics
 "aqua:boyter/scc" = "4.1.0"
@@ -121,6 +123,11 @@ run = "{{vars.tools}} harmos_tools.docs.site serve"
 description = "Assemble Published Documentation Archives Into the Site Image"
 run = "{{vars.tools}} harmos_tools.docs.image"
 
+[tasks."audit"]
+description = "Check Locked Dependencies for Known Vulnerabilities"
+usage = 'flag "--record" help="Write the Result Without Failing on a Vulnerability"'
+run = "{{vars.tools}} harmos_tools.release.audit{% if usage.record %} --record{% endif %}"
+
 [tasks."release:prepare"]
 description = "Prepare the Release Branch"
 run = "{{vars.tools}} harmos_tools.ci.tasks release:prepare"
@@ -132,6 +139,10 @@ run = "{{vars.tools}} harmos_tools.ci.tasks release:tag"
 [tasks."release:rehearse"]
 description = "Stage the Release Downloads and Dry-Run Every Registry Without Credentials"
 run = "{{vars.tools}} harmos_tools.ci.tasks release:rehearse"
+
+[tasks."release:key"]
+description = "Check That the Signing Key Belongs to the Declared Public Key"
+run = "{{vars.tools}} harmos_tools.release.run key"
 
 [tasks."release:publish"]
 description = "Publish a Tagged Release"
@@ -393,6 +404,16 @@ hide = true
 description = "Package Rust"
 usage = 'flag "--profile <profile>" default="dev"'
 run = "{{vars.tools}} harmos_tools.package.rust --profile {{usage.profile}}"
+
+[tasks."release:publish:stage"]
+hide = true
+description = "Stage the Release Downloads"
+run = "{{vars.tools}} harmos_tools.release.run stage"
+
+[tasks."release:publish:sign"]
+hide = true
+description = "Sign the Staged Checksums"
+run = "{{vars.tools}} harmos_tools.release.run sign"
 
 [tasks."release:publish:assets"]
 hide = true

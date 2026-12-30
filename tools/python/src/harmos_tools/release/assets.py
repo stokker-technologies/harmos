@@ -13,18 +13,14 @@
 
 # Standard Library Imports
 import hashlib
-import json
 import shutil
 import zipfile
-from datetime import UTC, datetime
 from pathlib import Path
 
 # Third Party Imports
 # Local Imports
-from ..docs import site
 from ..package import run
-from ..package.changelog import notes
-from . import layout, policy, reports
+from . import compliance, layout, policy, reports
 
 # Type Checking Imports
 
@@ -33,6 +29,7 @@ from . import layout, policy, reports
 # === Constants === #
 
 SUMS = "SHA256SUMS"
+SIGNATURE = "SHA256SUMS.minisig"
 STATE = "published.json"
 ASSETS = "target/release-assets"
 SHARED = "any"
@@ -60,8 +57,6 @@ def stage(
     targets: list[str],
     profile: str | None = None,
     *,
-    source_revision: str | None = None,
-    release_notes: str | None = None,
     channel: str = "stable",
 ) -> list[dict]:
     """Replace Release Staging With The Exact Channel Inventory From Existing Packages."""
@@ -101,9 +96,6 @@ def stage(
             destination = root / selected / asset["name"]
             shutil.copyfile(run.regular(directory, asset["path"]), destination)
             files.append(describe(root, destination))
-    content = notes(directory, tag) if release_notes is None else release_notes
-    if source_revision is not None:
-        content += f"\nSource Commit: {source_revision}\n"
     protocol = shared / f"harmos-proto-{tag[1:]}.zip"
     source = directory / "proto"
     definitions = sorted(source.rglob("*.proto"))
@@ -120,50 +112,10 @@ def stage(
     finally:
         archive.close()
     files.append(describe(root, protocol))
-    compliance = shared / f"harmos-compliance-{tag[1:]}.zip"
-    archive = zipfile.ZipFile(compliance, "w", compression=zipfile.ZIP_DEFLATED)
-    try:
-        for selected in targets:
-            source = directory / "target/package" / profile / selected / "compliance"
-            if not source.is_dir() or source.is_symlink():
-                raise policy.ToolError(
-                    f"missing regular compliance directory: {source}; "
-                    "Rebuild and stage the declared release packages before verifying their inventory"
-                )
-            abi = layout.triple(directory, settings, selected)
-            for name in ("NOTICE", "THIRD-PARTY-NOTICES", f"crates/{abi}/workspace.cdx.json", "python/any/sdk.cdx.json"):
-                original = run.regular(source, name)
-                # Preserve Each Target's Notices; Python's Locked Inventory Is Shared.
-                if name.startswith("python/") and selected != targets[0]:
-                    first = directory / "target/package" / profile / targets[0] / "compliance" / name
-                    if original.read_bytes() != first.read_bytes():
-                        raise policy.ToolError(
-                            f"Stage Python Compliance: inventories differ between {targets[0]} and {selected}: {name}; "
-                            "Rebuild and stage the declared release packages before verifying their inventory"
-                        )
-                    continue
-                member = f"notices/{selected}/{name}" if "/" not in name else name
-                archive.write(original, member)
-    finally:
-        archive.close()
-    files.append(describe(root, compliance))
-    documentation = documentation_archive(directory, root, tag, channel, profile=profile)
-    if documentation is not None:
-        files.append(describe(root, documentation))
-    # Stable Releases Carry The Results Of The Nightly That Built Their Review Branch, In The Same Layout.
-    for destination in reports.stage(directory, shared, tag[1:]):
-        files.append(describe(root, destination))
-    manifest = layout.downloads(
-        settings,
-        version=tag[1:],
-        channel=channel,
-        tag=tag if channel == "stable" else channel,
-        published=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        files=files,
-        sums="".join(f"{item['sha256']}  {item['name']}\n" for item in files),
-    )
-    policy.write_json(shared / "release.json", {"notes": content, "pub_date": manifest["pub_date"], "downloads": manifest})
-    files.append(describe(root, shared / "release.json"))
+    # Stable Releases Carry the Results of the Nightly That Built Their Review Branch.
+    tests = reports.summary(directory)
+    files.append(describe(root, compliance.stage(directory, shared, settings, tag[1:], targets, profile, tests)))
+    files.append(describe(root, reports.stage(directory, shared, tag[1:])))
     (shared / SUMS).write_text("".join(f"{item['sha256']}  {item['name']}\n" for item in files), encoding="utf-8")
     files.append(describe(root, shared / SUMS))
     layout.upload_manifest(directory, root, files)
@@ -171,7 +123,7 @@ def stage(
 
 
 def checksums(path: Path, inventory: dict) -> None:
-    expected = {name: item["sha256"] for name, item in inventory.items() if name != SUMS}
+    expected = {name: item["sha256"] for name, item in inventory.items() if name not in {SUMS, SIGNATURE}}
     actual = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         digest, separator, name = line.partition("  ")
@@ -208,29 +160,6 @@ def staging_root(directory: Path) -> Path:
 def package(settings: dict) -> str:
     """The GitLab Generic Package That Carries The Release Downloads."""
     return settings.get("package", settings["product"])
-
-
-def documentation_archive(directory: Path, root: Path, tag: str, channel: str, *, profile: str = "release") -> Path | None:
-    """Stage the Matching Documentation Entry; Stable Release Publication Requires It."""
-    source = policy.inside(directory, f"{site.OUTPUT}/{site.ARCHIVE}")
-    if not source.is_file() or source.is_symlink():
-        if channel == "stable" and profile == "release":
-            raise policy.ToolError("Publish Release: Documentation Is Required; Run mise run docs:build -- --release --archive")
-        return None
-    archive = zipfile.ZipFile(source)
-    try:
-        stamp = json.loads(archive.read(site.STAMP))
-    finally:
-        archive.close()
-    version = tag.removeprefix("v")
-    major, minor, _ = version.split(".")
-    entry = "dev" if channel == "nightly" or profile != "release" else f"{major}.{minor}"
-    if stamp.get("entry") != entry or stamp.get("version") != version:
-        arguments = "--release --archive" if entry != "dev" else "--archive"
-        raise policy.ToolError(f"Stage Documentation: Expected Entry {entry} Version {version}; Run mise run docs:build -- {arguments}")
-    destination = root / SHARED / f"harmos-docs-{'nightly' if channel == 'nightly' else version}.zip"
-    shutil.copyfile(source, destination)
-    return destination
 
 
 # === Private Functions === #

@@ -22,8 +22,7 @@ import harmos_tools.release.assets
 import harmos_tools.release.source
 
 from .. import temporary
-from ..package.changelog import notes
-from . import layout, policy, registry
+from . import layout, policy, registry, signing, text
 
 # Type Checking Imports
 
@@ -43,8 +42,8 @@ def run(directory: Path, settings: dict) -> None:
     """Verify Every Manifest Download And Signature Before Making The Release Visible."""
     root = harmos_tools.release.assets.staging_root(directory)
     # Read Structured Input
-    text = (root / harmos_tools.release.assets.SHARED / harmos_tools.release.assets.STATE).read_text(encoding="utf-8")
-    state = json.loads(text)
+    content = (root / harmos_tools.release.assets.SHARED / harmos_tools.release.assets.STATE).read_text(encoding="utf-8")
+    state = json.loads(content)
     if state.get("sha") != harmos_tools.release.source.revision(directory) or state.get("tag") != harmos_tools.release.source.release_tag(
         directory
     ):
@@ -64,7 +63,7 @@ def run(directory: Path, settings: dict) -> None:
     try:
         for item in state["files"].values():
             (downloads / item["name"]).write_bytes(registry.verify_download(settings, item["endpoint"], item))
-        registry.verify_signatures(directory, settings, downloads, list(inventory))
+        signing.verify(directory, settings, downloads)
     finally:
         downloads_directory.close()
     if registry.remote_tag(settings, state["tag"]) != state["sha"]:
@@ -97,7 +96,7 @@ def run(directory: Path, settings: dict) -> None:
             "tag_name": state["tag"],
             "ref": state["sha"],
             "name": state["tag"],
-            "description": notes(directory, state["tag"], tagged=True),
+            "description": text.release(directory, settings, state["tag"], tagged=True),
             "assets": {"links": [item["link"] for item in state["files"].values()]},
         },
     )

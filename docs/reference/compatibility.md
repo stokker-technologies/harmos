@@ -37,10 +37,12 @@ Every operation has a fingerprint made from its name and its messages. Adding, r
 | File | Holds |
 | --- | --- |
 | `harmos-proto-<version>.zip` | The `.proto` files |
-| `harmos-conformance-<version>-<platform>` | The [conformance tool](plugin-protocol.md#check-an-implementation) |
-| `harmos-docs-<version>.zip` | This website |
-| `harmos-compliance-<version>.zip` | Licenses and the list of components |
-| `SHA256SUMS`, `release.json` | Checksums and a machine-readable list |
+| `harmos-conformance-<version>-<target>` | The [conformance tool](plugin-protocol.md#check-an-implementation) |
+| `harmos-compliance-<version>.zip` | Licenses, the list of components, the dependency audit and the test results |
+| `benchmarks.json` | Benchmark results |
+| `SHA256SUMS` | Checksums of the files above |
+
+`<target>` is a Rust target name, such as `x86_64-pc-windows-msvc`.
 
 The [nightly build](https://github.com/stokker-technologies/harmos/releases/tag/nightly) follows `dev`. It can be broken; its
 notes say which tests failed.
