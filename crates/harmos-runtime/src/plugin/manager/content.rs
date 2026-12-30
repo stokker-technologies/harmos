@@ -17,7 +17,7 @@
 
 // Standard Library Imports
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 // Third Party Imports
 use sha2::{Digest, Sha256};
@@ -33,10 +33,13 @@ use crate::{
 
 /* === Constants === */
 
-/// An Installation Moved Aside Keeps Its Name With This Suffix Until It Is Removed.
-const ASIDE: &str = ".deleted";
-/// Retries Span About Two Seconds Before a Locked Installation Counts as In Use.
-const RENAME_ATTEMPTS: usize = 8;
+/// The Folder of an Installation Is Unusable While a File With Its Name and This Suffix Exists Beside It.
+///
+/// The marker is written before a folder is unpacked or removed. It needs no access to the folder itself, so a program
+/// that still holds one of its files cannot prevent it.
+const MARKER: &str = ".deleted";
+/// How Many Folders One Bundle May Occupy While Earlier Copies Wait for Their Removal.
+const COPIES: u32 = 64;
 
 /* === Macros === */
 
@@ -45,16 +48,11 @@ const RENAME_ATTEMPTS: usize = 8;
 /* === Structs === */
 
 pub(super) struct Installation {
-    /// The Folder This Installation Unpacked, Removed Unless Committed; `None` When It Reuses an Earlier One.
-    directory: Option<PathBuf>,
+    folder: PathBuf,
+    /// Whether This Installation Unpacked Its Folder and Removes It Unless Committed.
+    fresh: bool,
     executable: String,
     digest: [u8; 32],
-}
-
-/// An Installation Moved Aside: No Entry Reaches It, and It Can Still Be Restored.
-pub(super) struct Retired {
-    directory: PathBuf,
-    aside: PathBuf,
 }
 
 /* === Enums === */
@@ -64,7 +62,7 @@ pub(super) struct Retired {
 /* === Implementations === */
 
 impl Installation {
-    /// Verify a Bundle and Unpack It Into a Fresh Installation Folder Named by the Archive's SHA-256, Which the Caller Computed.
+    /// Verify a Bundle and Unpack It Into an Installation Folder Named by the Archive's SHA-256, Which the Caller Computed.
     pub fn unpack(name: &str, bytes: &[u8], sha256: &[u8; 32], settings: &PluginManagerSettings) -> Result<Self, Error> {
         let bundle = Bundle::inspect(bytes, settings.bundle).map_err(|error| problem("Verify Plugin Bundle", error))?;
         let (executable, digest) = if bundle.manifest().launch.is_some() {
@@ -98,27 +96,21 @@ impl Installation {
             let digest = Sha256::digest(bundle.file(&executable).expect("verified executable exists")).into();
             (executable, digest)
         };
-        // One Folder per Entry and Bundle Digest: an Unchanged Bundle Reuses Its Earlier Unpacked Copy.
+        // An Unchanged Bundle Reuses Its Earlier Unpacked Copy.
         let installed = &settings.directory;
-        let parent = format!("{name}-{}", sha256[..8].iter().map(|byte| format!("{byte:02x}")).collect::<String>());
-        let path = installed.join(&parent);
-        let directory = if path.join("manifest.json").is_file() {
-            None
-        } else {
-            fs::create_dir_all(installed).map_err(|error| problem("Create Plugin Directory", error))?;
-            let staged = bundle.extract(installed).map_err(|error| problem("Install Verified Plugin Bundle", error))?;
-            let _ = fs::remove_dir_all(&path);
-            fs::rename(staged.path(), &path).map_err(|error| problem("Install Verified Plugin Bundle", error))?;
-            let _ = staged.keep();
-            Some(path.clone())
+        let base = format!("{name}-{}", sha256[..8].iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+        let (parent, fresh) = match existing(installed, &base) {
+            Some(parent) => (parent, false),
+            None => (place(&bundle, installed, &base)?, true),
         };
         let installation = Self {
-            directory,
+            folder: installed.join(&parent),
+            fresh,
             executable: format!("{parent}/{executable}"),
             digest,
         };
         if let Some(launch) = &bundle.manifest().launch {
-            Managed::launch(launch, &path).map_err(|error| {
+            Managed::launch(launch, &installation.folder).map_err(|error| {
                 Error::new("launch_program", error.to_string(), &format!("install {} at its declared location and retry", launch[0]))
             })?;
         }
@@ -130,27 +122,23 @@ impl Installation {
     pub fn digest(&self) -> [u8; 32] {
         self.digest
     }
+    /// Whether the Folder Can Still Be Used; a Delete May Have Removed It Since.
+    pub fn is_complete(&self) -> bool {
+        complete(&self.folder)
+    }
     /// Keep the Unpacked Folder; Dropping an Uncommitted Fresh Installation Removes It.
     pub fn commit(mut self) {
-        self.directory = None;
+        self.fresh = false;
     }
 }
 
 impl Drop for Installation {
     fn drop(&mut self) {
-        if let Some(directory) = self.directory.take() {
-            let _ = fs::remove_dir_all(directory);
+        if self.fresh
+            && let Err(error) = discard(&self.folder)
+        {
+            tracing::warn!(target: "harmos::plugin", path = %self.folder.display(), %error, "unused plugin installation stays until the manager opens again");
         }
-    }
-}
-
-impl Retired {
-    pub fn restore(self) -> Result<(), Error> {
-        fs::rename(&self.aside, &self.directory).map_err(|error| problem("Restore Plugin Installation", error))
-    }
-
-    pub fn purge(self) {
-        purge(&self.aside);
     }
 }
 
@@ -180,68 +168,122 @@ pub(super) fn version(saved: &SavedEntry, settings: &PluginManagerSettings) -> R
     Ok(manifest.identity.version.to_string())
 }
 
-/// Move an Installation Aside in One Step, So It Is Either Whole or Unreachable; a Missing One Is Already Gone.
-pub(super) fn retire(name: &str, executable: &str, settings: &PluginManagerSettings) -> Result<Option<Retired>, Error> {
+/// The Folder of an Installed Executable, Directly Beneath the Manager Directory.
+pub(super) fn folder(executable: &str, settings: &PluginManagerSettings) -> Result<PathBuf, Error> {
     bundle::validate_path(executable).map_err(|error| problem("Delete Plugin Installation", error))?;
     let parent = executable.split('/').next().expect("installation path has a parent");
-    let path = settings.directory.join(parent);
-    if !path.try_exists().map_err(|error| problem("Resolve Plugin Installation", error))? {
-        return Ok(None);
-    }
-    let root = settings.directory.canonicalize().map_err(|error| problem("Resolve Plugin Directory", error))?;
-    let directory = path.canonicalize().map_err(|error| problem("Resolve Plugin Installation", error))?;
-    if directory.parent() != Some(root.as_path()) {
-        return Err(Error::new(
-            "installation_path",
-            "Delete Plugin Installation",
-            "restore an installation directly beneath the manager directory",
-        ));
-    }
-    let aside = root.join(format!("{parent}{ASIDE}"));
-    rename_settled(&directory, &aside).map_err(|error| {
-        Error::new(
-            "installation_in_use",
-            format!("Remove Plugin `{name}` Installation {}: {error}", path.display()),
-            "close every program using that folder, then retry; the plugin keeps its installation until then",
-        )
-    })?;
-    Ok(Some(Retired { directory, aside }))
+    Ok(settings.directory.join(parent))
 }
 
-/// Rename a Folder, Waiting Out the Brief Locks Windows Scanners and Indexers Hold on Files a Process Just Released.
-fn rename_settled(from: &Path, to: &Path) -> std::io::Result<()> {
-    // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION; Elsewhere a Refused Rename Is Final.
-    const TRANSIENT: [i32; 2] = [5, 32];
-    let mut delay = std::time::Duration::from_millis(25);
-    for _ in 0..RENAME_ATTEMPTS {
-        match fs::rename(from, to) {
-            Err(error) if cfg!(windows) && error.raw_os_error().is_some_and(|code| TRANSIENT.contains(&code)) => {
-                std::thread::sleep(delay);
-                delay = (delay * 2).min(std::time::Duration::from_millis(400));
-            }
-            result => return result,
-        }
+/// Make a Folder Unusable, Then Remove It; After a Failure It Stays Unusable and `remove` Can Be Repeated.
+pub(super) fn discard(folder: &Path) -> io::Result<()> {
+    if matches!(folder.try_exists(), Ok(false)) {
+        return Ok(());
     }
-    fs::rename(from, to)
+    // Without Its Marker a Partly Removed Folder Could Be Taken for a Whole One, So It Is Left as It Is.
+    if let Err(error) = File::create(marker(folder)) {
+        tracing::warn!(target: "harmos::plugin", path = %folder.display(), %error, "plugin installation could not be marked for removal; it stays");
+        return Ok(());
+    }
+    remove(folder)
 }
 
-/// Remove the Installations Earlier Deletes Moved Aside but Could Not Remove.
-pub(super) fn sweep(settings: &PluginManagerSettings) {
-    let Ok(folders) = fs::read_dir(&settings.directory) else {
-        return;
+/// Remove an Unusable Folder, Then Its Marker.
+pub(super) fn remove(folder: &Path) -> io::Result<()> {
+    let absent = |error: io::Error| if error.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(error) };
+    fs::remove_dir_all(folder).or_else(absent)?;
+    fs::remove_file(marker(folder)).or_else(absent)
+}
+
+/// Folders an Earlier Manager Did Not Finish Unpacking or Removing.
+pub(super) fn leftovers(settings: &PluginManagerSettings) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(&settings.directory) else {
+        return vec![];
     };
-    for folder in folders.flatten().filter(|folder| folder.file_name().to_string_lossy().ends_with(ASIDE)) {
-        purge(&folder.path());
-    }
+    let leftover = |entry: fs::DirEntry| {
+        let name = entry.file_name().into_string().ok()?;
+        let folder = name.strip_suffix(MARKER).filter(|folder| !folder.is_empty())?;
+        // Releases up to 0.1.46 Renamed the Folder Itself Instead of Writing a Marker.
+        let renamed = entry.file_type().ok()?.is_dir();
+        Some(settings.directory.join(if renamed { &name } else { folder }))
+    };
+    entries.flatten().filter_map(leftover).collect()
 }
 
 /* === Private Functions === */
 
-/// Remove a Moved Installation; a Leftover Is Swept When the Manager Opens Again.
-fn purge(aside: &Path) {
-    if let Err(error) = fs::remove_dir_all(aside) {
-        tracing::warn!(target: "harmos::plugin", path = %aside.display(), %error, "plugin installation leftover stays until the manager opens again");
+fn marker(folder: &Path) -> PathBuf {
+    let mut path = folder.as_os_str().to_owned();
+    path.push(MARKER);
+    path.into()
+}
+
+fn complete(folder: &Path) -> bool {
+    folder.join("manifest.json").is_file() && matches!(marker(folder).try_exists(), Ok(false))
+}
+
+/// The Name of a Usable Folder That Already Holds This Bundle: `base`, or a Numbered Copy.
+fn existing(installed: &Path, base: &str) -> Option<String> {
+    let names = fs::read_dir(installed).ok()?.flatten().filter_map(|entry| entry.file_name().into_string().ok());
+    let copy = |name: &str| match name.strip_prefix(base) {
+        Some("") => true,
+        Some(rest) => rest.strip_prefix('.').is_some_and(|number| number.parse::<u32>().is_ok()),
+        None => false,
+    };
+    names.into_iter().find(|name| copy(name) && complete(&installed.join(name)))
+}
+
+/// Unpack a Bundle Into the First Free Folder: `base`, or a Numbered Copy While Earlier Ones Wait for Their Removal.
+///
+/// Files are written in place rather than renamed into it, since Windows refuses to rename a folder while a scanner reads
+/// one of its files.
+fn place(bundle: &Bundle, installed: &Path, base: &str) -> Result<String, Error> {
+    let failed = |error: &dyn std::fmt::Display| problem("Install Verified Plugin Bundle", error);
+    // Windows Also Denies Access to a Name Whose Removal Is Still Settling.
+    let taken = |error: &io::Error| matches!(error.kind(), io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied);
+    fs::create_dir_all(installed).map_err(|error| problem("Create Plugin Directory", error))?;
+    let mut refused = io::Error::from(io::ErrorKind::AlreadyExists);
+    for number in 0..COPIES {
+        let name = if number == 0 { base.to_owned() } else { format!("{base}.{number}") };
+        let folder = installed.join(&name);
+        if folder.symlink_metadata().is_ok() {
+            continue;
+        }
+        match File::create_new(marker(&folder)) {
+            Ok(_) => {}
+            Err(error) if taken(&error) => {
+                refused = error;
+                continue;
+            }
+            Err(error) => return Err(failed(&error)),
+        }
+        if let Err(error) = create(&folder) {
+            let _ = fs::remove_file(marker(&folder));
+            if taken(&error) {
+                refused = error;
+                continue;
+            }
+            return Err(failed(&error));
+        }
+        let unpacked = bundle.write(&folder).map_err(|error| failed(&error));
+        let unpacked = unpacked.and_then(|()| fs::remove_file(marker(&folder)).map_err(|error| failed(&error)));
+        if let Err(error) = unpacked {
+            // A Folder That Cannot Be Removed Now Keeps Its Marker for the Next Open.
+            let _ = remove(&folder);
+            return Err(error);
+        }
+        return Ok(name);
     }
+    Err(failed(&refused))
+}
+
+/// Create One Folder Only This User Can Read.
+fn create(folder: &Path) -> io::Result<()> {
+    #[cfg_attr(not(unix), expect(unused_mut))]
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder)
 }
 
 /* === Tests === */

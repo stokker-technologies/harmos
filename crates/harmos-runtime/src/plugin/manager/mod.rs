@@ -132,8 +132,8 @@ impl Manager {
                 let (name, settings) = (install.name.clone(), self.inner.settings.clone());
                 let unpacking = tokio::task::spawn_blocking(move || {
                     let sha256: [u8; 32] = Sha256::digest(&bytes).into();
-                    content::Installation::unpack(&name, &bytes, &sha256, &settings)
-                        .map(|installation| actor::Unpacked { installation, sha256 })
+                    let installation = content::Installation::unpack(&name, &bytes, &sha256, &settings)?;
+                    Ok::<_, Error>(actor::Unpacked { installation, sha256, bytes })
                 });
                 let unpacked = unpacking.await.map_err(|error| persistence::problem("Unpack Plugin Bundle", error))??;
                 Some(Box::new(unpacked))
@@ -500,5 +500,63 @@ mod tests {
         manager.create(entry()).await.unwrap();
         assert_eq!(manager.state_get("example".into()).await.unwrap(), host::plugins::StateGetResponse::default());
         runtime.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_install_prepared_before_a_delete_gets_its_files_back() {
+        // Install a Bundle, Then Prepare Its Reinstall, Which Finds the Files Already There
+        let root = tempfile::tempdir().unwrap();
+        let settings = PluginManagerSettings {
+            directory: root.path().join("plugins"),
+            ..settings()
+        };
+        let bytes = bundle(&settings.target);
+        let sha256: [u8; 32] = Sha256::digest(&bytes).into();
+        let (data, recovery) = backends();
+        let disk = storage(&data, &recovery);
+        let manager = Manager::new(settings.clone()).unwrap();
+        let runtime = Arc::new(start(&disk, true, Some(manager.clone())).await);
+        manager.start(&runtime).await.unwrap();
+        let install = Install {
+            source: InstallSource::Bundle(bytes.clone()),
+            ..reinstall(None, false)
+        };
+        let entry = manager.install(install.clone()).await.unwrap();
+        let installation = content::Installation::unpack("example", &bytes, &sha256, &settings).unwrap();
+        let executable = settings.directory.join(installation.executable());
+
+        // The Delete Runs First and Takes Those Files Away
+        let request = PluginsDeleteRequest {
+            name: entry.name,
+            expected_revision: entry.revision,
+        };
+        manager.delete(request).await.unwrap();
+        assert!(!executable.exists());
+
+        // The Reinstall Unpacks Them Again
+        let unpacked = Some(Box::new(actor::Unpacked { installation, sha256, bytes }));
+        manager.call(move |reply| actor::Command::Install(Box::new(install), unpacked, reply)).await.unwrap();
+        assert_eq!(std::fs::read(executable).unwrap(), b"program");
+        runtime.stop().await.unwrap();
+    }
+
+    fn bundle(target: &str) -> Vec<u8> {
+        use harmos_packaging::bundle::{self, Executable, Facility, Identity, Source};
+        let identity = Identity {
+            name: "example".into(),
+            version: "1.0.0".parse().unwrap(),
+            description: "Example Plugin".into(),
+            package: Default::default(),
+        };
+        let source = Source {
+            path: "bin/plugin",
+            bytes: b"program",
+            executable: Some(Executable {
+                facility: Facility::Sidecar,
+                target: target.into(),
+                registrations: vec![],
+            }),
+        };
+        bundle::build(identity, &[source], None, Default::default()).unwrap().bytes().to_vec()
     }
 }

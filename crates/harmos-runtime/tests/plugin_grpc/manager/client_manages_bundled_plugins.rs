@@ -24,14 +24,13 @@ use tokio::{
 use super::support::{self, Backends, Host};
 use crate::plugin_grpc;
 use harmos_packaging::bundle::{self, Executable, Facility, Identity, Source};
+use harmos_protocol::host::PluginEntry;
 use harmos_protocol::host::PluginState;
 use harmos_protocol::host::PluginsDeleteRequest;
 use harmos_protocol::host::PluginsRestartRequest;
 use harmos_protocol::host::PluginsWatchRequest;
 use harmos_protocol::host::{PluginValue, PluginsSetRequest};
-use harmos_protocol::model::Failure;
 use harmos_runtime::plugin::manager::{Install, InstallSource};
-use prost::Message;
 
 /* === Tests === */
 
@@ -259,7 +258,7 @@ async fn client_manages_bundled_plugins() {
         .await
         .unwrap();
     assert!(second.exited().await.success());
-    assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
+    support::settled(root.path(), &[]).await;
     assert!(host.client.list(support::list()).await.unwrap().into_inner().entries.is_empty());
     drop(watch);
     host.close().await;
@@ -302,7 +301,7 @@ async fn cancelled_startup_is_reaped_before_immediate_delete() {
         })
         .await
         .unwrap();
-    assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
+    support::settled(root.path(), &[]).await;
     host.close().await;
 }
 
@@ -349,7 +348,7 @@ async fn failed_readiness_is_reaped_before_immediate_delete() {
         })
         .await
         .unwrap();
-    assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
+    support::settled(root.path(), &[]).await;
     host.close().await;
 }
 
@@ -416,7 +415,7 @@ async fn restart_during_startup_reaps_before_reusing_the_installation() {
         .await
         .unwrap();
     process.assert_exited().await;
-    assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
+    support::settled(root.path(), &[]).await;
     host.close().await;
 }
 
@@ -458,7 +457,7 @@ async fn command_bundle_installs_starts_restarts_and_deletes() {
         .await
         .unwrap();
     second.assert_exited().await;
-    assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
+    support::settled(root.path(), &[]).await;
     drop(watch);
     host.close().await;
 }
@@ -473,7 +472,7 @@ async fn command_bundle_reports_missing_program_at_install_and_activation() {
     let failure = *host.install("missing-program", content, false).await.unwrap_err().0;
     assert!(failure.message.contains("missing-interpreter"), "{failure:?}");
     assert!(failure.action.contains("install ./bin/missing-interpreter"), "{failure:?}");
-    assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
+    support::settled(root.path(), &[]).await;
 
     // Removing an Installed Program Produces the Same Actionable Activation Error.
     let program = format!("./bin/interpreter{}", env::consts::EXE_SUFFIX);
@@ -506,59 +505,101 @@ async fn command_bundle_reports_missing_program_at_install_and_activation() {
 }
 
 #[tokio::test]
-async fn a_delete_that_cannot_move_the_installation_keeps_the_plugin() {
-    // Serve a Managed Plugin, Then Occupy the Name Its Installation Moves Aside To
+async fn a_plugin_is_deleted_and_reinstalled_while_its_files_are_in_use() {
+    // Serve a Managed Plugin Whose Files Another Program Holds
     let root = tempfile::tempdir().unwrap();
     let backends = Backends::new();
     let mut host = Host::start(root.path(), &backends).await;
     let content = support::bundle(true);
-    let mut watch = host
+    let mut watch = support::watch(&host, "example_plugin").await;
+    host.install("example_plugin", content.clone(), true).await.unwrap();
+    let ready = support::state(&mut watch, "example_plugin", PluginState::Ready, 1).await;
+    let installation = support::installations(root.path()).pop().unwrap();
+    let held = support::Held::hold(&installation);
+
+    // Delete Removes the Entry at Once and Leaves the Files That Cannot Go Yet
+    delete(&mut host, ready).await;
+    assert!(host.client.list(support::list()).await.unwrap().into_inner().entries.is_empty());
+    assert!(installation.exists());
+
+    // The Same Bundle Installs, Serves and Deletes Again Meanwhile, Without the Held Files
+    for _ in 0..2 {
+        let mut watch = support::watch(&host, "example_plugin").await;
+        host.install("example_plugin", content.clone(), true).await.unwrap();
+        let ready = support::state(&mut watch, "example_plugin", PluginState::Ready, 1).await;
+        assert_eq!(support::installations(root.path()).len(), 2);
+        delete(&mut host, ready).await;
+        support::settled(root.path(), &[&installation]).await;
+    }
+
+    // Once the Program Lets Go, the Running Manager Removes the Old Files and Nothing Else
+    let mut watch = support::watch(&host, "example_plugin").await;
+    host.install("example_plugin", content, true).await.unwrap();
+    let ready = support::state(&mut watch, "example_plugin", PluginState::Ready, 1).await;
+    let current = support::installations(root.path()).into_iter().find(|path| *path != installation).unwrap();
+    held.release();
+    support::settled(root.path(), &[&current]).await;
+    let restarted = host
         .client
-        .watch(PluginsWatchRequest {
-            name: Some("example_plugin".into()),
-            at: None,
+        .restart(PluginsRestartRequest {
+            name: ready.name,
+            expected_revision: ready.revision,
         })
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .entry
+        .unwrap();
+    let ready = support::state(&mut watch, "example_plugin", PluginState::Ready, restarted.activation).await;
+    delete(&mut host, ready).await;
+    support::settled(root.path(), &[]).await;
+    drop(watch);
+    host.close().await;
+}
+
+#[tokio::test]
+async fn a_restarted_manager_finishes_what_the_last_one_left() {
+    // Stop the Host While a Deleted Plugin's Files Are Still Held
+    let root = tempfile::tempdir().unwrap();
+    let backends = Backends::new();
+    let mut host = Host::start(root.path(), &backends).await;
+    let content = support::bundle(true);
+    let mut watch = support::watch(&host, "example_plugin").await;
+    host.install("example_plugin", content.clone(), true).await.unwrap();
+    let ready = support::state(&mut watch, "example_plugin", PluginState::Ready, 1).await;
+    let installation = support::installations(root.path()).pop().unwrap();
+    let held = support::Held::hold(&installation);
+    delete(&mut host, ready).await;
+    drop(watch);
+    host.close().await;
+
+    // The Next Host Installs the Same Bundle Beside the Held Files
+    let host = Host::start(root.path(), &backends).await;
+    let mut watch = support::watch(&host, "example_plugin").await;
+    host.install("example_plugin", content.clone(), true).await.unwrap();
+    support::state(&mut watch, "example_plugin", PluginState::Ready, 1).await;
+    let current = support::installations(root.path()).into_iter().find(|path| *path != installation).unwrap();
+    drop(watch);
+    host.close().await;
+
+    // An Interrupted Install and a Folder Renamed by an Earlier Release Are Cleaned Up Too
+    held.release();
+    let plugins = root.path().join("plugins");
+    for folder in ["partial", "renamed.deleted"] {
+        fs::create_dir_all(plugins.join(folder)).unwrap();
+        fs::write(plugins.join(folder).join("manifest.json"), b"{").unwrap();
+    }
+    fs::write(plugins.join("partial.deleted"), b"").unwrap();
+    let mut host = Host::start(root.path(), &backends).await;
+    support::settled(root.path(), &[&current]).await;
+
+    // The Remaining Installation Is Reused Rather Than Unpacked Again
+    let mut watch = support::watch(&host, "example_plugin").await;
     host.install("example_plugin", content, true).await.unwrap();
     let ready = support::state(&mut watch, "example_plugin", PluginState::Ready, 1).await;
-    let installation = fs::read_dir(root.path().join("plugins")).unwrap().next().unwrap().unwrap().path();
-    let folder = installation.file_name().unwrap().to_str().unwrap().to_owned();
-    let obstacle = root.path().join("plugins").join(format!("{folder}.deleted"));
-    fs::create_dir(&obstacle).unwrap();
-    fs::write(obstacle.join("occupied"), b"").unwrap();
-
-    // The Failed Delete Names the Plugin, Its Installation and What to Do
-    let error = host
-        .client
-        .delete(PluginsDeleteRequest {
-            name: ready.name.clone(),
-            expected_revision: ready.revision.clone(),
-        })
-        .await
-        .unwrap_err();
-    let failure = Failure::decode(error.details()).unwrap();
-    assert_eq!(failure.plugin, "example_plugin", "{failure:?}");
-    assert!(failure.message.contains("`example_plugin`") && failure.message.contains(&folder), "{failure:?}");
-    assert!(failure.action.contains("close every program using that folder"), "{failure:?}");
-
-    // The Entry Keeps Its Whole Installation and Serves Again
-    let revived = support::state(&mut watch, "example_plugin", PluginState::Ready, ready.activation + 1).await;
-    assert!(installation.join("manifest.json").is_file());
-    assert_eq!(host.client.list(support::list()).await.unwrap().into_inner().entries.len(), 1);
-
-    // Once the Name Is Free, Delete Removes the Entry and Its Files
-    fs::remove_dir_all(&obstacle).unwrap();
-    host.client
-        .delete(PluginsDeleteRequest {
-            name: revived.name,
-            expected_revision: revived.revision,
-        })
-        .await
-        .unwrap();
-    assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
-    assert!(host.client.list(support::list()).await.unwrap().into_inner().entries.is_empty());
+    assert_eq!(support::installations(root.path()), [current]);
+    delete(&mut host, ready).await;
+    support::settled(root.path(), &[]).await;
     drop(watch);
     host.close().await;
 }
@@ -597,7 +638,17 @@ async fn a_killed_launcher_takes_its_serving_child_and_delete_frees_the_installa
         })
         .await
         .unwrap();
-    assert_eq!(fs::read_dir(root.path().join("plugins")).unwrap().count(), 0);
+    support::settled(root.path(), &[]).await;
     drop(watch);
     host.close().await;
+}
+
+/* === Private Functions === */
+
+async fn delete(host: &mut Host, entry: PluginEntry) {
+    let request = PluginsDeleteRequest {
+        name: entry.name,
+        expected_revision: entry.revision,
+    };
+    host.client.delete(request).await.unwrap();
 }

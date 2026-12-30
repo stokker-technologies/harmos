@@ -54,6 +54,7 @@ use harmos_protocol::host::PluginState;
 use harmos_protocol::host::PluginValue;
 use harmos_protocol::host::PluginsCreateRequest;
 use harmos_protocol::host::PluginsListRequest;
+use harmos_protocol::host::PluginsWatchRequest;
 use harmos_protocol::host::PluginsWatchResponse;
 use harmos_protocol::host::plugin_change::Kind;
 use harmos_protocol::host::plugin_placement;
@@ -103,6 +104,16 @@ pub struct Peer {
     pub url: String,
     pub description: InstanceGetResponse,
     child: Child,
+}
+
+/// Another Program's Hold on an Installation: Its Files Cannot All Be Removed Until It Is Released.
+///
+/// On Unix the folder refuses changes instead, which the superuser would bypass.
+pub struct Held {
+    #[cfg(windows)]
+    _file: fs::File,
+    #[cfg(unix)]
+    folder: PathBuf,
 }
 
 /* === Enums === */
@@ -190,6 +201,33 @@ impl Host {
                 settings: Default::default(),
             })
             .await
+    }
+}
+
+impl Held {
+    pub fn hold(installation: &Path) -> Self {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let _file = fs::OpenOptions::new().read(true).share_mode(0).open(installation.join("manifest.json")).unwrap();
+            Self { _file }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(installation, fs::Permissions::from_mode(0o500)).unwrap();
+            Self { folder: installation.into() }
+        }
+    }
+    pub fn release(self) {}
+}
+impl Drop for Held {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&self.folder, fs::Permissions::from_mode(0o700));
+        }
     }
 }
 
@@ -288,6 +326,24 @@ pub fn remote(name: &str, url: &str) -> PluginsCreateRequest {
 }
 pub fn list() -> PluginsListRequest {
     PluginsListRequest { at: None }
+}
+pub async fn watch(host: &Host, name: &str) -> Streaming<PluginsWatchResponse> {
+    let request = PluginsWatchRequest { name: Some(name.into()), at: None };
+    host.client.clone().watch(request).await.unwrap().into_inner()
+}
+/// The Folders in the Manager Directory, Including Ones That Wait for Their Removal.
+pub fn installations(root: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(root.join("plugins")).unwrap();
+    entries.map(|entry| entry.unwrap().path()).filter(|path| path.is_dir()).collect()
+}
+/// Wait Until the Manager Directory Holds Only `kept` and Their Markers, However Long Windows Holds the Rest.
+pub async fn settled(root: &Path, kept: &[&Path]) {
+    let removed = |path: PathBuf| {
+        !kept.iter().any(|kept| path.to_str().unwrap().strip_suffix(".deleted").map_or(path == **kept, |path| Path::new(path) == *kept))
+    };
+    while fs::read_dir(root.join("plugins")).unwrap().any(|entry| removed(entry.unwrap().path())) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 pub async fn state(watch: &mut Streaming<PluginsWatchResponse>, name: &str, state: PluginState, activation: u64) -> PluginEntry {
     loop {
