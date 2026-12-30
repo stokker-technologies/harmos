@@ -55,49 +55,6 @@ def download_url(settings: dict, tag: str, name: str) -> str:
     return f"{base}/{settings['project_id']}/-/releases/{quoted.replace('/', '/downloads/', 1)}"
 
 
-def classify(settings: dict, name: str) -> dict:
-    for family in ("proto", "compliance", "reports", "docs"):
-        if name.startswith(f"{settings['product']}-{family}-") and name.endswith(".zip"):
-            return {"kind": family, "os": "any", "arch": "any", "format": "zip"}
-    if name == "benchmarks.json":
-        return {"kind": "benchmarks", "os": "any", "arch": "any", "format": "json"}
-    match = re.fullmatch(r"harmos-conformance-.+-(x86_64|aarch64)-[a-z0-9_]+-(linux|windows|darwin).*(\.zip|\.tar\.gz)", name)
-    if match:
-        return {"kind": "conformance", "os": {"darwin": "macos"}.get(match[2], match[2]), "arch": match[1], "format": match[3][1:]}
-    raise policy.ToolError(
-        f"unsupported release download: {name}; Regenerate the staged release inventory from complete release-profile packages"
-    )
-
-
-def downloads(settings: dict, *, version: str, channel: str, tag: str, published: str, files: list[dict], sums: str) -> dict:
-    """Classify And Link Payloads; The Index And Checksums Stay Outside Their Own Inventory."""
-    digests = {}
-    for line in sums.splitlines():
-        digest, separator, name = line.partition("  ")
-        if not separator or name in digests:
-            raise policy.ToolError(
-                "invalid or duplicate SHA256SUMS entry; Regenerate the staged release inventory from complete release-profile packages"
-            )
-        digests[name] = digest
-    artifacts = []
-    for item in sorted(files, key=lambda entry: entry["name"]):
-        digest = digests.get(item["name"])
-        if digest is None:
-            raise policy.ToolError(
-                f"SHA256SUMS does not list {item['name']}; Regenerate the staged release inventory from complete release-profile packages"
-            )
-        artifacts.append(
-            {
-                **classify(settings, item["name"]),
-                "name": item["name"],
-                "url": download_url(settings, tag, item["name"]),
-                "size": item["size"],
-                "sha256": digest,
-            }
-        )
-    return {"version": version, "channel": channel, "tag": tag, "pub_date": published, "artifacts": artifacts}
-
-
 def upload_manifest(directory: Path, root: Path, files: list[dict]) -> None:
     entries = [{**item, "path": (root / item["path"]).relative_to(directory).as_posix()} for item in files]
     policy.write_json(root / "upload.json", {"format_version": 1, "assets": entries})

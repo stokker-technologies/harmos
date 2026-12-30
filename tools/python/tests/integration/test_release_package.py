@@ -16,6 +16,7 @@ import hashlib
 import io
 import json
 import os
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -162,6 +163,12 @@ class ReleasePackage(unittest.TestCase):
                     conformance.package(directory, "release", target)
                     packaged = directory / "target/package/release" / target
                     archive = packaged / "rust" / layout.conformance_name(directory, settings, target, "1.2.3")
+                    for name, text in (
+                        ("LICENSE", "Fixture License"),
+                        ("NOTICE", "Fixture Notice"),
+                        ("THIRD-PARTY-NOTICES", "fixture 1.0"),
+                    ):
+                        self.assertIn(text, _member(archive, name))
                     for name in ("harmos-conformance", "harmos-conformance-plugin"):
                         self.assertEqual(harmos_tools.package.run.binary_bytes(archive, name + suffix), (name + target).encode())
                     rust = json.loads((packaged / "compliance/crates" / abi / "workspace.cdx.json").read_text())
@@ -186,5 +193,22 @@ class ReleasePackage(unittest.TestCase):
 # === Public Functions === #
 
 # === Private Functions === #
+
+
+def _member(path: Path, name: str) -> str:
+    if path.suffix == ".zip":
+        bundle = zipfile.ZipFile(path)
+        try:
+            return bundle.read(name).decode()
+        finally:
+            bundle.close()
+    bundle = tarfile.open(path)
+    try:
+        stream = bundle.extractfile(name)
+        assert stream is not None
+        return stream.read().decode()
+    finally:
+        bundle.close()
+
 
 # === Entry Point === #

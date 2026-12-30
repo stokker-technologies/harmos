@@ -1,0 +1,18 @@
+# ***
+#
+# Harmos
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# Vulnerabilities Accepted for a Limited Time. The Owner Decides on Each One; Every Release Publishes This File.
+# After Its End Date an Exception No Longer Counts, and the Vulnerability Stops the Release Again.
+#
+# [[exception]]
+# id = "RUSTSEC-2026-0001"
+# package = "example"
+# version = "1.2.3"
+# reason = "Why Harmos Is Safe Meanwhile, and What Removes the Exception"
+# owner = "Name"
+# expires = 2027-01-31

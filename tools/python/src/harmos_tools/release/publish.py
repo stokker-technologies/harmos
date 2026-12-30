@@ -21,8 +21,7 @@ import harmos_tools.release.assets
 import harmos_tools.release.requirements
 import harmos_tools.release.source
 
-from ..package.changelog import notes
-from . import layout, pins, policy, registry, version
+from . import layout, pins, policy, registry, signing, text, version
 
 # Type Checking Imports
 
@@ -38,10 +37,9 @@ from . import layout, pins, policy, registry, version
 # === Public Functions === #
 
 
-def run(directory: Path, settings: dict) -> None:
-    """Stage And Publish Exactly The Manifest's Downloads From The Protected Release Tag."""
+def stage(directory: Path, settings: dict) -> None:
+    """Stage The Downloads Of The Protected Release Tag."""
     tag = harmos_tools.release.source.release_tag(directory)
-    sha = harmos_tools.release.source.revision(directory)
     version.run(directory, "check")
     registry.require_tag(directory, tag)
     pins.check(directory)
@@ -52,12 +50,20 @@ def run(directory: Path, settings: dict) -> None:
             "release.targets must declare the required OS/architecture targets; "
             "Inspect the protected release revision and staged inventory before publishing"
         )
-    root = harmos_tools.release.assets.staging_root(directory)
     harmos_tools.release.assets.stage(directory, settings, tag, targets)
+
+
+def run(directory: Path, settings: dict) -> None:
+    """Upload Exactly The Staged And Signed Downloads."""
+    tag = harmos_tools.release.source.release_tag(directory)
+    sha = harmos_tools.release.source.revision(directory)
+    registry.require_tag(directory, tag)
+    root = harmos_tools.release.assets.staging_root(directory)
+    signing.verify(directory, settings, root / harmos_tools.release.assets.SHARED)
     files = layout.uploads(directory, staged=True)
     state = {"sha": sha, "tag": tag, "name": tag, "files": {}}
     if settings["provider"] == "github":
-        release = registry.draft(settings, tag, sha, notes(directory, tag, tagged=True))
+        release = registry.draft(settings, tag, sha, text.release(directory, settings, tag, tagged=True))
         state["release_id"] = (release or {})["id"]
         for item in files:
             data = harmos_tools.release.assets.read(directory, item)

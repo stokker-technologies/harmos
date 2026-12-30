@@ -30,6 +30,7 @@ The tasks and folders of the Harmos repository. To get started, see [Contributin
 | `lint`, `format` | One of these alone | `--language`, `--extended` |
 | `generate` | Writes the bindings again after a change in `proto/` | `--language`, `--check` |
 | `bench` | Runs benchmarks and compares them with `dev` | `--tier`, `--filter` |
+| `audit` | Checks the locked dependencies for known vulnerabilities | `--record` |
 | `package` | Builds packages | `--language`, `--profile` |
 | `docs:serve`, `docs:build` | Shows or builds this website | `--release`, `--archive` |
 
@@ -57,7 +58,7 @@ Each layer has a time limit in `tools/project.toml`. It is there to end a test t
 | Workflow | Runs | Does |
 | --- | --- | --- |
 | `CI` | On pull requests and `dev` | Checks and tests what the change affects |
-| `Nightly` | Every four hours, if `dev` changed | Everything, with coverage and benchmarks, and publishes a nightly build |
+| `Nightly` | Every four hours, if `dev` changed | Everything, with coverage and benchmarks, and publishes a nightly build. The dependency audit runs every time |
 | `Release` | When a maintainer starts it | Prepares, tags and publishes a version |
 
 `Check / CI / Required` sums up a pull request. A change that touches only documentation runs only the documentation jobs.
@@ -68,7 +69,10 @@ Each layer has a time limit in `tools/project.toml`. It is there to end a test t
 2. When that is merged and its checks have passed, the workflow sets the tag.
 3. The tag builds everything again, publishes the crates and the Python package, and attaches the downloads to a GitHub release.
 
-`mise run release:publish -- --dry` and `mise run release:rehearse` try this without publishing.
+`mise run release:rehearse` tries this without publishing.
+
+A known vulnerability in a dependency stops a release, unless `tools/config/audit-exceptions.toml` accepts it with a reason, an
+owner and an end date.
 
 A release may not depend on crates from Git. `dev` may.
 

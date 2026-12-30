@@ -5,20 +5,20 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # ***
-"""Collect Nightly Measurements And Raw Reports"""
+"""Collect Nightly Measurements And Test Results"""
 
 # === Imports === #
 
 # Standard Library Imports
 import json
 import math
-import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
 # Third Party Imports
 # Local Imports
 from ..build import paths
+from ..test import report
 from . import policy
 
 # Type Checking Imports
@@ -120,23 +120,31 @@ def collect(directory: Path) -> tuple[dict, list[Path]]:
     return {"coverage": coverage, "benchmarks": benchmarks, "errors": errors}, files
 
 
-def stage(directory: Path, shared: Path, version: str) -> list[Path]:
-    """Package Available Measurements And Raw Evidence In The Release Inventory."""
-    summary, files = collect(directory)
-    source = directory / "target/nightly-reports"
+def summary(directory: Path) -> dict | None:
+    """Count the Tests of This Run's Reports by System and Layer; None Without Any Report."""
+    collected, files = collect(directory)
+    suites = []
+    for path in files:
+        # The Coverage Lane Runs the Same Tests Again.
+        if path.name != "junit.xml" or "coverage" in path.parts:
+            continue
+        layer, _, language = path.parent.name.rpartition("-")
+        outcomes = [case.outcome for case in report.cases(path.read_text(encoding="utf-8"), layer, language, "")]
+        counts = {outcome: outcomes.count(outcome) for outcome in ("passed", "failed", "skipped")}
+        suites.append({"system": path.parent.parent.name, "language": language, "layer": layer, "tests": len(outcomes), **counts})
+    if not suites:
+        return None
+    suites.sort(key=lambda row: (row["system"], row["language"], row["layer"]))
+    coverage = [{"language": row["language"], "line_percent": round(row["line_percent"], 2)} for row in collected["coverage"]]
+    return {"suites": suites, "coverage": coverage}
+
+
+def stage(directory: Path, shared: Path, version: str) -> Path:
+    """Publish Available Measurements In The Release Inventory; Raw Reports Stay in the Pipeline."""
+    collected, _ = collect(directory)
     index = shared / "benchmarks.json"
-    benchmarks = sorted(summary["benchmarks"], key=identity)
-    policy.write_json(index, {"schema": SCHEMA, "version": version, "benchmarks": benchmarks})
-    destination = shared / f"harmos-reports-{version}.zip"
-    archive = zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED)
-    try:
-        archive.write(index, "benchmarks.json")
-        archive.writestr("summary.json", json.dumps(summary, indent=2) + "\n")
-        for path in files:
-            archive.write(path, path.relative_to(source).as_posix())
-    finally:
-        archive.close()
-    return [destination, index]
+    policy.write_json(index, {"schema": SCHEMA, "version": version, "benchmarks": sorted(collected["benchmarks"], key=identity)})
+    return index
 
 
 def table(summary: dict, results: dict, url: str) -> str:
@@ -153,7 +161,7 @@ def table(summary: dict, results: dict, url: str) -> str:
             lines.append(f"| Benchmark / {name} | +{change:.1f}% (limit {row['threshold_percent']:g}%) |")
     for row in summary.get("errors", []):
         name = row["report"].replace("|", "\\|")
-        lines.append(f"| Report / {name} | Incomplete; raw output retained |")
+        lines.append(f"| Report / {name} | Incomplete; see suite results |")
     for name, job in sorted(results.items()):
         lines.append(f"| Suite / {name} | {job['result']} |")
     lines.append(f"| Run | [Workflow Results]({url}) |")

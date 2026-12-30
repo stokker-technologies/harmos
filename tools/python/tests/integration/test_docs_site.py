@@ -28,7 +28,7 @@ from unittest import mock
 
 # Local Imports
 from harmos_tools.docs import image, site
-from harmos_tools.release import assets, policy
+from harmos_tools.release import policy
 
 # Type Checking Imports
 
@@ -45,29 +45,6 @@ SETTINGS = {"product": "harmos", "provider": "github", "repository": "example/ha
 
 
 class DocumentationSiteTests(unittest.TestCase):
-    def test_stable_staging_requires_the_matching_entry_and_version(self) -> None:
-        scratch = tempfile.TemporaryDirectory()
-        try:
-            root = Path(scratch.name)
-            shared = root / "staging/any"
-            shared.mkdir(parents=True)
-            with self.assertRaises(policy.ToolError):
-                assets.documentation_archive(root, shared.parent, "v1.2.3", "stable")
-            self.assertIsNone(assets.documentation_archive(root, shared.parent, "v1.2.3", "nightly"))
-            destination = root / site.OUTPUT / site.ARCHIVE
-            destination.parent.mkdir(parents=True)
-            for entry, version in (("dev", "1.2.3"), ("1.2", "1.2.2"), ("1.2", "1.2.3")):
-                destination.write_bytes(self.archive(root, entry, version).read_bytes())
-                if (entry, version) != ("1.2", "1.2.3"):
-                    with self.assertRaises(policy.ToolError):
-                        assets.documentation_archive(root, shared.parent, "v1.2.3", "stable")
-                    continue
-                staged = assets.documentation_archive(root, shared.parent, "v1.2.3", "stable")
-                assert staged is not None
-                self.assertEqual(staged.read_bytes(), destination.read_bytes())
-        finally:
-            scratch.cleanup()
-
     def test_archive_is_reproducible_and_has_entry_relative_members(self) -> None:
         scratch = tempfile.TemporaryDirectory()
         try:

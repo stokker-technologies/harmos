@@ -227,10 +227,16 @@ class WorkflowTaskTests(unittest.TestCase):
 
     def test_publication_selectors_preserve_guards_and_default_order(self) -> None:
         selections = [
-            (["--stage", "assets"], [("release:publish:assets",)], [("release.checks",), ("release.run", "identity")]),
+            (["--stage", "stage"], [("release:publish:stage",)], [("release.checks",), ("release.run", "identity")]),
+            (["--stage", "sign"], [("release:publish:sign",)], []),
+            (["--stage", "assets"], [("release:publish:assets",)], []),
             (["--stage", "rust"], [("release:publish:rust",)], []),
             (["--stage", "finalize"], [("release:publish:finalize",)], []),
-            ([], [("release:publish:assets",), ("release:publish:finalize",)], [("release.checks",), ("release.run", "identity")]),
+            (
+                [],
+                [("release:publish:stage",), ("release:publish:sign",), ("release:publish:assets",), ("release:publish:finalize",)],
+                [("release.checks",), ("release.run", "identity")],
+            ),
         ]
         for arguments, expected_tasks, expected_modules in selections:
             events = []

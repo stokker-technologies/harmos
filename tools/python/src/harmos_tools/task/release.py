@@ -56,11 +56,13 @@ def run(options: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             nightly.publish(root)
         return 0
     if operation == "publish":
-        if options.stage in (None, "assets") and os.environ.get("GITHUB_ACTIONS"):
+        if options.stage in (None, "stage") and os.environ.get("GITHUB_ACTIONS"):
             execute.module("release.checks")
             execute.module("release.run", "identity")
         if options.stage:
             return execute.task(f"release:publish:{options.stage}", *options.arguments)
+        execute.task("release:publish:stage")
+        execute.task("release:publish:sign")
         execute.task("release:publish:assets")
         return execute.task("release:publish:finalize")
     if operation == "prepare" and options.review:

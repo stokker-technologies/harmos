@@ -24,7 +24,7 @@ import harmos_tools.release.python_registry
 import harmos_tools.release.requirements
 import harmos_tools.release.source
 
-from . import layout, policy, version
+from . import layout, policy, text, version
 
 # Type Checking Imports
 
@@ -77,8 +77,8 @@ def run(
     credentials = policy.CredentialScope(settings, profile=profile)
     try:
         harmos_tools.release.requirements.refuse_overrides(directory)
-        revision = harmos_tools.release.source.revision(directory) if stage_only else None
-        stage(directory, settings, profile=profile, targets=targets, channel=channel, source_revision=revision)
+        stage(directory, settings, profile=profile, targets=targets, channel=channel)
+        print(text.release(directory, settings, harmos_tools.release.source.release_tag(directory), channel))
         if not stage_only:
             # On Stable The Crate Dry Run Refuses Git Pins; Nightly Reports Them As Pending.
             harmos_tools.release.crates.rehearse(directory, skip_published=False, channel=channel)
@@ -95,8 +95,6 @@ def stage(
     profile: str,
     targets: list[str],
     channel: str,
-    source_revision: str | None = None,
-    release_notes: str | None = None,
 ) -> None:
     """Stage Every Target's Packages Like A Release And Run The Native Downloads From Them, Offline."""
     tag = harmos_tools.release.source.release_tag(directory)
@@ -108,9 +106,7 @@ def stage(
             f"{profile} packages are missing for release targets: {', '.join(missing)}; "
             "Build complete packages for the selected profile and declared release targets before rehearsal"
         )
-    harmos_tools.release.assets.stage(
-        directory, settings, tag, targets, profile=profile, source_revision=source_revision, release_notes=release_notes, channel=channel
-    )
+    harmos_tools.release.assets.stage(directory, settings, tag, targets, profile=profile, channel=channel)
     files = layout.uploads(directory, staged=True)
     harmos_tools.release.assets.checksums(
         root / harmos_tools.release.assets.SHARED / harmos_tools.release.assets.SUMS, {item["name"]: item for item in files}

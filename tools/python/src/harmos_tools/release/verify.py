@@ -22,7 +22,7 @@ import harmos_tools.release.conformance
 import harmos_tools.release.source
 
 from .. import temporary
-from . import layout, policy, registry
+from . import layout, policy, registry, signing
 
 # Type Checking Imports
 
@@ -76,7 +76,7 @@ def run(directory: Path, settings: dict) -> None:
             data = registry.verify_download(settings, downloads[name], item)
             policy.inside(root, name).write_bytes(data)
         harmos_tools.release.assets.checksums(root / harmos_tools.release.assets.SUMS, inventory)
-        registry.verify_signatures(directory, settings, root, list(inventory))
+        signing.verify(directory, settings, root)
         native = harmos_tools.release.source.native_target(settings)
         harmos_tools.release.conformance.verify(directory, settings, "release", native, root)
     finally:

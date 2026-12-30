@@ -33,6 +33,7 @@ import harmos_tools.release.python_registry
 import harmos_tools.release.rehearse
 import harmos_tools.release.requirements
 import harmos_tools.release.source
+import harmos_tools.release.text
 import harmos_tools.task.execute
 from harmos_tools.ci import tasks
 from harmos_tools.release import policy, registry
@@ -154,16 +155,16 @@ class PythonPublicationTests(unittest.TestCase):
             with (
                 self.subTest(channel=channel),
                 patch.object(harmos_tools.release.source, "continuous_integration", return_value=False),
+                patch.object(harmos_tools.release.source, "release_tag", return_value="v1.2.3"),
                 patch.object(harmos_tools.release.requirements, "refuse_overrides"),
                 patch.object(harmos_tools.release.rehearse, "stage") as stage,
+                patch.object(harmos_tools.release.text, "release", return_value=""),
                 patch.object(harmos_tools.release.crates, "rehearse") as crates,
                 patch.object(harmos_tools.release.python_registry, "publish") as python,
             ):
                 settings = {"targets": ["fixture"]}
                 harmos_tools.release.rehearse.run(self.root, settings, target="fixture", channel=channel)
-            stage.assert_called_once_with(
-                self.root, settings, profile="release", targets=["fixture"], channel=channel, source_revision=None
-            )
+            stage.assert_called_once_with(self.root, settings, profile="release", targets=["fixture"], channel=channel)
             crates.assert_called_once_with(self.root, skip_published=False, channel=channel)
             python.assert_called_once_with(self.root, settings, dry_run=True)
 
@@ -182,7 +183,10 @@ class PythonPublicationTests(unittest.TestCase):
             patch.object(harmos_tools.task.execute, "module") as module,
         ):
             tasks.dispatch(["release:publish", "--channel", "stable"])
-            self.assertEqual([call.args for call in task.call_args_list], [("release:publish:assets",), ("release:publish:finalize",)])
+            self.assertEqual(
+                [call.args for call in task.call_args_list],
+                [(f"release:publish:{stage}",) for stage in ("stage", "sign", "assets", "finalize")],
+            )
             module.assert_not_called()
 
     def test_pypi_rejects_nightly_and_stage_selection(self) -> None:

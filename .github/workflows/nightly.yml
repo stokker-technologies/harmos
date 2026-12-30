@@ -85,6 +85,25 @@ jobs:
       run: mise run ci:impact -- --event nightly
     env:
       MISE_ENABLE_TOOLS: python,uv
+  audit:
+    # New Vulnerabilities Appear Without a Commit, So This Runs Even When Nothing Else Does.
+    name: Check / Audit
+    if: github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/release/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - name: Audit Dependencies
+      run: mise run audit
+    env:
+      MISE_ENABLE_TOOLS: aqua:google/osv-scanner,python,uv
+    permissions:
+      contents: read
   docs:
     name: Build
     needs: [freshness]
@@ -243,6 +262,7 @@ jobs:
   report:
     needs:
     - impact
+    - audit
     - docs
     - check
     - rehearsal

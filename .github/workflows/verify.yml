@@ -77,7 +77,7 @@ jobs:
         key: ${{ steps.setup.outputs.uv-cache-primary-key }}
         path: ${{ steps.setup.outputs.uv-path }}
     env:
-      MISE_ENABLE_TOOLS: git-cliff,go,node,python,rust,uv
+      MISE_ENABLE_TOOLS: git-cliff,go,minisign,node,python,rust,uv
       PROFILE: ${{ inputs.profile }}
       RELEASE_BUILD_RUN_ID: ${{ inputs.build-run }}
       RELEASE_BUILD_SHA: ${{ inputs.build-sha }}

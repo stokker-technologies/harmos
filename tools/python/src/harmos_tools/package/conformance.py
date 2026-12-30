@@ -50,7 +50,12 @@ def package(directory: Path, profile: str, target: str) -> None:
         (harmos_tools.package.run.regular(build, f"bin/{name}{suffix}"), name + suffix)
         for name in ("harmos-conformance", "harmos-conformance-plugin")
     ]
+    # The Archive Carries the Same Notices as the Compliance Download.
+    compliance = output / "compliance"
+    sbom.generate(directory, abi, compliance)
     inputs.append((harmos_tools.package.run.regular(directory, "LICENSE"), "LICENSE"))
+    inputs.append((harmos_tools.package.run.regular(directory, "NOTICE"), "NOTICE"))
+    inputs.append((harmos_tools.package.run.regular(compliance, "THIRD-PARTY-NOTICES"), "THIRD-PARTY-NOTICES"))
     if suffix:
         archive = zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED)
         try:
@@ -71,7 +76,6 @@ def package(directory: Path, profile: str, target: str) -> None:
                     stream.close()
         finally:
             archive.close()
-    sbom.generate(directory, abi, output / "compliance")
 
 
 # === Private Functions === #

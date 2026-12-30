@@ -11,7 +11,6 @@
 
 # Standard Library Imports
 import hashlib
-import json
 import os
 import re
 import sys
@@ -23,7 +22,7 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 from .. import temporary
-from . import assets, conformance, layout, policy, registry, rehearse, reports, requirements, source
+from . import assets, compliance, conformance, layout, policy, registry, rehearse, reports, requirements, source, text
 
 # Type Checking Imports
 
@@ -69,21 +68,15 @@ def publish(directory: Path) -> None:
         )
 
     source_run = f"[{identifier}]({url})"
-    endpoint = f"releases/tags/{TAG}" if github else f"releases/{TAG}"
-    previous = registry.document(settings, endpoint, channel=True)
-    previous_notes = (previous or {}).get("body" if github else "description", "")
     credentials = policy.CredentialScope(settings, profile=PROFILE)
     try:
         requirements.refuse_overrides(directory)
-        content = _notes(directory, settings, sha, source_run, previous_notes)
-        rehearse.stage(
-            directory, settings, profile=PROFILE, targets=list(settings.get("targets", [])), channel="nightly", release_notes=content
-        )
+        rehearse.stage(directory, settings, profile=PROFILE, targets=list(settings.get("targets", [])), channel="nightly")
+        notes = _notes(directory, settings, sha, source_run)
     finally:
         credentials.close()
 
     files = layout.uploads(directory, staged=True)
-    notes = json.loads((directory / assets.ASSETS / assets.SHARED / "release.json").read_text(encoding="utf-8"))["notes"]
     if github:
         _github(directory, settings, files, sha, identifier, notes)
     else:
@@ -107,6 +100,7 @@ def verify(directory: Path) -> None:
             "Inspect the Nightly provider response and repair its publication inputs or credentials"
         )
     files = layout.uploads(directory)
+    replaced = _replaced(settings, source.release_tag(directory)[1:])
     endpoint = f"releases/{current['id']}"
     remote = {item["name"]: item for item in registry.pages(settings, endpoint + "/assets", channel=True)}
     if set(remote) != {item["name"] for item in files}:
@@ -125,8 +119,7 @@ def verify(directory: Path) -> None:
                     "Inspect the Nightly provider response and repair its publication inputs or credentials"
                 )
             digest = hashlib.sha256(data).hexdigest()
-            mutable = item["name"] in {"release.json", "benchmarks.json", assets.SUMS} or item["name"].startswith("harmos-reports-")
-            if not mutable and (digest != item["sha256"] or len(data) != item["size"]):
+            if item["name"] not in replaced and (digest != item["sha256"] or len(data) != item["size"]):
                 raise policy.ToolError(
                     "Nightly download differs from the publication inventory; "
                     "Inspect the Nightly provider response and repair its publication inputs or credentials"
@@ -141,7 +134,7 @@ def verify(directory: Path) -> None:
 
 
 def report(directory: Path, results: dict, url: str) -> bool:
-    """Append Run-Owned Results And Replace Reports, Index And Checksums Together."""
+    """Append Run-Owned Results And Replace The Test Summary, Benchmarks And Checksums Together."""
     settings = policy.policy(directory, "release")
     sha, identifier, source_url = _github_source()
     if url != source_url or source.revision(directory) != sha:
@@ -155,6 +148,8 @@ def report(directory: Path, results: dict, url: str) -> bool:
         print("A Newer Run Replaced Nightly; Leaving Its Reports Unchanged")
         return False
     files = layout.uploads(directory)
+    version = source.release_tag(directory)[1:]
+    replaced = _replaced(settings, version)
     endpoint = f"releases/{current['id']}"
     remote = {item["name"]: item for item in registry.pages(settings, endpoint + "/assets", channel=True)}
     if set(remote) != {item["name"] for item in files}:
@@ -177,13 +172,12 @@ def report(directory: Path, results: dict, url: str) -> bool:
                 "Inspect the Nightly provider response and repair its publication inputs or credentials"
             )
         digest = hashlib.sha256(data).hexdigest()
-        mutable = item["name"] in {"release.json", "benchmarks.json", assets.SUMS} or item["name"].startswith("harmos-reports-")
         if item["name"] != assets.SUMS and digest != checksums.get(item["name"]):
             raise policy.ToolError(
                 "Nightly report input checksum differs; "
                 "Inspect the Nightly provider response and repair its publication inputs or credentials"
             )
-        if not mutable and (digest != item["sha256"] or len(data) != item["size"]):
+        if item["name"] not in replaced and (digest != item["sha256"] or len(data) != item["size"]):
             raise policy.ToolError(
                 "Nightly report input digest differs; "
                 "Inspect the Nightly provider response and repair its publication inputs or credentials"
@@ -192,36 +186,17 @@ def report(directory: Path, results: dict, url: str) -> bool:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(data)
     shared = root / assets.SHARED
-    # Read Structured Input
-    text = (shared / "release.json").read_text(encoding="utf-8")
-    document = json.loads(text)
-    version = document["downloads"]["version"]
-    summary, _ = reports.collect(directory)
+    collected, _ = reports.collect(directory)
     marker = "<!-- nightly-results -->"
     notes = current["body"].split(marker, 1)[0].rstrip()
-    notes += "\n\n" + marker + "\n" + reports.table(summary, results, url) + "\n"
-    replaced = {f"harmos-reports-{version}.zip", "benchmarks.json", "release.json", assets.SUMS}
+    notes += "\n\n" + marker + "\n" + reports.table(collected, results, url) + "\n"
     inventory = [assets.describe(root, directory / item["path"]) for item in files if item["name"] not in replaced]
-    documentation = assets.documentation_archive(directory, root, f"v{version}", "nightly")
-    if documentation is not None:
-        inventory = [item for item in inventory if item["name"] != documentation.name]
-        inventory.append(assets.describe(root, documentation))
-    attached = any(item["name"] == "harmos-docs-nightly.zip" for item in inventory)
-    notes += f"\nDocumentation Archive: {'Attached' if attached else 'Unavailable; see documentation build results'}.\n"
-    for destination in reports.stage(directory, shared, version):
-        inventory.append(assets.describe(root, destination))
-    document["notes"] = notes
-    document["downloads"] = layout.downloads(
-        settings,
-        version=version,
-        channel="nightly",
-        tag=TAG,
-        published=document["pub_date"],
-        files=inventory,
-        sums="".join(f"{item['sha256']}  {item['name']}\n" for item in inventory),
-    )
-    policy.write_json(shared / "release.json", document)
-    inventory.append(assets.describe(root, shared / "release.json"))
+    archive = shared / compliance.name(settings, version)
+    tests = reports.summary(directory)
+    if tests is not None:
+        compliance.update(archive, version, tests)
+    inventory.append(assets.describe(root, archive))
+    inventory.append(assets.describe(root, reports.stage(directory, shared, version)))
     (shared / assets.SUMS).write_text("".join(f"{item['sha256']}  {item['name']}\n" for item in inventory), encoding="utf-8")
     inventory.append(assets.describe(root, shared / assets.SUMS))
     layout.upload_manifest(directory, root, inventory)
@@ -235,6 +210,11 @@ def report(directory: Path, results: dict, url: str) -> bool:
 
 
 # === Private Functions === #
+
+
+def _replaced(settings: dict, version: str) -> set[str]:
+    """The Downloads the Nightly Report Replaces After Publication."""
+    return {compliance.name(settings, version), "benchmarks.json", assets.SUMS}
 
 
 def _github_source() -> tuple[str, str, str]:
@@ -269,7 +249,7 @@ def _superseded(release: dict | None, identifier: str, field: str) -> bool:
     return previous is not None and int(previous[1]) > int(identifier)
 
 
-def _notes(directory: Path, settings: dict, sha: str, source_run: str, previous: str) -> str:
+def _notes(directory: Path, settings: dict, sha: str, source_run: str) -> str:
     github = settings["provider"] == "github"
     repository = (settings.get("repository") or os.environ.get("GITHUB_REPOSITORY")) if github else settings["project_id"]
     base = "https://github.com" if github else settings.get("api_url", "https://gitlab.com/api/v4").removesuffix("/api/v4")
@@ -280,6 +260,9 @@ def _notes(directory: Path, settings: dict, sha: str, source_run: str, previous:
     lines = [
         SUMMARY,
         "",
+        text.release(directory, settings, source.release_tag(directory), "nightly"),
+        "## Build",
+        "",
         "| | |",
         "|---|---|",
         f"| Commit | [`{sha[:8]}`]({commit}) {subject} |",
@@ -288,8 +271,7 @@ def _notes(directory: Path, settings: dict, sha: str, source_run: str, previous:
     manifest = directory / "Cargo.toml"
     if manifest.is_file():
         # Read Structured Input
-        text = manifest.read_text(encoding="utf-8")
-        cargo = tomllib.loads(text)
+        cargo = tomllib.loads(manifest.read_text(encoding="utf-8"))
         dependencies = {
             **cargo.get("workspace", {}).get("dependencies", {}),
             **cargo.get("dependencies", {}),
@@ -332,24 +314,6 @@ def _notes(directory: Path, settings: dict, sha: str, source_run: str, previous:
         )
     dependency = settings["product"] + ' = { git = "' + project + '", branch = "dev" }'
     lines.extend(["Libraries through Cargo:", "", "```toml", dependency, "```", ""])
-    previous_commit = re.search(r"/commit/([0-9a-f]{40,64})\)", previous)
-    if previous_commit and previous_commit[1] != sha:
-        revision = previous_commit[1]
-        try:
-            present = policy.execute(
-                directory,
-                ["git", "rev-parse", "--verify", "--quiet", revision + "^{commit}"],
-                capture=True,
-            )
-        except policy.ToolError:
-            present = ""
-        if present.strip() == revision:
-            changes = policy.execute(
-                directory,
-                ["git", "log", "--format=- %s", "-20", f"{revision}..{sha}"],
-                capture=True,
-            )
-            lines.extend(["### Changes Since The Previous Build", "", changes.strip(), ""])
     lines.append("The tag and source archives identify this build; use the commit link for its permanent revision.")
     return "\n".join(lines) + "\n"
 
