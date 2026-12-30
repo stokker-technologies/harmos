@@ -40,9 +40,19 @@ Every operation has a fingerprint made from its name and its messages. Adding, r
 | `harmos-conformance-<version>-<target>` | The [conformance tool](plugin-protocol.md#check-an-implementation) |
 | `harmos-compliance-<version>.zip` | Licenses, the list of components, the dependency audit and the test results |
 | `benchmarks.json` | Benchmark results |
-| `SHA256SUMS` | Checksums of the files above |
+| `SHA256SUMS`, `SHA256SUMS.minisig` | Checksums of the files above, and their signature |
 
 `<target>` is a Rust target name, such as `x86_64-pc-windows-msvc`.
+
+To check a download, put it next to the two checksum files, then check the signature with
+[minisign](https://jedisct1.github.io/minisign/) and the file with its checksum:
+
+```sh
+minisign -V -P RWRe8Q6mgoOQfRrmgCHjIKyCuz7rWG8PdnPiffl/XED88VzbGDWEo1f0 -m SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+Releases up to 0.1.46 and nightly builds are not signed.
 
 The [nightly build](https://github.com/stokker-technologies/harmos/releases/tag/nightly) follows `dev`. It can be broken; its
 notes say which tests failed.

@@ -102,6 +102,8 @@ visibility = "public"
 
 [release]
 nightly = true
+# Releases Are Signed With the Secret Key Stored as STKR_SIGNING_KEY; Declaring a Key Without It Stops the Release.
+signing_public_key = "RWRe8Q6mgoOQfRrmgCHjIKyCuz7rWG8PdnPiffl/XED88VzbGDWEo1f0"
 crates_bootstrap_secret = "CARGO_REGISTRY_TOKEN"
 lock_commands = [
   [
