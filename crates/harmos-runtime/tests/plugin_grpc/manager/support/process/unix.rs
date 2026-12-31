@@ -7,7 +7,7 @@
  * ***
  */
 
-// Observe the Exact Linux Process Through Its Retained Descriptor
+// Observe the Exact Process Through Its Retained Descriptor or Kernel Event
 
 /* === Modules === */
 
@@ -23,6 +23,7 @@ use tokio::process::Command;
 
 /* === Constants === */
 
+#[cfg(not(target_os = "macos"))]
 const OBSERVE: &str = r#"
 import os, select, signal, sys
 fd = os.pidfd_open(int(sys.argv[1]))
@@ -34,6 +35,25 @@ if control == 'kill':
     signal.pidfd_send_signal(fd, signal.SIGKILL)
 select.select([fd], [], [])
 os.close(fd)
+"#;
+
+// macOS Has No Process Descriptors; the Kernel Queue Keeps the Exit of the Process It Registered.
+#[cfg(target_os = "macos")]
+const OBSERVE: &str = r#"
+import os, select, signal, sys
+process = int(sys.argv[1])
+queue = select.kqueue()
+exit = select.kevent(process, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT, select.KQ_NOTE_EXIT)
+queue.control([exit], 0)
+print('ready', flush=True)
+control = sys.stdin.readline().strip()
+if control == 'assert-exited':
+    if not queue.control(None, 1, 0):
+        sys.exit('Managed process still running')
+    sys.exit()
+if control == 'kill':
+    os.kill(process, signal.SIGKILL)
+queue.control(None, 1)
 "#;
 
 /* === Macros === */

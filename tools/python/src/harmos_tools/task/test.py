@@ -58,6 +58,8 @@ def run(options: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             parser.error("select either --exact or --story")
         if options.paths and (options.exact or options.story):
             parser.error("--paths selects affected suites; use --package and --target to filter a story")
+        if options.skip and not options.story:
+            parser.error("--skip requires --story")
         try:
             return focused.run(
                 root,
@@ -68,6 +70,7 @@ def run(options: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                 features=options.features,
                 exact=options.exact,
                 story=options.story,
+                skip=options.skip or (),
                 no_run=options.no_run,
                 timings=options.timings,
             )
@@ -79,6 +82,9 @@ def run(options: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
 
     if options.language == "cpp":
         return cpp.run(options, parser)
+
+    if options.skip:
+        parser.error("--skip requires --story")
 
     if options.manifest_path and not options.package:
         parser.error("--manifest-path requires --package")

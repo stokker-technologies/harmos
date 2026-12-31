@@ -94,6 +94,9 @@ class TestSelection(unittest.TestCase):
             self.assertEqual(command[:8], ["cargo", "nextest", "run", "--locked", "-p", "model", "--test", "integration"])
             self.assertEqual(command[-2:], ["-E", "test(/^save_and_reopen::/)"])
             self.assertEqual(command[command.index("--no-tests") + 1], "fail")
+            with patch.object(focused.policy, "load", return_value=rules), patch.object(focused.subprocess, "run", side_effect=execute):
+                focused.run(directory, package="model", target="integration", story="save_and_reopen", skip=["save_and_reopen::slow"])
+            self.assertEqual(commands[1][-2:], ["-E", "test(/^save_and_reopen::/) - test(=save_and_reopen::slow)"])
             self.assertNotIn("archive", command)
             self.assertNotIn("--workspace", command)
             self.assertNotIn("clippy", command)
