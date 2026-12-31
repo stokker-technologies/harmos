@@ -7,6 +7,9 @@
  * ***
  */
 
+// This Program Outgrows the 16 MB That Apple's Compact Unwind Table Can Point Into; the Linker Falls Back to Slower Unwinding and Says So.
+#![cfg_attr(target_os = "macos", allow(linker_messages))]
+
 /* === Modules === */
 
 #[path = "../support/access_status.rs"]

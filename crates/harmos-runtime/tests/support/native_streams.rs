@@ -96,9 +96,9 @@ impl harmos_runtime::Application for Model {
 
 impl Fixture {
     pub async fn new() -> Self {
-        let executable = std::env::current_exe().unwrap();
         let binary = format!("harmos-stream-consumer-fixture{}", std::env::consts::EXE_SUFFIX);
-        let compiled = executable.parent().unwrap().parent().unwrap().join(binary);
+        // Cargo Keeps Test Programs in Per-Package Folders, So Only the Target Folder Locates Another Package's Program.
+        let compiled = crate::support::fixtures::workspace().join("target/debug").join(binary);
         let path = crate::support::fixtures::binary("harmos-stream-consumer-fixture", compiled.to_str());
         Self::executable(&path).await
     }
