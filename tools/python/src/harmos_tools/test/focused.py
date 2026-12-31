@@ -147,6 +147,7 @@ def run(
     features: str | None = None,
     exact: str | None = None,
     story: str | None = None,
+    skip: Sequence[str] = (),
     no_run: bool = False,
     timings: bool = False,
 ) -> int:
@@ -246,7 +247,8 @@ def run(
                     command.append("--timings")
                 if story:
                     prefix = re.escape(story.removesuffix("::") + "::").replace("/", r"\/")
-                    command += ["-E", f"test(/^{prefix}/)"]
+                    excluded = "".join(f" - test(={name})" for name in skip)
+                    command += ["-E", f"test(/^{prefix}/){excluded}"]
                 if exact:
                     command += ["--", exact, "--exact"]
                 print(f"Focused Tests: {name} / {', '.join(group)}", flush=True)

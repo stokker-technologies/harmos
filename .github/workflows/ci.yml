@@ -50,6 +50,7 @@ jobs:
       package_rust: ${{ steps.impact.outputs.package_rust }}
       test_unit: ${{ steps.impact.outputs.test_unit }}
       test: ${{ steps.impact.outputs.test }}
+      test_macos: ${{ steps.impact.outputs.test_macos }}
       rehearsal: ${{ steps.impact.outputs.rehearsal }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -160,6 +161,7 @@ jobs:
     - package_rust
     - check_product
     - test
+    - test_macos
     - test_unit
     - rehearsal
   check_product:
@@ -188,6 +190,11 @@ jobs:
     with:
       test-matrix: ${{ needs.impact.outputs.test_matrix }}
       profile: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+  test_macos:
+    name: Test
+    needs: [impact]
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.test_macos == 'true'
+    uses: ./.github/workflows/validate-test-macos.yml
 
   rehearsal:
     # Stages Exactly What Publication Uploads And Dry-Runs Every Registry On The Release Review, So Merging It Is The Release.

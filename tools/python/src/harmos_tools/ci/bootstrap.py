@@ -223,6 +223,17 @@ def windows(workspace: Path) -> None:
         subprocess.run(command, check=True, stdout=sys.stderr, creationflags=spawn_flags())
 
 
+def macos() -> None:
+    # Hosted Images Carry the Command Line Tools and Homebrew; Only Homebrew Packages Can Be Missing.
+    missing = [tool for tool in ("zstd", "unzip", "zip") if shutil.which(tool) is None]
+    if missing:
+        # Run the Native Command
+        command = ["brew", "install", *missing]
+        subprocess.run(command, check=True, stdout=sys.stderr, creationflags=spawn_flags())
+    if not shutil.which("cc") or not shutil.which("c++"):
+        raise RuntimeError("the macOS image requires the Xcode command line tools; Install them with xcode-select --install")
+
+
 def unix() -> None:
     tools = os.environ.get("MISE_ENABLE_TOOLS", "rust,node").split(",")
     compiler = "rust" in tools or any(tool.startswith("cargo:") for tool in tools)
@@ -283,7 +294,13 @@ def rustup() -> None:
         for name in ("rustup", "cargo", "rustc", "rustdoc", "rustfmt", "cargo-clippy", "clippy-driver"):
             filename = name + (".exe" if os.name == "nt" else "")
             destination = proxies / filename
-            if not destination.exists():
+            proxy = Path(found).with_name(filename)
+            if destination.exists():
+                continue
+            if sys.platform == "darwin" and proxy.is_file():
+                # Homebrew Wraps rustup in Scripts, So a Copy Under Another Name Still Runs rustup; Its Own Proxies Work.
+                destination.symlink_to(proxy)
+            else:
                 shutil.copy2(existing, destination)
     rustup = proxies / ("rustup.exe" if os.name == "nt" else "rustup")
     if rustup.is_file() and not (Path(os.environ["RUSTUP_HOME"]) / "settings.toml").is_file():
@@ -381,7 +398,12 @@ def main() -> None:
         return
     print("::group::" + "Native Prerequisites", flush=True)
     try:
-        windows(workspace) if options.platform == "windows" else unix()
+        if options.platform == "windows":
+            windows(workspace)
+        elif sys.platform == "darwin":
+            macos()
+        else:
+            unix()
     finally:
         print("::endgroup::", flush=True)
     # Run the Native Command

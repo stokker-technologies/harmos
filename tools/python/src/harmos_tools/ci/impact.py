@@ -43,6 +43,7 @@ JOBS = (
     "package_rust",
     "test_unit",
     "test",
+    "test_macos",
     "rehearsal",
 )
 # A Push To dev Also Counts Micro Instructions, Which Becomes The Baseline Pull Requests Gate Against.
@@ -126,13 +127,13 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         selected.update(JOBS)
     if "rust_tests" in classes:
         languages.add("rust")
-        selected.update({"check", "test", "test_unit", "bench"})
+        selected.update({"check", "test", "test_macos", "test_unit", "bench"})
     if "python" in classes:
         languages.update({"python", "rust"})
-        selected.update({"docs", "check", "check_product", "test"})
+        selected.update({"docs", "check", "check_product", "test", "test_macos"})
     if "csharp" in classes:
         languages.add("csharp")
-        selected.update({"docs", "check", "check_product", "test"})
+        selected.update({"docs", "check", "check_product", "test", "test_macos"})
     if "cpp" in classes:
         languages.update({"cpp", "python"})
         selected.update({"docs", "check", "check_product", "test"})

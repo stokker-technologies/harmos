@@ -88,6 +88,7 @@ def parse(arguments: list[str] | None = None) -> tuple[argparse.ArgumentParser, 
     test.add_argument("--target")
     test.add_argument("--exact")
     test.add_argument("--story")
+    test.add_argument("--skip", action="append")
     test.add_argument("--paths", nargs="+", type=Path)
     test.add_argument("--no-run", action="store_true")
     test.add_argument("--timings", action="store_true")

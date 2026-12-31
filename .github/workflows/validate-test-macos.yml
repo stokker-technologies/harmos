@@ -1,0 +1,35 @@
+name: Validation / Test macOS
+'on':
+  workflow_call: {}
+permissions:
+  contents: read
+env:
+  PROFILE: dev
+  MISE_LOCKED: '1'
+  MISE_EXPERIMENTAL: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+jobs:
+  test_macos:
+    # Saves No Caches: They Would Compete With the Linux and Windows Ones for the Shared Storage Budget.
+    name: Library / Plugins (macos)
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        platform: unix
+        sdk-tools: python csharp
+    # The Plugin Stories Launch These Programs, Which Other Lanes Receive as Prepared Fixtures.
+    - name: Build the C# Plugin
+      run: mise run build -- --language csharp
+    - name: Build the Plugin Programs
+      run: mise run build -- --package harmos-conformance
+    # The C++ Plugin Needs gRPC Built From Source and a Cache of Its Own, So Linux and Windows Cover It.
+    - name: Test Plugins
+      run: mise run test -- --package harmos-runtime --target integration --story plugin_grpc --skip plugin_grpc::manager::cpp_installs_itself::cpp_installs_itself
+    env:
+      MISE_ENABLE_TOOLS: dotnet,python,rust,uv,aqua:nextest-rs/nextest/cargo-nextest

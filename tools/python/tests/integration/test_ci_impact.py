@@ -137,6 +137,12 @@ class ImpactPlanning(unittest.TestCase):
             with self.subTest(event=event):
                 self.assertIn("rehearsal", impact.plan(frozenset({"all"}), event)["skipped"])
 
+    def test_plugin_changes_reach_macos(self) -> None:
+        for path in ("crates/harmos-runtime/src/plugin/manager/mod.rs", "crates/harmos-runtime/tests/plugin_grpc/lanes.rs", "mise.toml"):
+            with self.subTest(path=path):
+                self.assertTrue(impact.plan(impact.classify([path]), "review")["test_macos"])
+        self.assertFalse(impact.plan(impact.classify(["README.md"]), "review")["test_macos"])
+
     def test_diff_parser_retains_deleted_and_both_renamed_paths(self) -> None:
         data = b"M\0docs/guide.md\0D\0sdk/python/deleted.py\0R100\0docs/old.md\0crates/new.rs\0C075\0sdk/cpp/a.cpp\0sdk/cpp/b.cpp\0"
         self.assertEqual(

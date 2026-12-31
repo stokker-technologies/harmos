@@ -1,4 +1,5 @@
 [ci.runners]
+macos = "macos-26"
 unix = "ubuntu-24.04"
 windows = "windows-2022"
 
