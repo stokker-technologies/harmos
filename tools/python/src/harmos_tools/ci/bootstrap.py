@@ -294,7 +294,13 @@ def rustup() -> None:
         for name in ("rustup", "cargo", "rustc", "rustdoc", "rustfmt", "cargo-clippy", "clippy-driver"):
             filename = name + (".exe" if os.name == "nt" else "")
             destination = proxies / filename
-            if not destination.exists():
+            proxy = Path(found).with_name(filename)
+            if destination.exists():
+                continue
+            if sys.platform == "darwin" and proxy.is_file():
+                # Homebrew Wraps rustup in Scripts, So a Copy Under Another Name Still Runs rustup; Its Own Proxies Work.
+                destination.symlink_to(proxy)
+            else:
                 shutil.copy2(existing, destination)
     rustup = proxies / ("rustup.exe" if os.name == "nt" else "rustup")
     if rustup.is_file() and not (Path(os.environ["RUSTUP_HOME"]) / "settings.toml").is_file():
