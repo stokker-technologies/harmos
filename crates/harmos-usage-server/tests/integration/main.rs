@@ -314,6 +314,27 @@ async fn floods_are_refused_without_blocking_deletions() {
 }
 
 #[tokio::test]
+async fn senders_behind_a_host_with_its_own_header_have_their_own_limits() {
+    let send = async |f: &Fixture, sender: &str| {
+        let request = Request::post("/v1/reports").header("x-forwarded-for", format!("{sender}, 198.51.100.1")).header("x-real-ip", sender);
+        let request = request.body(Body::from(serde_json::to_vec(&report(1, &[0], 1)).unwrap())).unwrap();
+        peer(f.service.public()).oneshot(request).await.unwrap().status()
+    };
+    let shared = Fixture::new(&[("HARMOS_USAGE_REQUESTS_PER_HOUR", "1")]);
+    assert_eq!(send(&shared, "203.0.113.1").await, StatusCode::NO_CONTENT);
+    assert_eq!(send(&shared, "203.0.113.2").await, StatusCode::TOO_MANY_REQUESTS, "the last address is the host's own");
+
+    let f = Fixture::new(&[("HARMOS_USAGE_REQUESTS_PER_HOUR", "1"), ("HARMOS_USAGE_ADDRESS_HEADER", "X-Real-IP")]);
+    assert_eq!(send(&f, "203.0.113.1").await, StatusCode::NO_CONTENT);
+    assert_eq!(send(&f, "203.0.113.2").await, StatusCode::NO_CONTENT);
+    assert_eq!(send(&f, "203.0.113.1").await, StatusCode::TOO_MANY_REQUESTS);
+    // The Header That Was Not Named Is Not Believed.
+    let body = serde_json::to_vec(&report(1, &[0], 1)).unwrap();
+    assert_eq!(f.post("/v1/reports", body.clone(), "203.0.113.3").await, StatusCode::NO_CONTENT);
+    assert_eq!(f.post("/v1/reports", body, "203.0.113.4").await, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
 async fn only_the_owner_reads_the_numbers() {
     let f = Fixture::new(&[]);
     let wrong = format!("Basic {}", STANDARD.encode("owner:made-up passwore"));
@@ -337,6 +358,7 @@ fn unsafe_settings_stop_the_start() {
     let read = |name: &str, value: &str| Settings::read(|other| (other == name).then(|| value.to_owned()));
     assert!(read("HARMOS_USAGE_PAGE_PASSWORD", "short").is_err());
     assert!(read("HARMOS_USAGE_CLOSED", "yes").is_err());
+    assert!(read("HARMOS_USAGE_ADDRESS_HEADER", "X Real IP").is_err());
     assert!(read("HARMOS_USAGE_DOWNLOADS", "dokime=\"><script>").is_err());
     assert!(read("HARMOS_USAGE_DOWNLOADS", "other=owner/repository").is_err());
     assert!(read("", "").unwrap().page.is_none());
