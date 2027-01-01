@@ -2,7 +2,7 @@
 # Run the Usage Server: HARMOS_USAGE_PAGE_PASSWORD='…' docker compose up --detach
 #
 # Put a Reverse Proxy With HTTPS in Front of Port 8080. It Must:
-# - Send X-Forwarded-For With the Sender's Address, or All Senders Share One Hourly Limit
+# - Send the Sender's Address in a Header, or All Senders Share One Hourly Limit (HARMOS_USAGE_ADDRESS_HEADER)
 # - Keep No Access Log for This Site, Because the Server Promises Not to Store Addresses
 # - Keep Its Address for Good, Because Released Applications Contain It
 #
@@ -16,6 +16,8 @@ services:
     - 127.0.0.1:8080:8080
     - 127.0.0.1:8081:8081
     volumes:
+    # The Server Runs as User 65532. A Named Volume Fits by Itself; Give a Mounted Folder to That User. Where a Host
+    # Mounts Volumes Owned by Root and Cannot Change That, Run the Container as Root.
     # Holds usage.sqlite3. Backups Must Not Outlive 90 Days, or Deleted Entries Live On in Them.
     - usage:/data
     environment:
@@ -25,6 +27,10 @@ services:
       HARMOS_USAGE_DOWNLOADS: ${HARMOS_USAGE_DOWNLOADS:-}
       # true Ends Collection for Good: Applications Stop Sending, Deletions Still Work.
       HARMOS_USAGE_CLOSED: ${HARMOS_USAGE_CLOSED:-false}
+      # The Header in Which the Proxy Names the Sender. Its Last Address Counts, Because a Sender Can Write Others Before
+      # It. Where That Is the Host's Own Address, Name Another Header, Such as X-Real-IP on Railway. Choose Only One That
+      # the Proxy Always Replaces: a Header That Passes Through Lets Senders Avoid the Hourly Limit.
+      HARMOS_USAGE_ADDRESS_HEADER: ${HARMOS_USAGE_ADDRESS_HEADER:-X-Forwarded-For}
       # Limits and Their Defaults
       HARMOS_USAGE_REQUESTS_PER_HOUR: 120
       HARMOS_USAGE_NEW_PER_DAY: 500

@@ -16,6 +16,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 // Third Party Imports
+use axum::http::HeaderName;
 use harmos_usage::App;
 
 // Local Imports
@@ -29,6 +30,8 @@ const PASSWORD_LENGTH: usize = 16;
 
 #[derive(Clone, Debug)]
 pub struct Settings {
+    /// The Header in Which a Proxy on a Private Network Names the Sender; Its Last Address Counts.
+    pub address_header: HeaderName,
     /// Refuse New Reports; Deletion Keeps Working.
     pub closed: bool,
     pub database: PathBuf,
@@ -83,6 +86,11 @@ impl Settings {
         }
         let megabytes: u64 = parse(setting("HARMOS_USAGE_STORAGE_MB"), "HARMOS_USAGE_STORAGE_MB", 1024)?;
         Ok(Self {
+            address_header: parse(
+                setting("HARMOS_USAGE_ADDRESS_HEADER"),
+                "HARMOS_USAGE_ADDRESS_HEADER",
+                HeaderName::from_static("x-forwarded-for"),
+            )?,
             closed: parse(setting("HARMOS_USAGE_CLOSED"), "HARMOS_USAGE_CLOSED", false)?,
             database: setting("HARMOS_USAGE_DATABASE").unwrap_or_else(|| "/data/usage.sqlite3".into()).into(),
             downloads,

@@ -21,7 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use harmos_usage::{Deletion, Report, SCHEMA};
@@ -193,7 +193,7 @@ pub(crate) async fn blocking<T: Send + 'static>(
 async fn report(
     State(shared): State<Arc<Shared>>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, body: Bytes,
 ) -> Result<Response, Response> {
-    shared.admit(Action::Report, client(peer.ip(), &headers))?;
+    shared.admit(Action::Report, client(peer.ip(), &headers, &shared.settings.address_header))?;
     if shared.settings.closed {
         return Ok(StatusCode::GONE.into_response());
     }
@@ -212,7 +212,7 @@ async fn report(
 async fn delete(
     State(shared): State<Arc<Shared>>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, body: Bytes,
 ) -> Result<StatusCode, Response> {
-    shared.admit(Action::Delete, client(peer.ip(), &headers))?;
+    shared.admit(Action::Delete, client(peer.ip(), &headers, &shared.settings.address_header))?;
     let deletion: Deletion = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
     if deletion.schema != SCHEMA {
         return Err(StatusCode::BAD_REQUEST.into_response());
@@ -231,11 +231,11 @@ fn later(status: StatusCode, seconds: i64) -> Response {
 }
 
 /// The Sender's Address: a Proxy on a Private Network Is Believed, and It Adds the Address It Saw Last.
-fn client(peer: IpAddr, headers: &HeaderMap) -> IpAddr {
+fn client(peer: IpAddr, headers: &HeaderMap, name: &HeaderName) -> IpAddr {
     if !is_private(peer) {
         return peer;
     }
-    let forwarded = headers.get_all("x-forwarded-for").iter().next_back().and_then(|value| value.to_str().ok());
+    let forwarded = headers.get_all(name).iter().next_back().and_then(|value| value.to_str().ok());
     forwarded.and_then(|value| value.rsplit(',').next()?.trim().parse().ok()).unwrap_or(peer)
 }
 
