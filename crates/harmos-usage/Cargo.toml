@@ -1,0 +1,50 @@
+# ***
+#
+# Harmos
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Package === #
+
+[package]
+name = "harmos-usage"
+description = "Opt-in usage reports for desktop applications: a fixed schema, a bounded queue and deletion."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+# The First Release With This Crate Needs the Owner's Decision; Then This Becomes `publish.workspace = true`.
+publish = false
+
+# === Dependencies === #
+
+# No Other Harmos Crate, So an Application Can Use It on Any Harmos Release.
+[dependencies]
+# Error Handling
+thiserror = { workspace = true, default-features = true }
+
+# Logging
+tracing = { workspace = true, default-features = true }
+
+# Utilities
+getrandom = { workspace = true }
+time = { workspace = true, features = ["std"] }
+
+# Serialization
+serde = { workspace = true, default-features = true }
+serde_json = { workspace = true, default-features = true }
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Filesystem
+tempfile = { workspace = true, default-features = true }
+
+# === Lints === #
+
+[lints]
+workspace = true

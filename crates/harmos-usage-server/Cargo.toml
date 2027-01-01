@@ -1,0 +1,70 @@
+# ***
+#
+# Harmos
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Package === #
+
+[package]
+name = "harmos-usage-server"
+description = "Server for opt-in usage reports: daily entries for 90 days, weekly totals and a private page."
+autotests = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# The Server Ships as a Docker Image Only.
+publish = false
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+harmos-usage = { workspace = true }
+
+# Error Handling
+thiserror = { workspace = true, default-features = true }
+
+# Logging
+tracing = { workspace = true, default-features = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+
+# Utilities
+base64 = { workspace = true, features = ["std"] }
+
+# Serialization
+serde_json = { workspace = true, default-features = true }
+
+# Async
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+
+# Networking
+axum = { workspace = true, features = ["http1", "tokio"] }
+tower-http = { workspace = true, features = ["timeout"] }
+
+# Storage
+rusqlite = { workspace = true, features = ["bundled", "cache", "fallible_uint"] }
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Filesystem
+tempfile = { workspace = true, default-features = true }
+
+# Networking
+tower = { workspace = true }
+
+# === Test Targets === #
+
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
+
+# === Lints === #
+
+[lints]
+workspace = true

@@ -1,0 +1,37 @@
+# Harmos — SPDX-License-Identifier: Apache-2.0
+# Run the Usage Server: HARMOS_USAGE_PAGE_PASSWORD='…' docker compose up --detach
+#
+# Put a Reverse Proxy With HTTPS in Front of Port 8080. It Must:
+# - Send X-Forwarded-For With the Sender's Address, or All Senders Share One Hourly Limit
+# - Keep No Access Log for This Site, Because the Server Promises Not to Store Addresses
+# - Keep Its Address for Good, Because Released Applications Contain It
+#
+# Never Route Port 8081 (the Private Page) Through That Proxy. Reach It From the Host, an SSH Tunnel or a VPN.
+services:
+  usage:
+    # After the Next Release, a Version Number Is the Better Choice Here.
+    image: ghcr.io/stokker-technologies/harmos-usage:nightly
+    restart: unless-stopped
+    ports:
+    - 127.0.0.1:8080:8080
+    - 127.0.0.1:8081:8081
+    volumes:
+    # Holds usage.sqlite3. Backups Must Not Outlive 90 Days, or Deleted Entries Live On in Them.
+    - usage:/data
+    environment:
+      # At Least 16 Characters; Without It the Private Page Stays Off.
+      HARMOS_USAGE_PAGE_PASSWORD: ${HARMOS_USAGE_PAGE_PASSWORD:-}
+      # Download Counts on the Private Page, Such as dokime=owner/repository,kastalia=owner/repository.
+      HARMOS_USAGE_DOWNLOADS: ${HARMOS_USAGE_DOWNLOADS:-}
+      # true Ends Collection for Good: Applications Stop Sending, Deletions Still Work.
+      HARMOS_USAGE_CLOSED: ${HARMOS_USAGE_CLOSED:-false}
+      # Limits and Their Defaults
+      HARMOS_USAGE_REQUESTS_PER_HOUR: 120
+      HARMOS_USAGE_NEW_PER_DAY: 500
+      HARMOS_USAGE_STORAGE_MB: 1024
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  usage: {}
