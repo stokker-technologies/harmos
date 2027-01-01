@@ -197,7 +197,7 @@ fn chart(page: &mut String, weeks: &[(i32, Figures, bool)]) {
     let band = 28.0;
     let width = 48.0 + band * weeks.len().max(8) as f64;
     // The Last Date May Reach Beyond Its Column.
-    let room = width + 48.0;
+    let room = width + 64.0;
     push(
         page,
         format_args!(
