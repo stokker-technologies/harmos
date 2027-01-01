@@ -414,7 +414,8 @@ impl Shared {
 
     /// Waits for the other running copies. The empty file stays, because removing it could let two of them in.
     fn exclusive(&self, extension: &str) -> io::Result<File> {
-        let file = File::options().create(true).append(true).open(self.config.state.with_extension(extension))?;
+        // Windows Locks Only a File Opened for Reading or Full Writing, Not One Opened to Append.
+        let file = File::options().create(true).write(true).truncate(false).open(self.config.state.with_extension(extension))?;
         match file.lock() {
             // Some Network Folders Have No Locks; One Running Copy Is Still Correct There.
             Err(error) if error.kind() != io::ErrorKind::Unsupported => Err(error),
