@@ -1,0 +1,14 @@
+# Only What the Workspace Needs to Compile
+*
+!Cargo.toml
+!Cargo.lock
+!LICENSE
+!NOTICE
+!README.md
+!benches
+!crates
+!examples
+!sdk/rust
+!tools/conformance
+!tools/packaging
+**/target

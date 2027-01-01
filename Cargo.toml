@@ -29,6 +29,7 @@ harmos-runtime = { path = "crates/harmos-runtime", version = "=0.1.47", default-
 harmos = { path = "sdk/rust", version = "=0.1.47", default-features = false }
 harmos-sdk-derive = { path = "sdk/rust/derive", version = "=0.1.47" }
 harmos-storage = { path = "crates/harmos-storage", version = "=0.1.47", default-features = false }
+harmos-usage = { path = "crates/harmos-usage", version = "=0.1.47", default-features = false }
 
 # Git
 
@@ -115,6 +116,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 tokio = { version = "1.54.2", default-features = false, features = ["sync"] }
 
 # Networking
+axum = { version = "0.8.9", default-features = false }
 http-body = { version = "1.1.0", default-features = false }
 http-body-util = { version = "0.1.5", default-features = false }
 hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
@@ -134,6 +136,7 @@ tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tower-http = { version = "0.7.1", default-features = false }
 
 # Storage
+rusqlite = { version = "0.44.0", default-features = false }
 
 # UI
 

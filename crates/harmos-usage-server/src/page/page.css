@@ -1,0 +1,80 @@
+/* Usage Statistics Page */
+
+:root {
+  color-scheme: light dark;
+  --plane: light-dark(#f9f9f9, #0b0b0b);
+  --surface: light-dark(#ffffff, #191919);
+  --text: light-dark(#191919, #efefef);
+  --quiet: light-dark(#666666, #9c9c9c);
+  --grid: light-dark(#e7e7e7, #303030);
+  --base: light-dark(#c2c2c2, #474747);
+  --series: light-dark(#257de0, #338ced);
+}
+
+body {
+  max-width: 70rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+  background: var(--plane);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+h1 { margin: 0; font-size: 1.6rem; }
+h2 { margin: 0 0 1rem; font-size: 1.3rem; }
+h3 { margin: 2rem 0 0.5rem; font-size: 1rem; }
+
+header p, footer, .note { max-width: 46rem; color: var(--quiet); }
+footer, .note { font-size: 0.875rem; }
+.note { margin: 0 0 0.5rem; }
+
+section {
+  margin: 1.5rem 0;
+  padding: 1.25rem;
+  border: 1px solid var(--grid);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.alert {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #fbb315;
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem; margin: 0; }
+.tiles dt { color: var(--quiet); font-size: 0.875rem; }
+.tiles dd { margin: 0; font-size: 1.75rem; font-weight: 600; }
+
+.scroll { overflow-x: auto; }
+
+svg text { fill: var(--quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+.end { text-anchor: end; }
+.grid { stroke: var(--grid); }
+.base { stroke: var(--base); }
+.bar { fill: var(--series); }
+.hit { fill: transparent; }
+g:hover .bar, g:focus-visible .bar { opacity: 0.75; }
+g:focus-visible { outline: 2px solid var(--series); }
+
+.bars { max-width: 36rem; margin: 0; padding: 0; list-style: none; }
+.bars li { display: grid; grid-template-columns: 7rem 1fr 4.5rem; gap: 0.75rem; align-items: center; padding: 0.2rem 0; }
+.bars li span:last-child { font-variant-numeric: tabular-nums; }
+
+table { border-collapse: collapse; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 0.35rem 0.75rem; border-bottom: 1px solid var(--grid); text-align: right; }
+thead th { color: var(--quiet); font-weight: 500; vertical-align: bottom; }
+tbody th, .small th:first-child, thead th:first-child { text-align: left; white-space: nowrap; }
+td { white-space: nowrap; }
+
+#tip {
+  position: fixed;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--base);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 0.875rem;
+  pointer-events: none;
+}

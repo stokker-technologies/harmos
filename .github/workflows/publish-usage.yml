@@ -1,0 +1,54 @@
+name: Publication / Usage Image
+run-name: ${{ github.event_name == 'pull_request' && 'Usage Image / Review' || 'Usage Image / Publication' }}
+'on':
+  # A Release Publishes Its Version and Moves latest.
+  workflow_call: {}
+  # Every Change of the Server on dev Moves nightly.
+  push:
+    branches:
+    - dev
+    paths: &paths
+    - .github/workflows/publish-usage.yml
+    - Cargo.lock
+    - crates/harmos-usage/**
+    - crates/harmos-usage-server/**
+  # A Review Builds and Checks the Image Without Publishing It.
+  pull_request:
+    paths: *paths
+permissions:
+  contents: read
+jobs:
+  usage_image:
+    name: Usage Image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/stokker-technologies/harmos-usage
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Build the Image
+      run: docker build --file crates/harmos-usage-server/Dockerfile --build-arg "REVISION=$GITHUB_SHA" --tag "$IMAGE:candidate" .
+    - name: Check a Report, a Deletion and the Private Page
+      run: crates/harmos-usage-server/tests/image.sh "$IMAGE:candidate"
+    - name: Authenticate to the Registry
+      if: github.event_name != 'pull_request'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+    - name: Publish the Image
+      if: github.event_name != 'pull_request'
+      env:
+        TAGS: ${{ startsWith(github.ref, 'refs/tags/v') && format('{0} latest', github.ref_name) || 'nightly' }}
+      run: |
+        for tag in $TAGS; do
+          docker tag "$IMAGE:candidate" "$IMAGE:${tag#v}"
+          docker push "$IMAGE:${tag#v}"
+        done
+    concurrency:
+      group: usage-image-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
