@@ -17,8 +17,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
-# The First Release With This Crate Needs the Owner's Decision; Then This Becomes `publish.workspace = true`.
-publish = false
+publish.workspace = true
 
 # === Dependencies === #
 
